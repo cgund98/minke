@@ -1,0 +1,31 @@
+import { expect, test } from './test'
+
+test('connects to the local API', async ({ page }) => {
+  await page.goto('/')
+
+  await expect(page.getByRole('img', { name: 'Minke' })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('Connected to the local API, version e2e')
+})
+
+test('says why the API could not start, and tries again', async ({ page, shell }) => {
+  await shell.failToStart()
+  await page.goto('/')
+
+  await expect(page.getByRole('alert')).toContainText(
+    'The local API could not start: create log folder'
+  )
+  await page.getByRole('button', { name: 'Try again' }).click()
+
+  await expect(page.getByRole('status')).toContainText('Connected')
+})
+
+test('notices when the API crashes, and starts it again', async ({ page, shell }) => {
+  await page.goto('/')
+  await expect(page.getByRole('status')).toContainText('Connected')
+
+  await shell.crashApi()
+
+  await expect(page.getByRole('alert')).toContainText('The local API stopped.')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('status')).toContainText('Connected')
+})

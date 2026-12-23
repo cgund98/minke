@@ -1,0 +1,51 @@
+import { render, screen } from '@testing-library/svelte'
+import { beforeEach, expect, test, vi } from 'vitest'
+import * as shell from '../infra/shell'
+import App from './App.svelte'
+
+vi.mock('../infra/shell')
+
+const fetchMock = vi.fn<typeof fetch>()
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  vi.stubGlobal('fetch', fetchMock)
+  vi.mocked(shell.apiAddress).mockResolvedValue({
+    origin: 'http://127.0.0.1:5000',
+    token: 'secret'
+  })
+  fetchMock.mockImplementation(async () => Response.json({ status: 'ok', version: '1.2.3' }))
+})
+
+test('connects with the token and shows the version', async () => {
+  render(App)
+
+  expect(await screen.findByText(/version 1\.2\.3/)).toBeTruthy()
+  const request = fetchMock.mock.calls[0]![0] as Request
+  expect(request.url).toBe('http://127.0.0.1:5000/api/v1/health')
+  expect(request.headers.get('Authorization')).toBe('Bearer secret')
+})
+
+test('says why the API did not start, and tries again', async () => {
+  vi.mocked(shell.apiAddress).mockRejectedValueOnce('The local API stopped: no space left')
+  render(App)
+
+  expect(await screen.findByText(/no space left/)).toBeTruthy()
+  screen.getByRole('button', { name: 'Try again' }).click()
+
+  expect(await screen.findByText(/version 1\.2\.3/)).toBeTruthy()
+  expect(shell.restartApi).toHaveBeenCalledOnce()
+})
+
+test('notices when the API stops later', async () => {
+  let stop: (reason: string) => void = () => {}
+  vi.mocked(shell.onApiStopped).mockImplementation(async (callback) => {
+    stop = callback
+  })
+  render(App)
+  await screen.findByText(/version 1\.2\.3/)
+
+  stop('The local API stopped.')
+
+  expect(await screen.findByText('The local API stopped.')).toBeTruthy()
+})

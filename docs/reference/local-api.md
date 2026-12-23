@@ -1,0 +1,41 @@
+# Local API
+
+How the shell starts and stops `minke-api`, and what a request must carry. [Security](../concepts/security.md) explains why. The routes are in `openapi/openapi.json`, and at `/docs` on a running copy.
+
+## Starting and stopping
+
+The shell and the API speak one JSON object per line over stdin and stdout.
+
+| Step | From | Line |
+| --- | --- | --- |
+| 1 | Shell | `{"token":"<64 hex characters>"}` |
+| 2 | API, once it listens on a free port | `{"event":"ready","addr":"127.0.0.1:<port>","version":"<version>"}` |
+| 3 | Shell, on quit | `{"event":"shutdown"}` |
+
+- The shell waits 15 seconds for step 2 and 10 seconds after step 3, then kills the process. The API gives open requests 5 seconds to end.
+- When stdin closes, the API stops as if asked to. That covers a crash of the shell.
+- When the API stops by itself, the shell emits `api-stopped` with the reason, and the UI offers to start it again.
+- After step 2, stdout is unused. Logs go to stderr and a file.
+
+The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar.rs`. `frontend/e2e/shell.ts` imitates the second.
+
+## Who may call it
+
+Every route sits behind `httpapi.Guard`, in `backend/internal/presentation/httpapi/guard.go`:
+
+1. `Host` must be a loopback name. This stops DNS rebinding.
+2. `Origin`, when sent, must be Minke's window. A request without one must not be marked cross-site by the browser.
+3. The token must be in `Authorization: Bearer`. It is new at every start.
+
+The token is never logged or stored.
+
+## Development mode
+
+`--dev` listens on a known port and asks for no token, so a browser can use the API through Vite's proxy. Rules 1 and 2 still apply.
+
+## Verification
+
+- `backend/internal/sidecar/sidecar_test.go` and the tests in `sidecar.rs` cover each end of the protocol.
+- `backend/internal/presentation/httpapi/guard_test.go` covers every rule. `backend/tests/api/access_test.go` shows the guard is in front of the real routes, and `lifecycle_test.go` beside it covers stopping.
+- `frontend/e2e/startup.spec.ts` covers what the user sees when the API starts, fails, and crashes.
+- Not automated: the real shell and API together. See [the manual checks](../guides/testing.md#the-tauri-shell).

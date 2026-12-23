@@ -29,11 +29,25 @@ The domain and adapter folders have no code yet; create each with its first file
 | --- | --- |
 | `frontend/src/app/` | The window itself |
 | `frontend/src/api/` | Typed HTTP |
-| `frontend/src/state/` | Stores that several features read |
+| `frontend/src/features/` | Product UI, one folder per area: `navbar`, `new-session`, `chat`, `composer`, `settings` |
+| `frontend/src/components/ui/` | Generic parts, with no product words in them |
+| `frontend/src/state/` | Stores and types that several features read |
+| `frontend/src/mock/` | Sample projects and sessions, and stand-ins for rules the API will own |
 | `frontend/src/infra/` | The only code that imports `@tauri-apps/*` |
-| `frontend/src/styles/` | Colours and global styles |
+| `frontend/src/styles/` | Colors, global styles, and the look of Bits UI parts |
 
-New product screens go in `features/<name>/`, and generic parts in `components/ui/`. Neither exists yet.
+The UI asks the API only for its health. Projects and sessions live in `frontend/src/state/workspace.svelte.ts`, which starts from the sample data, plays out replies with timers, and forgets everything on a reload. When the API gets an area, its part of `mock/` goes.
+
+The screen is in the address, after the `#`:
+
+| Address | Shows |
+| --- | --- |
+| `#/` | The most recent session, or the new-session screen when there is none |
+| `#/new/<project>` | A new session. Without a project, it asks for one |
+| `#/sessions/<project>/<worktree>` | A session |
+| `#/settings` | Settings, over the screen that was open |
+
+How it looks is in [Design language](design-language.md).
 
 ## Verification
 

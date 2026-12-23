@@ -24,6 +24,7 @@ nav = [
   ] },
   { "Reference" = [
     "reference/repository.md",
+    "reference/design-language.md",
     "reference/environment.md",
     "reference/local-api.md",
   ] },

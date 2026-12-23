@@ -1,0 +1,73 @@
+import type { Changes, Session, SessionState } from './types'
+
+export type Mark = 'needs' | 'working' | 'done'
+
+/** A session's state in a few words, for the navbar and search. */
+export interface Status {
+  mark?: Mark
+  /** The mark in words, for screen readers. */
+  label?: string
+  changes?: Changes
+  text?: string
+}
+
+export function statusOf(state: SessionState, sandbox: string): Status {
+  switch (state.kind) {
+    case 'setup':
+      return { mark: 'working', label: 'Setting up', text: 'Setting up environment' }
+    case 'working':
+      return { mark: 'working', label: 'Working', text: `Working · ${sandbox}` }
+    case 'approval':
+      return { mark: 'needs', label: 'Needs you', text: 'Approve a command' }
+    case 'idle':
+      return { text: 'No changes' }
+    case 'stopped':
+      return { text: 'Stopped' }
+    case 'uncommitted':
+      return { changes: state }
+    case 'committed':
+      return { text: 'Committed, not pushed' }
+    case 'pushed':
+      return { text: 'Pushed, no PR' }
+    case 'review':
+      return state.comments
+        ? {
+            mark: 'needs',
+            label: 'Needs you',
+            text: `${comments(state.comments)} · PR #${state.pr}`
+          }
+        : { text: `PR #${state.pr} open` }
+    case 'merged':
+      return { mark: 'done', label: 'Done', text: `PR #${state.pr} merged` }
+  }
+}
+
+/** Waiting for the person, or running. Such a session is never hidden. */
+export function isPressing(session: Session): boolean {
+  const mark = statusOf(session.state, session.sandbox).mark
+  return mark === 'needs' || mark === 'working'
+}
+
+export function comments(count: number): string {
+  return count === 1 ? '1 new comment' : `${count} new comments`
+}
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+/** "3h", "2d", or nothing for something that just happened. */
+export function age(since: number, now = Date.now()): string {
+  const past = now - since
+  if (past < HOUR) return ''
+  if (past < DAY) return `${Math.round(past / HOUR)}h`
+  if (past < 7 * DAY) return `${Math.floor(past / DAY)}d`
+  if (past < 60 * DAY) return `${Math.floor(past / (7 * DAY))}w`
+  return `${Math.floor(past / (30 * DAY))}mo`
+}
+
+/** "38s" or "6m 12s". */
+export function elapsed(since: number, now = Date.now()): string {
+  const seconds = Math.max(0, Math.floor((now - since) / 1000))
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}

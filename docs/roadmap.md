@@ -15,6 +15,10 @@ Each step ends in something that runs. Write its spec in `scratch/` first. When 
 | 6. Pull requests | Open, follow, pick feedback, send it to the agent |
 | 7. Settings, errors, release | Popups, signing, updates |
 
+The UI for steps 2 and 4 is built ahead of them, on [sample data](reference/repository.md#frontend): the navbar, the new-session screen, the chat, and a settings dialog where only Colors works. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below.
+
+Still missing from the UI: the right sidebar and what opens in it, errors in the chat and as popups, the system's folder picker, and "Open in" and "Copy worktree path" in the session menu, which do nothing.
+
 Before step 4, test:
 
 - whether a session can move between `claude -p` and the interactive CLI with `--resume`

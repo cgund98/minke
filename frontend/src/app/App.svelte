@@ -1,28 +1,34 @@
 <script lang="ts">
   import { onMount } from 'svelte'
-  import wordmark from '../assets/wordmark.svg?raw'
+  import Button from '../components/ui/Button.svelte'
+  import Wordmark from '../components/ui/Wordmark.svelte'
   import { Connection } from '../state/connection.svelte'
+  import { Workspace } from '../state/workspace.svelte'
+  import Workbench from './Workbench.svelte'
 
   const connection = new Connection()
+  // Here, so that sessions outlive a restart of the API.
+  const workspace = new Workspace()
   onMount(() => void connection.open())
 </script>
 
-<div class="titlebar" data-tauri-drag-region></div>
-<main>
-  <!-- eslint-disable-next-line svelte/no-at-html-tags -- our own file, bundled at build time -->
-  <div class="wordmark" role="img" aria-label="Minke">{@html wordmark}</div>
-  {#if connection.status.kind === 'starting'}
-    <p role="status">Starting…</p>
-  {:else if connection.status.kind === 'ready'}
-    <p role="status">Connected to the local API, version {connection.status.version}</p>
-  {:else}
-    <div class="failed" role="alert">
-      <h1>Minke could not start</h1>
-      <p>{connection.status.reason}</p>
-      <button type="button" onclick={() => connection.retry()}>Try again</button>
-    </div>
-  {/if}
-</main>
+{#if connection.status.kind === 'ready'}
+  <Workbench {workspace} version={connection.status.version} />
+{:else}
+  <div class="titlebar" data-tauri-drag-region></div>
+  <main>
+    <div class="wordmark"><Wordmark /></div>
+    {#if connection.status.kind === 'starting'}
+      <p role="status">Starting…</p>
+    {:else}
+      <div class="failed" role="alert">
+        <h1>Minke could not start</h1>
+        <p>{connection.status.reason}</p>
+        <Button onclick={() => connection.retry()}>Try again</Button>
+      </div>
+    {/if}
+  </main>
+{/if}
 
 <style>
   .titlebar {
@@ -44,16 +50,6 @@
 
   .wordmark {
     width: 180px;
-    color: var(--strong);
-  }
-
-  .wordmark :global(svg) {
-    display: block;
-    width: 100%;
-  }
-
-  .wordmark :global(path) {
-    fill: currentColor;
   }
 
   p {
@@ -73,23 +69,5 @@
     color: var(--text);
     font-size: 16px;
     font-weight: 600;
-  }
-
-  button {
-    margin-top: 8px;
-    padding: 6px 14px;
-    border: 0;
-    border-radius: 8px;
-    background: var(--button);
-    color: var(--button-text);
-  }
-
-  button:hover {
-    background: var(--button-hover);
-  }
-
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
 </style>

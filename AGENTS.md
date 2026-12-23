@@ -29,6 +29,7 @@ Do not weaken, skip, or delete a test to make it pass. If it is wrong, say why.
 
 ## Everywhere
 
+- Use American English spelling everywhere: code, comments, UI text, and docs. For example, `color`, not `colour`.
 - Specs for work in progress go in `scratch/specs/`, which git ignores. Never commit them; `docs/` describes only what is built.
 - Create a folder when its first code lands, not before.
 - CI runs the same Make targets, except the end-to-end tests. Run those yourself. Change the targets and workflows together.

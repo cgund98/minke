@@ -1,13 +1,30 @@
 // Sample projects and sessions, from minke-design/prototypes. Nothing here is real.
+import { Branch } from '../state/branch.svelte'
 import { Draft } from '../state/draft.svelte'
+import { Environment } from '../state/environment.svelte'
+import { Sidebar } from '../state/sidebar.svelte'
 import type {
   AgentPart,
+  Commit,
   FeedbackItem,
   Message,
+  PullItem,
   RestingState,
+  Sandbox,
   Session,
   SessionState
 } from '../state/types'
+import {
+  DELIVER,
+  DOCS,
+  FIXES,
+  MIGRATION,
+  REPLAY,
+  RETRY,
+  RETRY_TEST,
+  unknownChanges
+} from './changes'
+import { newSha, type Script } from './git'
 
 const DAY = 86_400_000
 
@@ -86,6 +103,168 @@ const FEEDBACK: FeedbackItem[] = [
     text: 'Unexpected console statement (no-console)'
   }
 ]
+
+const REVIEW: PullItem[] = [
+  {
+    id: 1,
+    kind: 'comment',
+    from: 'priya-n',
+    when: '18m ago',
+    file: 'src/index.ts',
+    line: 42,
+    text: 'A deleted customer gets an empty list here. Should that be a 404?'
+  },
+  {
+    id: 2,
+    kind: 'comment',
+    from: 'tomasz-k',
+    when: '6m ago',
+    file: 'src/index.ts',
+    line: 58,
+    text: 'Can the page size be a parameter, with 50 as the default?'
+  }
+]
+
+const WEBHOOK_REVIEW: PullItem[] = [
+  {
+    id: 1,
+    kind: 'comment',
+    from: 'priya-n',
+    when: 'just now',
+    file: 'src/webhooks/retry.ts',
+    line: 11,
+    text: 'Some endpoints send Retry-After with a 429. Can we wait that long when it is longer than our own delay?'
+  },
+  {
+    id: 2,
+    kind: 'comment',
+    from: 'tomasz-k',
+    when: 'just now',
+    file: 'migrations/0042_delivery_attempts.sql',
+    line: 3,
+    text: 'nextAttempt looks rows up by event. This needs an index or it scans the table.'
+  },
+  {
+    id: 3,
+    kind: 'check',
+    from: 'lint',
+    when: 'just now',
+    file: 'src/cli/replay-failed.ts',
+    line: 10,
+    text: 'Unexpected console statement (no-console)'
+  }
+]
+
+const commit = (subject: string, files: number, added: number, removed: number): Commit => ({
+  sha: newSha(),
+  subject,
+  body: '',
+  files: unknownChanges(files, added, removed)
+})
+
+/** What will happen in some sessions. A new object each time, because it is used up. */
+const scripts = (): Record<string, Script> => ({
+  'harbor-api/HAR-142': {
+    reply: { text: 'Added a Retries section to `docs/webhooks.md`.', files: [DOCS] },
+    feedback: WEBHOOK_REVIEW,
+    fix: {
+      text: 'Retries now wait for `Retry-After` when it is longer than our delay, `delivery_attempts` has an index by event, and the command logs through the logger. 36 tests pass.',
+      files: FIXES
+    }
+  },
+  'harbor-api/HAR-138': {
+    fix: {
+      text: 'An unknown customer is now a 404, and `limit` sets the page size. 25 tests pass.',
+      files: unknownChanges(2, 21, 6)
+    }
+  },
+  'tidepool-web/TID-56': {
+    theirs: { ...commit('Fix a typo in the chart labels', 1, 1, 1), by: 'priya-n' }
+  },
+  'tidepool-web/TID-55': {
+    hook: 'src/index.ts\n  10:3  error  Unexpected console statement  no-console\n\n1 problem (1 error)'
+  }
+})
+
+/** A branch that leaves its session in this state. */
+function branchFor(name: string, asked: string, state: SessionState): Branch {
+  const branch = new Branch(name.toLowerCase())
+  const rest = 'next' in state ? state.next : state
+  if (rest.kind === 'uncommitted')
+    branch.files = unknownChanges(rest.files, rest.added, rest.removed)
+  if (!['pushed', 'review', 'approved', 'merged'].includes(rest.kind)) return branch
+  branch.commits = [commit(`${name}: ${asked.split(/[.,?]/)[0]}`, 3, 64, 12)]
+  branch.remote = branch.commits
+  if ('pr' in rest)
+    branch.pr = {
+      number: rest.pr,
+      title: branch.commits[0]!.subject,
+      draft: false,
+      state: rest.kind === 'merged' || rest.kind === 'approved' ? rest.kind : 'open',
+      checks: 'passed',
+      items: rest.kind === 'review' && rest.comments ? REVIEW : []
+    }
+  return branch
+}
+
+function environmentFor(sandbox: Sandbox, state: SessionState): Environment {
+  const environment = new Environment(sandbox)
+  environment.since = '48m'
+  if (state.kind === 'setup') environment.condition = 'setup'
+  if (state.kind === 'broken') {
+    environment.condition = state.problem === 'setup' ? 'failed' : 'crashed'
+    environment.since = '4 minutes ago'
+  }
+  return environment
+}
+
+/** What sets some sessions apart beyond their state. */
+function dress(sessions: Session[]): void {
+  const get = (id: string) => sessions.find((session) => session.id === id)!
+
+  const webhooks = get('harbor-api/HAR-142')
+  webhooks.branch.files = [DELIVER, RETRY, MIGRATION, RETRY_TEST, REPLAY]
+  webhooks.environment.since = '2h 14m'
+  webhooks.environment.terminal = [
+    { kind: 'command', text: 'pnpm test webhooks' },
+    { kind: 'output', text: ' RUN  v3.2.4 /work', look: 'dim' },
+    { kind: 'output', text: ' ✓ test/webhooks/sign.test.ts (9 tests)', look: 'good' },
+    { kind: 'output', text: ' ✓ test/webhooks/retry.test.ts (22 tests)', look: 'good' },
+    { kind: 'output', text: '' },
+    { kind: 'output', text: '      Tests  31 passed' },
+    { kind: 'output', text: '   Duration  2.41s' },
+    { kind: 'output', text: '' },
+    { kind: 'command', text: 'pnpm dev' },
+    { kind: 'output', text: '$ tsx watch src/server.ts', look: 'dim' },
+    { kind: 'output', text: 'Listening on http://localhost:3000' },
+    { kind: 'output', text: '^C', look: 'dim' }
+  ]
+
+  get('tidepool-web/reports-dark-theme').environment.ports = [{ inside: 5173, outside: 49213 }]
+
+  const idle = get('tidepool-web/TID-60').environment
+  idle.condition = 'stopped'
+  idle.since = '3 hours ago'
+
+  const three = get('tidepool-web/TID-57').branch
+  three.commits = [
+    commit('TID-57: Load charts when they scroll into view', 3, 70, 14),
+    commit('TID-57: Keep the space of a chart that is loading', 1, 12, 3),
+    commit('TID-57: Test the loading order', 1, 38, 0)
+  ]
+
+  const addressed = get('tidepool-web/TID-56').branch
+  addressed.commits = [commit('TID-56: Show units on chart labels', 2, 33, 9)]
+  addressed.remote = addressed.commits
+  addressed.pr = {
+    number: 84,
+    title: 'TID-56: Show units on chart labels',
+    draft: false,
+    state: 'open',
+    checks: 'passed',
+    items: [{ ...REVIEW[1]!, text: 'Put a space before the unit.', when: '2h ago', sent: true }]
+  }
+}
 
 type Row = [
   worktree: string,
@@ -236,6 +415,36 @@ const rows = (now: number): Record<string, Row[]> => ({
       review(86),
       'Tables jump when they load. Keep their height.',
       'Tables keep the height of the last page while loading.'
+    ],
+    [
+      'TID-57',
+      2.5,
+      { kind: 'committed', commits: 3 },
+      'Load the charts only when they scroll into view.',
+      'Charts now load when they come into view, and keep their space until then.'
+    ],
+    [
+      'TID-56',
+      2.6,
+      edited(2, 14, 5),
+      'Address the comment about units on the chart labels.',
+      'Labels now have a space before the unit.'
+    ],
+    [
+      'TID-55',
+      3,
+      edited(2, 26, 8),
+      'Remember which columns someone hid.',
+      'Hidden columns are kept for each report.'
+    ],
+    ['TID-53', 4, { kind: 'broken', problem: 'setup' }, 'Try the new charting library.', ''],
+    [
+      'TID-51',
+      5,
+      { kind: 'broken', problem: 'memory' },
+      'Build the reports page for production and find what makes it large.',
+      '',
+      { sandbox: 'VM' }
     ]
   ],
   fieldnotes: [
@@ -252,6 +461,8 @@ const rows = (now: number): Record<string, Row[]> => ({
 export interface Sample {
   projects: string[]
   sessions: Session[]
+  /** By session. */
+  scripts: Record<string, Script>
 }
 
 export function sample(now = Date.now()): Sample {
@@ -268,9 +479,13 @@ export function sample(now = Date.now()): Sample {
       messages: [user(asked), ...(answered ? [agent(answered)] : [])],
       tokens: 40 + asked.length,
       draft: new Draft(),
+      branch: branchFor(worktree, asked, state),
+      environment: environmentFor(more?.sandbox ?? 'Container', state),
+      sidebar: new Sidebar(),
       ...more
     }))
   )
+  dress(sessions)
   return {
     // Every project Minke knows. The navbar lists only those with sessions.
     projects: [
@@ -282,6 +497,7 @@ export function sample(now = Date.now()): Sample {
       'minnow-cli',
       'salt-marsh'
     ],
-    sessions
+    sessions,
+    scripts: scripts()
   }
 }

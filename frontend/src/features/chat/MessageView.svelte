@@ -6,7 +6,13 @@
   import Feedback from './Feedback.svelte'
   import Turn from './Turn.svelte'
 
-  let { message }: { message: Message } = $props()
+  interface Props {
+    message: Message
+    /** What pressing a file does, or nothing if there is nothing to show. */
+    linkTo: (path: string) => (() => void) | undefined
+  }
+
+  let { message, linkTo }: Props = $props()
 </script>
 
 {#if message.kind === 'user'}
@@ -33,7 +39,7 @@
     {#if message.text}<p>{message.text}</p>{/if}
   </div>
 {:else if message.kind === 'feedback'}
-  <Feedback pr={message.pr} items={message.items} />
+  <Feedback pr={message.pr} items={message.items} {linkTo} />
 {:else if message.kind === 'record'}
   <p class="record">
     {message.text}
@@ -44,7 +50,7 @@
     <div class="agent">
       {#each message.parts as part, index (index)}
         {#if part.kind === 'text'}<p><Inline text={part.text} /></p>
-        {:else if part.kind === 'activity'}<Activity {...part} />
+        {:else if part.kind === 'activity'}<Activity {...part} {linkTo} />
         {:else}
           <ul>
             {#each part.items as item, index (index)}<li><Inline text={item} /></li>{/each}

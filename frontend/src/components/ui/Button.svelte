@@ -4,7 +4,7 @@
 
   interface Props extends HTMLButtonAttributes {
     kind?: 'primary' | 'second' | 'plain' | 'danger'
-    size?: 'small' | 'medium' | 'large'
+    size?: 'small' | 'compact' | 'medium' | 'large'
     children: Snippet
   }
 
@@ -38,6 +38,18 @@
     border-radius: 5px;
     font-size: 12px;
     line-height: 20px;
+  }
+
+  .compact {
+    height: 26px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 12.5px;
+  }
+
+  button:disabled {
+    opacity: 0.5;
+    pointer-events: none;
   }
 
   .primary {

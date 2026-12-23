@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { STEP_MS, type Ship } from '../mock/git'
 import { searchSessions } from '../mock/rules'
 import { NewSession } from './draft.svelte'
 import type { Session } from './types'
 import { NAVBAR_LIMIT, REPLY_MS, SETUP_MS, Workspace } from './workspace.svelte'
+
+const pr = { subject: 'Retry webhooks', body: '', draft: false }
 
 let workspace: Workspace
 const get = (id: string): Session => workspace.find(id)!
@@ -54,13 +57,81 @@ test('a message sent during an approval does not answer it', () => {
   expect(session.state.kind).toBe('approval')
 })
 
-test('commits, pushes, and opens a pull request with a new number', () => {
+test('commits, pushes, and opens a pull request with a new number', async () => {
   const session = get('harbor-api/HAR-142')
-  workspace.advance(session)
-  workspace.advance(session)
-  workspace.advance(session)
+  const { git } = workspace
+  for (const steps of [{ shape: 'add' }, { push: true }, { pr }] as Ship[]) {
+    const done = git.ship(session, steps)
+    await vi.advanceTimersByTimeAsync(STEP_MS)
+    expect(await done).toBe(true)
+  }
 
-  expect(session.state).toEqual({ kind: 'review', pr: 218 })
+  expect(session.state).toMatchObject({ kind: 'review', pr: 218 })
+})
+
+test('every sample session shows what its branch and sandbox say', () => {
+  for (const { id, state, branch, environment } of workspace.sessions) {
+    if (state.kind === 'broken') expect(environment.condition, id).toMatch(/failed|crashed/)
+    else if (state.kind !== 'setup')
+      expect('next' in state ? state.next : state, id).toEqual(
+        expect.objectContaining({ kind: branch.rest.kind })
+      )
+    if (state.kind === 'uncommitted') expect(state, id).toEqual(branch.rest)
+  }
+})
+
+test('feedback goes to Claude once, and its fix is what changed since the last push', () => {
+  const session = get('harbor-api/HAR-138')
+  workspace.sendFeedback(session, [1])
+  expect(session.messages.at(-1)).toMatchObject({ kind: 'feedback', pr: 214, items: [{ id: 1 }] })
+  expect(session.branch.fresh.map(({ id }) => id)).toEqual([2])
+
+  vi.advanceTimersByTime(REPLY_MS)
+
+  expect(session.state.kind).toBe('uncommitted')
+  expect(session.branch.sinceLastPush).toEqual(session.branch.files)
+})
+
+test('git does nothing while Claude works', async () => {
+  const session = get('harbor-api/HAR-142')
+  session.draft.text = 'Go on'
+  workspace.send(session)
+
+  expect(await workspace.git.ship(session, { shape: 'add' })).toBe(false)
+  expect(session.branch.commits).toEqual([])
+})
+
+test('a message starts a stopped sandbox', () => {
+  const session = get('tidepool-web/TID-60')
+  expect(session.environment.condition).toBe('stopped')
+  session.draft.text = 'One more thing'
+  workspace.send(session)
+
+  vi.advanceTimersByTime(REPLY_MS)
+  expect(session.environment.condition).toBe('running')
+})
+
+test('a sandbox that broke comes back, and the session rests again', async () => {
+  const crashed = get('tidepool-web/TID-51')
+  const failed = get('tidepool-web/TID-53')
+  workspace.startSandbox(crashed)
+  workspace.startSandbox(failed)
+  expect(failed.environment.condition).toBe('setup')
+
+  await vi.advanceTimersByTimeAsync(SETUP_MS)
+
+  for (const { environment, state } of [crashed, failed]) {
+    expect(environment.condition).toBe('running')
+    expect(state.kind).toBe('idle')
+  }
+})
+
+test('stopping the sandbox stops Claude', () => {
+  const session = get('harbor-api/HAR-151')
+  workspace.stopSandbox(session)
+
+  expect(session.environment.condition).toBe('stopped')
+  expect(session.state).toMatchObject({ kind: 'uncommitted', files: 3 })
 })
 
 test('the navbar keeps the most recent sessions, and any that is running or open', () => {

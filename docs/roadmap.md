@@ -15,9 +15,9 @@ Each step ends in something that runs. Write its spec in `scratch/` first. When 
 | 6. Pull requests | Open, follow, pick feedback, send it to the agent |
 | 7. Settings, errors, release | Popups, signing, updates |
 
-The UI for steps 2 and 4 is built ahead of them, on [sample data](reference/repository.md#frontend): the navbar, the new-session screen, the chat, and a settings dialog where only Colors works. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below.
+The UI for steps 2 to 6 is built ahead of them, on [sample data](reference/repository.md#frontend): the navbar, the new-session screen, the chat, the sidebar with its windows, and a settings dialog where only Colors works. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below. The same goes for the choice between a container and a VM.
 
-Still missing from the UI: the right sidebar and what opens in it, errors in the chat and as popups, the system's folder picker, and "Open in" and "Copy worktree path" in the session menu, which do nothing.
+Still missing from the UI: errors in the chat and as popups, and the system's folder picker. "Open in" does nothing anywhere, nor does "Copy worktree path" in the session menu. The terminal takes a command but does not run it.
 
 Before step 4, test:
 

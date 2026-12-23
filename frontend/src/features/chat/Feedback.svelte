@@ -3,7 +3,13 @@
   import type { FeedbackItem } from '../../state/types'
 
   /** Pull request feedback that was sent to Claude, as one bubble. */
-  let { pr, items }: { pr: number; items: FeedbackItem[] } = $props()
+  interface Props {
+    pr: number
+    items: FeedbackItem[]
+    linkTo: (path: string) => (() => void) | undefined
+  }
+
+  let { pr, items, linkTo }: Props = $props()
 
   const FEW = 4
   let all = $state(false)
@@ -15,12 +21,19 @@
   <h3><span class="sr">You:</span> {lead}</h3>
   <ul>
     {#each shown as { kind, from, file, line, text }, index (index)}
+      {const open = $derived(linkTo(file))}
       <li class={kind}>
         <Icon name={kind === 'check' ? 'failed' : 'comment'} size={14} />
         <div>
           <p class="top">
             <b>{from}</b>{kind === 'check' ? ' failed' : ''}
-            <code title="{file}:{line}">{file.split('/').pop()}:{line}</code>
+            <code title="{file}:{line}">
+              {#if open}
+                <button type="button" class="place" onclick={open}>
+                  {file.split('/').pop()}:{line}
+                </button>
+              {:else}{file.split('/').pop()}:{line}{/if}
+            </code>
           </p>
           <p class="text">{text}</p>
         </div>
@@ -28,7 +41,7 @@
     {/each}
   </ul>
   {#if items.length > FEW}
-    <button type="button" aria-expanded={all} onclick={() => (all = !all)}>
+    <button type="button" class="all" aria-expanded={all} onclick={() => (all = !all)}>
       {all ? 'Show less' : `Show all ${items.length}`}
     </button>
   {/if}
@@ -109,7 +122,13 @@
     white-space: pre-line;
   }
 
-  button {
+  .place:hover {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .all {
     width: 100%;
     height: 32px;
     padding: 0 14px 0 38px;
@@ -120,7 +139,7 @@
     text-align: left;
   }
 
-  button:hover {
+  .all:hover {
     background: var(--veil);
     color: var(--text);
   }

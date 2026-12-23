@@ -29,7 +29,7 @@ The domain and adapter folders have no code yet; create each with its first file
 | --- | --- |
 | `frontend/src/app/` | The window itself |
 | `frontend/src/api/` | Typed HTTP |
-| `frontend/src/features/` | Product UI, one folder per area: `navbar`, `new-session`, `chat`, `composer`, `settings` |
+| `frontend/src/features/` | Product UI, one folder per area: `navbar`, `new-session`, `chat`, `composer`, `sidebar`, `settings` |
 | `frontend/src/components/ui/` | Generic parts, with no product words in them |
 | `frontend/src/state/` | Stores and types that several features read |
 | `frontend/src/mock/` | Sample projects and sessions, and stand-ins for rules the API will own |
@@ -37,6 +37,14 @@ The domain and adapter folders have no code yet; create each with its first file
 | `frontend/src/styles/` | Colors, global styles, and the look of Bits UI parts |
 
 The UI asks the API only for its health. Projects and sessions live in `frontend/src/state/workspace.svelte.ts`, which starts from the sample data, plays out replies with timers, and forgets everything on a reload. When the API gets an area, its part of `mock/` goes.
+
+Each session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace:
+
+| File in `frontend/src/mock/` | Stands in for |
+| --- | --- |
+| `git.ts` | Commit, squash, undo, push with a lease, pull requests, checks, and reviews |
+| `sandbox.ts` | Starting and stopping a container or VM, and its facts |
+| `files.ts` | The worktree's files and what they contain |
 
 The screen is in the address, after the `#`:
 

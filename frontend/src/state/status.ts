@@ -29,14 +29,24 @@ export function statusOf(state: SessionState, sandbox: string): Status {
       return { text: 'Committed, not pushed' }
     case 'pushed':
       return { text: 'Pushed, no PR' }
-    case 'review':
-      return state.comments
-        ? {
-            mark: 'needs',
-            label: 'Needs you',
-            text: `${comments(state.comments)} · PR #${state.pr}`
-          }
+    case 'hook':
+      return { mark: 'needs', label: 'Needs you', text: 'Lint hook failed' }
+    case 'moved':
+      return { mark: 'needs', label: 'Needs you', text: 'Push stopped' }
+    case 'broken':
+      return {
+        mark: 'needs',
+        label: 'Needs you',
+        text: state.problem === 'setup' ? 'Setup failed' : `${sandbox} ran out of memory`
+      }
+    case 'review': {
+      const news = feedback(state)
+      return news
+        ? { mark: 'needs', label: 'Needs you', text: `${news} · PR #${state.pr}` }
         : { text: `PR #${state.pr} open` }
+    }
+    case 'approved':
+      return { text: `PR #${state.pr} approved` }
     case 'merged':
       return { mark: 'done', label: 'Done', text: `PR #${state.pr} merged` }
   }
@@ -48,8 +58,15 @@ export function isPressing(session: Session): boolean {
   return mark === 'needs' || mark === 'working'
 }
 
-export function comments(count: number): string {
-  return count === 1 ? '1 new comment' : `${count} new comments`
+/** "3 files". The plural adds an s. */
+export const many = (count: number, one: string): string =>
+  `${count} ${count === 1 ? one : `${one}s`}`
+
+/** What is new on a pull request, or nothing: "2 new comments, 1 failed check". */
+export function feedback({ comments = 0, failed = 0 }: { comments?: number; failed?: number }) {
+  return [comments && many(comments, 'new comment'), failed && many(failed, 'failed check')]
+    .filter(Boolean)
+    .join(', ')
 }
 
 const MINUTE = 60_000

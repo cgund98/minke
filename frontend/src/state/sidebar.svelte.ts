@@ -1,0 +1,157 @@
+import { SvelteSet } from 'svelte/reactivity'
+
+export type ToolId = 'changes' | 'files' | 'branch' | 'terminal' | 'pr' | 'environment'
+/** A window in the sidebar. Each open file is one of its own. */
+export type WindowId = ToolId | `file:${string}`
+
+export const isFile = (id: WindowId): id is `file:${string}` => id.startsWith('file:')
+export const pathOf = (id: `file:${string}`): string => id.slice('file:'.length)
+
+/** Tabs over one window. */
+export class Pane {
+  tabs = $state.raw<WindowId[]>([])
+  active = $state.raw<WindowId>()
+
+  /** Puts a tab before another, or last, and brings it to the front. */
+  add(id: WindowId, before?: WindowId): void {
+    if (id !== before) {
+      const rest = this.tabs.filter((tab) => tab !== id)
+      const at = before ? rest.indexOf(before) : -1
+      this.tabs = at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)]
+    }
+    this.active = id
+  }
+
+  drop(id: WindowId): void {
+    const at = this.tabs.indexOf(id)
+    if (at < 0) return
+    this.tabs = this.tabs.filter((tab) => tab !== id)
+    if (this.active === id) this.active = this.tabs[at] ?? this.tabs[at - 1]
+  }
+
+  /** Moves a tab one place left or right. */
+  shift(id: WindowId, by: -1 | 1): void {
+    const at = this.tabs.indexOf(id)
+    const other = this.tabs[at + by]
+    if (at < 0 || !other) return
+    this.tabs = this.tabs.map((tab) => (tab === id ? other : tab === other ? id : tab))
+  }
+}
+
+/** Which changes the Changes window shows: these, or one commit's by its hash. */
+export type Scope = 'all' | 'uncommitted' | 'push' | (string & {})
+
+/** The windows a session has open, and how the person left them. */
+export class Sidebar {
+  open = $state(false)
+  top = $state.raw(new Pane())
+  /** Shows only while it holds a tab. */
+  bottom = $state.raw(new Pane())
+
+  scope = $state<Scope>('all')
+  /** The file that Changes has to scroll to. */
+  target = $state.raw<string>()
+  /** Parts that are not as they start, folded or unfolded. Each window prefixes its own. */
+  toggled = new SvelteSet<string>()
+  /** Markdown files that show their source. */
+  sources = new SvelteSet<string>()
+  /** How far each window is scrolled. Nothing on screen reads it. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
+  readonly scrolled = new Map<string, number>()
+
+  paneOf(id: WindowId): Pane | undefined {
+    return [this.top, this.bottom].find((pane) => pane.tabs.includes(id))
+  }
+
+  /** Whether a window is on screen, not behind another. */
+  shows(id: WindowId): boolean {
+    return this.open && this.paneOf(id)?.active === id
+  }
+
+  /** Opens a window, in `pane` unless it is already open somewhere. */
+  show(id: WindowId, pane = this.top): void {
+    const place = this.paneOf(id) ?? pane
+    if (place.tabs.includes(id)) place.active = id
+    else place.add(id)
+    this.open = true
+  }
+
+  /** Opens Changes at a file. */
+  showChange(path: string, scope: Scope = 'all'): void {
+    this.scope = scope
+    this.toggled.delete(`diff:${path}`)
+    this.target = path
+    this.show('changes')
+  }
+
+  close(id: WindowId): void {
+    this.paneOf(id)?.drop(id)
+    this.#settle()
+  }
+
+  /** Puts a tab in a pane, before another tab or last. */
+  move(id: WindowId, to: Pane, before?: WindowId): void {
+    const from = this.paneOf(id)
+    if (from !== to) from?.drop(id)
+    to.add(id, before)
+    this.#settle()
+  }
+
+  toggle(key: string): void {
+    if (!this.toggled.delete(key)) this.toggled.add(key)
+  }
+
+  /** An empty pane gives its place to the other. */
+  #settle(): void {
+    if (this.top.tabs.length || !this.bottom.tabs.length) return
+    const { top, bottom } = this
+    this.top = bottom
+    this.bottom = top
+  }
+}
+
+export const NAVBAR_WIDTH = 228
+const CHAT_MIN = 440
+export const SIDE_MIN = 360
+const SIDE_WIDTH = 480
+export const PANE_MIN = 140
+const PANE_HEIGHT = 300
+
+/** How large the sidebar is. The same for every session. */
+export class SidebarSize {
+  /** The size of the whole window. */
+  outer = $state({ width: 1280, height: 820 })
+  /** Asked for by the person. */
+  filled = $state(false)
+  #width = $state(SIDE_WIDTH)
+  #height = $state(PANE_HEIGHT)
+
+  widthMax = $derived(this.outer.width - NAVBAR_WIDTH - CHAT_MIN)
+  heightMax = $derived(Math.max(PANE_MIN, this.outer.height - 240))
+  /** Too narrow for a chat and a sidebar side by side. */
+  cramped = $derived(this.widthMax < SIDE_MIN)
+  /** The sidebar covers the chat. */
+  fills = $derived(this.filled || this.cramped)
+
+  /** The chat keeps its smallest width, whatever was asked for. */
+  get width(): number {
+    return Math.max(SIDE_MIN, Math.min(this.#width, this.widthMax))
+  }
+  set width(width: number) {
+    this.#width = Math.max(SIDE_MIN, Math.min(width, this.widthMax))
+  }
+
+  get height(): number {
+    return Math.max(PANE_MIN, Math.min(this.#height, this.heightMax))
+  }
+  set height(height: number) {
+    this.#height = Math.max(PANE_MIN, Math.min(height, this.heightMax))
+  }
+
+  resetWidth(): void {
+    this.#width = SIDE_WIDTH
+  }
+  resetHeight(): void {
+    this.#height = PANE_HEIGHT
+  }
+}

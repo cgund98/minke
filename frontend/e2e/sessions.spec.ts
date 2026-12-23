@@ -70,9 +70,12 @@ test('answers an approval, then stops Claude', async ({ page }) => {
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(page.getByText('You stopped Claude.')).toBeVisible()
 
+  // The button above the message box opens Branch, where its own button does the step.
   await page.getByRole('button', { name: 'Commit', exact: true }).click()
-  await page.getByRole('button', { name: 'Push', exact: true }).click()
-  await page.getByRole('button', { name: 'Create PR' }).click()
+  const sidebar = page.getByRole('complementary', { name: 'Sidebar' })
+  await sidebar.getByRole('button', { name: 'Commit', exact: true }).click()
+  await sidebar.getByRole('button', { name: 'Push', exact: true }).click()
+  await sidebar.getByRole('button', { name: 'Create PR' }).click()
   await expect(page.getByText('PR #218 open, waiting for review')).toBeVisible()
 })
 

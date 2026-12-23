@@ -7,22 +7,33 @@
     label: string
     time: string
     details: ActivityDetail[]
+    linkTo: (path: string) => (() => void) | undefined
   }
 
-  let { label, time, details }: Props = $props()
+  let { label, time, details, linkTo }: Props = $props()
 </script>
 
 <Collapsible.Root>
   <Collapsible.Trigger>
     {#snippet child({ props })}
-      <button {...props}><Icon name="right" size={12} />{label}<span>{time}</span></button>
+      <button {...props} class="summary">
+        <Icon name="right" size={12} />{label}<span>{time}</span>
+      </button>
     {/snippet}
   </Collapsible.Trigger>
   <Collapsible.Content>
     <ul>
       {#each details as detail, index (index)}
         {#if detail.kind === 'file'}
-          <li><span>{detail.path}</span><span class="count">{detail.changes}</span></li>
+          {const open = $derived(linkTo(detail.path))}
+          <li>
+            {#if open}
+              <button type="button" class="file" title="Show changes" onclick={open}>
+                {detail.path}
+              </button>
+            {:else}<span>{detail.path}</span>{/if}
+            <span class="count">{detail.changes}</span>
+          </li>
         {:else}
           <li class={detail.kind}><span>{detail.text}</span></li>
         {/if}
@@ -32,7 +43,7 @@
 </Collapsible.Root>
 
 <style>
-  button {
+  .summary {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -44,20 +55,20 @@
     font-size: 13px;
   }
 
-  button:hover {
+  .summary:hover {
     background: var(--hover);
     color: var(--text);
   }
 
-  button :global(svg) {
+  .summary :global(svg) {
     transition: transform 0.12s;
   }
 
-  button[aria-expanded='true'] :global(svg) {
+  .summary[aria-expanded='true'] :global(svg) {
     transform: rotate(90deg);
   }
 
-  button span {
+  .summary span {
     color: var(--faint);
     font-variant-numeric: tabular-nums;
   }
@@ -82,6 +93,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .file {
+    text-align: left;
+  }
+
+  .file:hover {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .count {

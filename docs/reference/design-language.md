@@ -5,7 +5,7 @@ How Minke looks and behaves on screen: the rules, the values, and which part to 
 ## Principles
 
 1. **Quiet by default.** Every control that is always visible has to earn its place. What a row can do appears when it is pointed at or focused.
-2. **One bright button.** At most one filled button competes for attention, and it is the next step. Everything else is outlined or plain.
+2. **One bright button.** At most one filled button competes for attention, and it is the next step. Everything else is outlined or plain. When the sidebar shows the window that has the step, the strip's button turns outlined.
 3. **Color means something.** The interface itself stays close to one hue. Amber, green, and red are kept for state.
 4. **Words over icons.** State is said in a short sentence, such as "Committed, not pushed", not in a badge or a pipeline.
 5. **Say which sandbox.** A session always shows whether it runs in a container or a VM.
@@ -58,10 +58,11 @@ Numbers that change or line up use `font-variant-numeric: tabular-nums`. Write i
 | What | Value |
 | --- | --- |
 | Navbar width | 228px |
-| Top bar height | 48px |
+| Sidebar width | 480px at first, at least 360px. The conversation keeps 440px |
+| Top bar height | 48px, and 40px for the tabs of a lower pane |
 | Conversation width | 720px, `--column`, with `--pad` on both sides |
 | Row in a menu | 29px high |
-| Buttons | 20px high in the strip, 30px in dialogs, 34px in an approval |
+| Buttons | 20px high in the strip and in Branch, 26px in the other windows, 30px in dialogs, 34px in an approval |
 | Icon button | 28px square, 16px icon |
 | Corners | 5 to 7px for rows and buttons, 9px for popovers, 10px for bubbles, 12px for dialogs, 14px for the message box |
 
@@ -76,6 +77,7 @@ Regions are told apart by a small step in background and a 1px line. Only things
 | Merged | A check | Archive |
 | Anything else | No mark | The state in words, with the next step if there is one |
 
+- In the sidebar, a green dot is a sandbox that runs and a ring is one that does not. The words beside it say which.
 - Work in progress is a pulsing dot, never a spinner.
 - Transitions are 0.12s and only turn chevrons. All motion stops when the system asks for reduced motion.
 
@@ -94,6 +96,8 @@ Anything that opens, closes, or takes the arrow keys is built on [Bits UI](https
 | A dialog | Bits UI's `Dialog`, or `AlertDialog` before something is destroyed |
 | Search over the window | Bits UI's `Command` in a `Dialog` |
 | A section that folds | Bits UI's `Collapsible` |
+| A line that resizes what is beside it | `Divider`: drag it, use the arrow keys, or double-click to reset |
+| Copy a value | `CopyButton` |
 | Text with `code` in it, line counts, a status dot | `Inline`, `Counts`, `Dot` |
 
 The named components are in `frontend/src/components/ui/`. Bits UI often renders its elements at the end of the page, out of reach of a component's own styles. So the shared looks are classes in `frontend/src/styles/bits.css`: `popover`, `item`, `group`, `separator`, `overlay`, `dialog`, `trigger`, and `search-field`. Pass one as `class`, and use `style` only for a size.
@@ -107,6 +111,27 @@ To put a Bits UI behavior on one of our own components, use its `child` snippet:
   {/snippet}
 </DropdownMenu.Trigger>
 ```
+
+## The sidebar
+
+It sits right of the conversation, and each session keeps its own windows. Its width is shared by all of them. When the window is too narrow for both, the sidebar covers the conversation.
+
+| Window | Shows |
+| --- | --- |
+| Changes | The diff of the whole branch, of what is not committed, or of one commit |
+| Files | The worktree as a tree. A file opens in a window of its own, with marks where it changed |
+| Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
+| Terminal | A shell in the sandbox |
+| Pull request | Checks, reviews, and comments to pick and send to Claude |
+| Environment | Whether the sandbox runs, where the worktree is, and facts that fold |
+
+- A window is open at most once. Opening it again brings it to the front.
+- Tabs can be dragged to a new place, or to the lower half to split the sidebar in two.
+- A step that needs a message opens Branch from the strip, with what to do next focused: Commit, Create PR, and the first push of several commits. Push, Force push, Bring it in, and Ask Claude to fix happen at once.
+- Branch says what a push does to origin before its button is pressed. One row is open at a time.
+- Dragging in Branch always has a button that does the same.
+- A window starts with a 36px bar that names what it shows. Its actions sit in that bar or in one at the bottom.
+- On a tab, the arrow keys move between tabs, Alt with an arrow key moves the tab, and Delete closes it.
 
 ## Keyboard and screen readers
 

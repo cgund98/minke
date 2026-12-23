@@ -1,6 +1,11 @@
+import { FakeGit, type Reply } from '../mock/git'
 import { sameName } from '../mock/rules'
 import { sample } from '../mock/sample'
+import { FakeSandboxes } from '../mock/sandbox'
+import { Branch } from './branch.svelte'
 import { Draft, type NewSession } from './draft.svelte'
+import { Environment } from './environment.svelte'
+import { Sidebar } from './sidebar.svelte'
 import { isPressing } from './status'
 import type { Message, RestingState, Session } from './types'
 
@@ -18,12 +23,19 @@ export const REPLY_MS = 4_000
 export class Workspace {
   projects = $state<string[]>([])
   sessions = $state<Session[]>([])
+  readonly git: FakeGit
+  readonly #sandboxes = new FakeSandboxes()
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
   #timers = new Map<string, ReturnType<typeof setTimeout>>()
 
-  constructor({ projects, sessions } = sample()) {
+  constructor({ projects, sessions, scripts } = sample()) {
     this.projects = projects
     this.sessions = sessions
+    this.git = new FakeGit(scripts, (session) => this.#settle(session))
+    this.git.numbers = (project) =>
+      this.sessions
+        .filter((session) => session.project === project)
+        .map(({ branch }) => branch.pr?.number ?? 0)
   }
 
   find(id: string): Session | undefined {
@@ -55,6 +67,8 @@ export class Workspace {
     const id = `${project}/${name}`
     const next = new Draft()
     next.choice = draft.choice
+    const environment = new Environment(sandbox)
+    environment.condition = 'setup'
     this.sessions.push({
       id,
       project,
@@ -66,13 +80,14 @@ export class Workspace {
       updatedAt: Date.now(),
       messages: [{ kind: 'user', text: draft.text.trim(), files: draft.files }],
       tokens: 0,
-      draft: next
+      draft: next,
+      branch: new Branch(name.toLowerCase()),
+      environment,
+      sidebar: new Sidebar()
     })
     // Not the object above: changes to that one would go unnoticed.
     const session = this.find(id)!
-    this.#later(session, SETUP_MS, () =>
-      this.#work(session, 'Reading your message', { kind: 'idle' })
-    )
+    this.#setUp(session, () => this.#work(session, 'Reading your message', { kind: 'idle' }))
     return session
   }
 
@@ -90,11 +105,31 @@ export class Workspace {
     this.#work(session, 'Reading your message', state.kind === 'stopped' ? { kind: 'idle' } : state)
   }
 
+  /** Sends feedback on the pull request to Claude. */
+  sendFeedback(session: Session, ids: number[]): void {
+    if (this.git.locked(session)) return
+    const items = this.git.take(session, ids)
+    if (!items.length) return
+    this.#say(session, { kind: 'feedback', pr: session.branch.pr!.number, items })
+    this.#work(session, 'Reading the feedback', session.branch.rest, 'feedback')
+  }
+
+  /** Sends what the commit hook printed to Claude. */
+  askToFix(session: Session): void {
+    const { problem } = session.branch
+    if (problem?.kind !== 'hook' || this.git.locked(session)) return
+    session.branch.problem = undefined
+    const text = `The lint hook stopped the commit:\n${problem.output}`
+    this.#say(session, { kind: 'user', text, files: [] })
+    this.#work(session, 'Reading what the hook said', session.branch.rest, 'hook')
+  }
+
   stop(session: Session): void {
     const { state } = session
     if (state.kind !== 'setup' && state.kind !== 'working') return
     this.#cancel(session)
     this.#say(session, { kind: 'record', text: 'You stopped Claude.' })
+    if (state.kind === 'setup') this.#sandboxes.stop(session.environment)
     const next: RestingState = state.kind === 'working' ? state.next : { kind: 'idle' }
     session.state = next.kind === 'idle' ? { kind: 'stopped' } : next
   }
@@ -115,13 +150,21 @@ export class Workspace {
     )
   }
 
-  /** Commit, push, or open a pull request, whichever is next. */
-  advance(session: Session): void {
-    const { kind } = session.state
-    if (kind === 'uncommitted') session.state = { kind: 'committed' }
-    else if (kind === 'committed') session.state = { kind: 'pushed' }
-    else if (kind === 'pushed')
-      session.state = { kind: 'review', pr: this.#nextPr(session.project) }
+  /** Starts a sandbox that is not running, or restarts one. Claude is stopped if it was working. */
+  startSandbox(session: Session, doing = 'Starting'): void {
+    const { environment } = session
+    this.#interrupt(session)
+    if (environment.condition === 'failed') {
+      this.#setUp(session, () => this.#settle(session))
+      return
+    }
+    if (session.state.kind === 'broken') session.state = { kind: 'setup', since: Date.now() }
+    void this.#sandboxes.start(environment, doing).then(() => this.#settle(session))
+  }
+
+  stopSandbox(session: Session): void {
+    this.#interrupt(session)
+    this.#sandboxes.stop(session.environment)
   }
 
   rename(session: Session, name: string): void {
@@ -144,6 +187,7 @@ export class Workspace {
 
   remove(session: Session): void {
     this.#cancel(session)
+    this.#sandboxes.cancel(session.environment)
     this.sessions = this.sessions.filter((other) => other.id !== session.id)
   }
 
@@ -153,25 +197,51 @@ export class Workspace {
     return rest(session.project)[0] ?? rest()[0]
   }
 
-  #work(session: Session, activity: string, next: RestingState): void {
+  #work(
+    session: Session,
+    activity: string,
+    next: RestingState,
+    on: Parameters<FakeGit['reply']>[1] = 'message'
+  ): void {
     session.state = { kind: 'working', since: Date.now(), activity, next }
+    // Work needs a sandbox, so this brings back one that was stopped.
+    if (!['running', 'starting'].includes(session.environment.condition))
+      void this.#sandboxes.start(session.environment)
     this.#later(session, REPLY_MS, () => {
-      const text = 'This is a sample reply. No agent is connected yet.'
+      const { text, files = [] }: Reply = this.git.reply(session, on)
       this.#say(session, { kind: 'agent', parts: [{ kind: 'text', text }] })
-      session.state = next
+      const { branch } = session
+      branch.files = [...branch.files, ...files]
+      if (files.length && branch.remote) session.sidebar.scope = 'push'
+      session.state = branch.rest
     })
+  }
+
+  #setUp(session: Session, then: () => void): void {
+    session.environment.condition = 'setup'
+    session.state = { kind: 'setup', since: Date.now() }
+    this.#later(session, SETUP_MS, () => {
+      this.#sandboxes.up(session.environment)
+      then()
+    })
+  }
+
+  /** Follows a change to the branch or the sandbox. While Claude works, it waits until the end. */
+  #settle(session: Session): void {
+    const { state, branch } = session
+    if ('next' in state) state.next = branch.rest
+    else if (state.kind !== 'broken') session.state = branch.rest
+  }
+
+  #interrupt(session: Session): void {
+    const { state } = session
+    if (state.kind === 'approval') session.state = state.next
+    else this.stop(session)
   }
 
   #say(session: Session, message: Message): void {
     session.messages.push(message)
     session.updatedAt = Date.now()
-  }
-
-  #nextPr(project: string): number {
-    const used = this.sessions.map(({ project: owner, state }) =>
-      owner === project && 'pr' in state ? state.pr : 0
-    )
-    return Math.max(...used) + 1
   }
 
   #later(session: Session, ms: number, run: () => void): void {

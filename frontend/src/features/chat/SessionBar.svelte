@@ -4,17 +4,20 @@
   import Button from '../../components/ui/Button.svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
+  import type { WindowId } from '../../state/sidebar.svelte'
   import type { Session } from '../../state/types'
   import type { Workspace } from '../../state/workspace.svelte'
 
   interface Props {
     workspace: Workspace
     session: Session
+    onwindow: (id: WindowId) => void
+    onsidebar: () => void
     onarchive: () => void
     ondelete: () => void
   }
 
-  let { workspace, session, onarchive, ondelete }: Props = $props()
+  let { workspace, session, onwindow, onsidebar, onarchive, ondelete }: Props = $props()
 
   let more = $state<HTMLButtonElement>()
   let field = $state<HTMLInputElement>()
@@ -114,7 +117,18 @@
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
   {/if}
-  <span class="sandbox"><Icon name="sandbox" size={14} />{session.sandbox}</span>
+  <button
+    type="button"
+    class="sandbox"
+    title="Show environment"
+    onclick={() => onwindow('environment')}
+  >
+    <Icon name="sandbox" size={14} />{session.environment.title}
+  </button>
+  {#if !session.sidebar.open}
+    <!-- While it is open, the button to hide it is at the end of its tabs. -->
+    <IconButton icon="panel" label="Show sidebar" aria-expanded="false" onclick={onsidebar} />
+  {/if}
 </header>
 
 <AlertDialog.Root bind:open={deleting}>
@@ -149,7 +163,7 @@
     align-items: center;
     gap: 10px;
     min-width: 0;
-    padding: 0 20px;
+    padding: 0 12px 0 20px;
     border-bottom: 1px solid var(--line);
     background: var(--bar);
     font-size: 13px;
@@ -178,6 +192,10 @@
     margin-left: auto;
     color: var(--muted);
     font-size: 12.5px;
+  }
+
+  .sandbox:hover {
+    color: var(--text);
   }
 
   input {

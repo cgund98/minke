@@ -1,12 +1,15 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import Chat from '../features/chat/Chat.svelte'
   import Navbar from '../features/navbar/Navbar.svelte'
   import SearchPalette from '../features/navbar/SearchPalette.svelte'
   import NewSessionPage from '../features/new-session/NewSession.svelte'
+  import { focusBranch, focusTab } from '../features/sidebar/focus'
+  import Sidebar from '../features/sidebar/Sidebar.svelte'
   import Settings from '../features/settings/Settings.svelte'
   import { NewSession } from '../state/draft.svelte'
   import { Route } from '../state/route.svelte'
+  import { NAVBAR_WIDTH, SidebarSize, type WindowId } from '../state/sidebar.svelte'
   import type { Session } from '../state/types'
   import type { Workspace } from '../state/workspace.svelte'
 
@@ -35,6 +38,25 @@
   // Lives as long as the new-session screen does. Leaving it discards what was entered.
   const isNew = $derived(!session)
   const starting = $derived(isNew ? new NewSession() : undefined)
+
+  const size = new SidebarSize()
+  const sidebarOpen = $derived(!!session?.sidebar.open)
+  /** The sidebar covers the chat. */
+  const covered = $derived(sidebarOpen && size.fills)
+
+  /** Opens a window beside the chat, ready for the keyboard. */
+  function show(id: WindowId) {
+    session?.sidebar.show(id)
+    void (id === 'branch' ? focusBranch() : focusTab(id))
+  }
+
+  async function toggleSidebar(on: boolean) {
+    if (!session) return
+    session.sidebar.open = on
+    if (!on) size.filled = false
+    await tick()
+    document.querySelector<HTMLElement>(`[aria-label="${on ? 'Hide' : 'Show'} sidebar"]`)?.focus()
+  }
 
   let searching = $state(false)
   let scope = $state('')
@@ -69,9 +91,18 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window
+  {onkeydown}
+  bind:innerWidth={() => size.outer.width, (width) => (size.outer.width = width ?? 0)}
+  bind:innerHeight={() => size.outer.height, (height) => (size.outer.height = height ?? 0)}
+/>
 
-<div class="window">
+<div
+  class="window"
+  style:grid-template-columns="{NAVBAR_WIDTH}px minmax(0, 1fr){sidebarOpen && !covered
+    ? ` ${size.width}px`
+    : ''}"
+>
   <Navbar
     {workspace}
     current={session}
@@ -82,16 +113,24 @@
     onsettings={() => route.openSettings()}
   />
   {#if session}
-    <div class="page chat">
+    <!-- Hidden, not gone, so that it keeps its place. -->
+    <div class="page chat" hidden={covered}>
       {#key session.id}
         <Chat
           {workspace}
           {session}
+          onwindow={show}
+          onsidebar={() => toggleSidebar(true)}
           onarchive={() => archive(session)}
           ondelete={() => remove(session)}
         />
       {/key}
     </div>
+    {#if sidebarOpen}
+      {#key session.id}
+        <Sidebar {workspace} {session} {size} onclose={() => toggleSidebar(false)} />
+      {/key}
+    {/if}
   {:else if starting}
     <div class="page">
       <NewSessionPage
@@ -123,7 +162,6 @@
 <style>
   .window {
     display: grid;
-    grid-template-columns: 228px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
   }
@@ -137,5 +175,10 @@
 
   .chat {
     grid-template-rows: 48px minmax(0, 1fr) auto;
+    container: chat / inline-size;
+  }
+
+  .page[hidden] {
+    display: none;
   }
 </style>

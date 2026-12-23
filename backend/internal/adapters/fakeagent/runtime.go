@@ -1,0 +1,88 @@
+// Package fakeagent is an agent for the end-to-end tests. It runs no program and
+// speaks no CLI's protocol: it does what the first word of a message says.
+//
+//	say …     answers with the rest
+//	write …   has the rest as text that it is still writing, until it is interrupted
+//	ask       asks for approval to run a command, then says "Done"
+//	question  asks a question, then says what was chosen
+//	hang      works until it is interrupted
+//	busy      fails because the model's servers are busy
+//	limit     fails because of a usage limit, which ends in an hour
+//	retry     says that it tries a failed request again, and works until it is interrupted
+//	crash     ends in the middle of its turn
+//
+// Only a build with the tag "fakeagent" contains it.
+package fakeagent
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+
+	"github.com/cgund98/minke/backend/internal/domain/agent"
+)
+
+// Runtime is an agent.Runtime without programs.
+type Runtime struct {
+	folder    string
+	installed bool
+}
+
+var _ agent.Runtime = (*Runtime)(nil)
+
+// New returns a Runtime that keeps its conversations in folder. One that is not
+// installed cannot start.
+func New(folder string, installed bool) *Runtime {
+	return &Runtime{folder: folder, installed: installed}
+}
+
+// Name returns the name that is stored with a session.
+func (r *Runtime) Name() string { return "fake" }
+
+// NewHistory returns a reader of the conversation's file.
+func (r *Runtime) NewHistory(id agent.ConversationID) agent.ConversationHistory {
+	return &history{path: r.path(id)}
+}
+
+func (r *Runtime) path(id agent.ConversationID) string {
+	if id == "" {
+		return ""
+	}
+	return filepath.Join(r.folder, string(id)+".jsonl")
+}
+
+// StopLeftoverProcesses has nothing to do: the agents are part of this program.
+func (r *Runtime) StopLeftoverProcesses(context.Context, string) error { return nil }
+
+// Start continues the conversation if it has a file, and otherwise begins a new one.
+func (r *Runtime) Start(_ context.Context, options agent.StartOptions) (agent.RunningAgent, error) {
+	if !r.installed {
+		return nil, fmt.Errorf("%w: the test wants no agent", agent.ErrNotInstalled)
+	}
+	id := options.ConversationID
+	if id != "" {
+		_, err := os.Stat(r.path(id))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			id = ""
+		case err != nil:
+			return nil, err
+		}
+	}
+	if id == "" {
+		id = agent.ConversationID(rand.Text())
+	}
+	if err := os.MkdirAll(r.folder, 0o700); err != nil {
+		return nil, err
+	}
+	a := &running{id: id, path: r.path(id), events: make(chan agent.Event, eventBuffer)}
+	a.events <- agent.Event{Models: []agent.Model{
+		{ID: "opus", Name: "Opus", Efforts: []string{"low", "high"}},
+		{ID: "haiku", Name: "Haiku"},
+	}}
+	return a, nil
+}

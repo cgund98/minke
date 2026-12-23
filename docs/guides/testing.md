@@ -10,6 +10,14 @@ A change is finished when a test would fail without it, and you have seen it wor
 | API | `backend/tests/api/` | The real `minke-api` binary over HTTP | Every route: success, refusals, and what is stored |
 | End to end | `frontend/e2e/` | The built UI in WebKit, with a real `minke-api` per test | What a person does: one test per flow, plus the failures they can see |
 
+Each layer has an agent of its own, and none talks to a model:
+
+| Layer | Agent | What it shows |
+| --- | --- | --- |
+| Unit | `agenttest/` in `backend/internal/domain/agent/`, and a scripted CLI beside the Claude adapter | The rules, and the details of Claude's protocol |
+| API | A [fake Claude CLI](#api-tests), as a real process | The Claude adapter, processes, shutdown, and recovery |
+| End to end | A [fake agent](#end-to-end-tests) inside the API, which knows nothing of Claude's protocol | What a person sees and does |
+
 Test at the lowest layer that can show the problem. A validation rule needs a unit test and one API test that shows it is wired in, not five browser tests.
 
 | You changed | Add or update | Run while you work |
@@ -98,7 +106,10 @@ Import `test` and `expect` from `frontend/e2e/test.ts`, not from Playwright.
 
 - Playwright cannot drive a Tauri window on macOS. `frontend/e2e/shell.ts` stands in for the Rust shell: it starts the real API with the real handshake and token, and answers the page's Tauri calls. When a Tauri command is added or changed, change it there too.
 - The `shell` fixture can break things on purpose: `shell.crashApi()`, `shell.failToStart()`.
-- Claude is `frontend/e2e/fake-claude.mjs`, which does what the first word of a message says, such as `say`, `ask`, or a failure like `busy` or `crash`. The helpers in `frontend/e2e/projects.ts` open a repository and start a session. No test talks to a model.
+- The agent is `backend/internal/adapters/fakeagent/`, which does what the first word of a message says, such as `say`, `ask`, or a failure like `busy` or `crash`. The list is in its `runtime.go`. Add a word when a test needs it.
+- The build tag `fakeagent` puts it into the API of these tests, in place of Claude. The app is built without the tag, so it cannot run the fake, and the tests cannot run the real one. `test.use({ agentInstalled: false })` starts without an agent.
+- To see a state in between, use a word that stays there, such as `write` or `hang`.
+- The helpers in `frontend/e2e/projects.ts` open a repository and start a session.
 - The browser logs every refused request as an error. A test that expects one says so with `test.use({ expectedErrors: /status of 422/ })`.
 - Do not mock HTTP. If a state is hard to reach, prepare it through the API or the file system.
 - Find elements by role and name, as a person would. Never wait for a fixed time.

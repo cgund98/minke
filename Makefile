@@ -64,6 +64,7 @@ fix: ## Apply formatting and lint fixes
 test: test-go test-web test-rust test-e2e ## Run every test
 
 test-go:
+	cd backend && go vet -tags fakeagent ./...
 	cd backend && go test -race ./...
 
 test-api: ## Run only the API tests

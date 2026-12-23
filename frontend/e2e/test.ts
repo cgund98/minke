@@ -11,16 +11,16 @@ export const test = base.extend<{
   shell: Shell
   noPageErrors: void
   expectedErrors?: RegExp
-  claudeCommand?: string
+  agentInstalled: boolean
 }>({
   /** Errors that the page may log, such as the browser's own line about a refused request. */
   expectedErrors: [undefined, { option: true }],
-  /** A name or path of Claude's CLI other than the scripted one. */
-  claudeCommand: [undefined, { option: true }],
+  /** Whether the API finds an agent. */
+  agentInstalled: [true, { option: true }],
   shell: [
-    async ({ page, baseURL, claudeCommand }, use, testInfo) => {
+    async ({ page, baseURL, agentInstalled }, use, testInfo) => {
       const shell = await Shell.open(page, new URL(baseURL!).origin)
-      if (claudeCommand) shell.claudeCommand = claudeCommand
+      shell.agentInstalled = agentInstalled
       shell.start()
       await use(shell)
       if (testInfo.status !== testInfo.expectedStatus) {

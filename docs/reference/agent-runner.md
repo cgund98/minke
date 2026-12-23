@@ -89,4 +89,5 @@ Stopping the API stops its agents: it interrupts each one, closes its input, wai
 - `supervisor_service_test.go` and `overview_service_test.go` there, and `backend/internal/domain/chat/service_test.go`, cover whole flows, among them the agent's death at every step. They share the scripted agent in `backend/internal/domain/agent/agenttest/`.
 - `backend/internal/adapters/claude/` has tests for the protocol, the transcripts, and the end of the process, with a scripted CLI.
 - `backend/tests/api/chat_test.go` covers the real API with a scripted CLI: chat, approval, stop, a crash of the CLI, shutdown, a restart, and `kill -9`.
-- Not automated: the real CLI. Not verified at all: what it sends at a real usage limit, and so the time at which one ends.
+- `frontend/e2e/` covers the chat on screen, with a fake agent in place of the Claude adapter.
+- Not automated: the real CLI, and the UI together with the Claude adapter. Not verified at all: what it sends at a real usage limit, and so the time at which one ends.

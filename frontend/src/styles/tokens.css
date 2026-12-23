@@ -1,0 +1,55 @@
+/* Umber, from minke-design/prototypes/shared/window.css. Use these names; do not add one-off colours. */
+:root {
+  color-scheme: dark;
+  --bg: #141210;
+  --rail: #1a1816;
+  --bar: #191715;
+  --hover: #22201d;
+  --selected: #2a2724;
+  --line: #36312d;
+  --text: #e8e3de;
+  --soft: #c5bdb5;
+  --muted: #a1978e;
+  --faint: #8f867e;
+  --strong: #fff;
+  /* Boxes on the page */
+  --bubble: #272220;
+  --strip: #1b1816;
+  --field: #25211d;
+  --field-line: #3d3731;
+  --popover: #26221f;
+  --active: #3a342f;
+  --dialog: #211d1a;
+  --input: #171412;
+  --input-line: #4a433d;
+  --outline: #554c44;
+  --veil: #ffffff12;
+  --shadow: #0007;
+  /* Meaning */
+  --accent: #dcc4b3;
+  --code: #dcc4b3;
+  /* Highlighted code. Mixed from the palette, so that every palette gets its own. Comments use --muted, strings --code. */
+  --syntax-word: color-mix(in srgb, var(--text) 45%, #6f9fd8);
+  --syntax-value: color-mix(in srgb, var(--text) 45%, var(--add));
+  --busy: #c5bdb5;
+  --needs: #ecbd62;
+  --needs-dot: #ecbd62;
+  --needs-bg: #332a18;
+  --needs-line: #4f4323;
+  --needs-text: #f3d089;
+  --needs-soft: #cfc4b2;
+  --add: #86b58c;
+  --del: #d98f82;
+  --error: #f0a08f;
+  --button: #efe9e4;
+  --button-text: #1b1715;
+  --button-hover: #fff;
+  --send: #3a3531;
+  --send-hover: #4a433e;
+  --danger: #b5443a;
+  --danger-hover: #c14d42;
+  --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+  --pad: 20px;
+  --column: 720px;
+}

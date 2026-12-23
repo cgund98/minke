@@ -1,0 +1,72 @@
+# The book's site. Every page is listed in nav; make lint-docs checks that.
+[project]
+site_name = "Minke"
+site_description = "A desktop workbench for agent CLIs."
+site_author = "Callum Gundlach"
+repo_url = "https://github.com/cgund98/minke"
+repo_name = "cgund98/minke"
+edit_uri = "edit/main/docs/"
+extra_css = ["stylesheets/theme.css"]
+nav = [
+  "index.md",
+  "roadmap.md",
+  { "Concepts" = [
+    "concepts/architecture.md",
+    "concepts/security.md",
+  ] },
+  { "Tutorials" = [
+    "tutorials/first-change.md",
+  ] },
+  { "Guides" = [
+    "guides/development.md",
+    "guides/testing.md",
+    "guides/documentation.md",
+  ] },
+  { "Reference" = [
+    "reference/repository.md",
+    "reference/environment.md",
+    "reference/local-api.md",
+  ] },
+]
+
+[project.theme]
+language = "en"
+# .icons/minke/wordmark.svg in there links to the app's own file.
+custom_dir = "docs/.zensical/overrides"
+icon.logo = "minke/wordmark"
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+# Hides "Made with Zensical". theme.css hides the empty bar it leaves.
+[project.extra]
+generator = false
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+tables = {}
+toc.permalink = true
+pymdownx.highlight = {}
+pymdownx.inlinehilite = {}
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

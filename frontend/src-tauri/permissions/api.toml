@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-api"
+description = "Read the sidecar's address and token, and start it again after a failure."
+commands.allow = ["api_connection", "restart_api"]

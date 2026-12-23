@@ -1,0 +1,28 @@
+//! The desktop shell. It owns the window, OS features, and the lifetime of the
+//! Go API that runs beside it. Projects, sessions, and git belong to the API.
+
+mod commands;
+mod sidecar;
+
+use tauri::{Manager, RunEvent};
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_shell::init())
+        .manage(sidecar::Sidecar::default())
+        .invoke_handler(tauri::generate_handler![
+            commands::api_connection,
+            commands::restart_api
+        ])
+        .setup(|app| {
+            sidecar::start(app.handle());
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("the Tauri configuration is valid")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                tauri::async_runtime::block_on(app.state::<sidecar::Sidecar>().stop());
+            }
+        });
+}

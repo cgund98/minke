@@ -1,0 +1,32 @@
+# Run Minke
+
+You need Go, Rust, Node.js 24, and pnpm. `make lint` needs [golangci-lint](https://golangci-lint.run), `make dev-api` needs [air](https://github.com/air-verse/air), and the docs need [uv](https://docs.astral.sh/uv/). Then run `make setup` once per checkout.
+
+Ports and log files are in [Development environment](../reference/environment.md).
+
+## Look at a change while you work
+
+Each worktree can run its own copy in the background.
+
+1. `make up` builds the API and starts it with the UI. It prints the URLs.
+2. Open the UI's URL, or save a screenshot to `.stack/shot.png` with `make shot`. `PAGE=` picks the page, `OUT=` the file.
+3. The UI reloads by itself. After a Go change, run `make up` again.
+4. `make down` stops both. Do this when you finish.
+
+`make status` shows the URLs, health, and log files again.
+
+This runs in a browser, without the Tauri shell, and [without a token](../reference/local-api.md#development-mode).
+
+## Run the desktop app
+
+`make dev` opens the window with the real sidecar and rebuilds on a Rust or UI change. It rebuilds the API only when you start it again. Only one checkout can run it at a time.
+
+`make build` makes the packaged app.
+
+## Run one half in the foreground
+
+`make dev-api` runs the API and reloads it on a change. `make dev-web` runs the UI against it.
+
+## Change a route or its types
+
+Run `make generate` after the Go change, and commit the files it writes. CI fails when they are out of date.

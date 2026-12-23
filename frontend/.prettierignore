@@ -1,0 +1,7 @@
+dist
+playwright-report
+test-results
+src-tauri
+pnpm-lock.yaml
+src/api/schema.d.ts
+*.md

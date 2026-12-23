@@ -1,0 +1,36 @@
+/* The wordmark says the name, so the site's title beside it would repeat it. */
+.md-header__topic:first-child {
+  visibility: hidden;
+}
+
+/* The theme hides the logo on small screens, and squeezes it into a square in
+   the drawer. */
+@media screen and (max-width: 76.234375em) {
+  .md-header__button.md-logo {
+    display: block;
+    order: 1;
+  }
+
+  .md-header__button.md-logo ~ * {
+    order: 2;
+  }
+
+  /* The menu button. */
+  .md-header__button.md-logo + .md-header__button {
+    order: 0;
+  }
+
+  .md-nav .md-nav__title[for='__drawer'] {
+    font-size: 0;
+  }
+
+  .md-nav .md-nav__title[for='__drawer'] .md-logo {
+    width: auto;
+  }
+}
+
+/* Empty without the "Made with" notice. Remove this to show a copyright line
+   or social links, which appear in the same bar. */
+.md-footer-meta {
+  display: none;
+}

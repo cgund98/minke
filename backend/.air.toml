@@ -1,0 +1,13 @@
+root = "."
+tmp_dir = "tmp"
+
+[build]
+  cmd = "go build -o ./tmp/minke-api ./cmd/minke-api"
+  bin = "./tmp/minke-api"
+  args_bin = ["--dev"]
+  include_ext = ["go", "sql"]
+  exclude_dir = ["bin", "tmp", "tests"]
+  exclude_regex = ["_test.go"]
+  delay = 500
+  send_interrupt = true
+  kill_delay = "2s"

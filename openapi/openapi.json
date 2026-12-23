@@ -1,6 +1,53 @@
 {
   "components": {
     "schemas": {
+      "EnvelopeHealthChecked": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HealthChecked",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -93,6 +140,19 @@
           "version"
         ],
         "type": "object"
+      },
+      "HealthChecked": {
+        "additionalProperties": false,
+        "properties": {
+          "version": {
+            "description": "Version of the minke-api binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
       }
     }
   },
@@ -102,6 +162,76 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/events/stream": {
+      "get": {
+        "operationId": "stream-events",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each oneOf object in the array represents one possible Server Sent Events (SSE) message, serialized as UTF-8 text according to the SSE specification.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeHealthChecked"
+                          },
+                          "event": {
+                            "const": "minke.health.v1.checked",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.health.v1.checked",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Follow everything that happens, as server-sent events",
+        "tags": [
+          "Events"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "get-health",

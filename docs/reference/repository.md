@@ -21,7 +21,7 @@ Where code goes, and what may depend on what. [Architecture](../concepts/archite
 | Domain | `internal/domain/` | Rules, and the interfaces they need. No I/O |
 | Adapters | `internal/adapters/` | Databases, programs, and services behind those interfaces |
 
-The domain and adapter folders have no code yet; create each with its first file. Dependencies point at the domain. `backend/internal/bootstrap/` builds everything. `backend/api/v1/` holds the public types, one folder per area.
+The domain has a folder per area, which also defines that area's events, and `events/` for the [bus](events.md) that carries them. So far the only area is `health/`. The adapter folder has no code yet; create it with its first file. Dependencies point at the domain. `backend/internal/bootstrap/` builds everything. `backend/api/v1/` holds the public types, one folder per area.
 
 ## Frontend
 

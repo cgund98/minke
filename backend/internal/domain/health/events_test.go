@@ -12,5 +12,5 @@ func TestNewChecked(t *testing.T) {
 	assert.Equal(t, "minke/health", event.Source)
 	assert.Equal(t, TypeChecked, event.Type)
 	assert.Equal(t, "api", event.Subject)
-	assert.Equal(t, Checked{Version: "1.2.3"}, event.Data)
+	assert.Equal(t, CheckedPayload{Version: "1.2.3"}, event.Data)
 }

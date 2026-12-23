@@ -21,6 +21,10 @@ const moduleRoot = "../.."
 var binary string
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeClaudeVariable) != "" {
+		runFakeClaude()
+		return
+	}
 	os.Exit(run(m))
 }
 

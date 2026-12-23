@@ -4,7 +4,7 @@
   import Counts from '../../components/ui/Counts.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import { readFile } from '../../mock/files'
-  import type { Session } from '../../state/types'
+  import type { SampleSession } from '../../state/types'
   import Blank from './Blank.svelte'
   import { focusTab } from './focus'
   import Prose from './Prose.svelte'
@@ -14,7 +14,7 @@
   import WindowBody from './WindowBody.svelte'
   import { base, folder } from './windows'
 
-  let { session, path }: { session: Session; path: string } = $props()
+  let { session, path }: { session: SampleSession; path: string } = $props()
 
   const sidebar = $derived(session.sidebar)
   const file = $derived(readFile(session, path))

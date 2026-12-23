@@ -5,12 +5,12 @@
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import { factsOf, SETUP_LOG } from '../../mock/sandbox'
-  import type { Session } from '../../state/types'
-  import type { Workspace } from '../../state/workspace.svelte'
+  import type { SampleSession } from '../../state/types'
+  import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import Fold from './Fold.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { workspace, session }: { workspace: Workspace; session: Session } = $props()
+  let { workspace, session }: { workspace: SampleWorkspace; session: SampleSession } = $props()
 
   const sidebar = $derived(session.sidebar)
   const environment = $derived(session.environment)

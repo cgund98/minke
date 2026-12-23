@@ -1,0 +1,129 @@
+// Package problems turns errors into the problem details of RFC 9457.
+package problems
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	apiv1 "github.com/cgund98/minke/backend/api/v1/problems"
+	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/chat"
+	"github.com/cgund98/minke/backend/internal/domain/project"
+	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/observability"
+)
+
+// known has the errors of the domain that a client can act on. The title is the
+// same each time, and the error itself is the detail.
+var known = []struct {
+	err        error
+	status     int
+	typ, title string
+}{
+	{session.ErrNotFound, http.StatusNotFound, apiv1.TypeSessionNotFound, "Session not found"},
+	{agent.ErrNoSession, http.StatusNotFound, apiv1.TypeSessionNotFound, "Session not found"},
+	{agent.ErrNoEntry, http.StatusNotFound, apiv1.TypeRowNotFound, "Chat row not found"},
+	{agent.ErrNoIssue, http.StatusNotFound, apiv1.TypeIssueNotFound, "Issue not found"},
+	{project.ErrNotFound, http.StatusNotFound, apiv1.TypeProjectNotFound, "Project not found"},
+	{session.ErrOtherProject, http.StatusConflict, apiv1.TypeSessionProjectDiffers, "Session is in another project"},
+	{session.ErrNameTaken, http.StatusConflict, apiv1.TypeSessionNameTaken, "Session name is taken"},
+	{project.ErrFolder, http.StatusUnprocessableEntity, apiv1.TypeFolderUnusable, "Folder cannot be used"},
+	{agent.ErrMessageNotWaiting, http.StatusConflict, apiv1.TypeMessageNotWaiting, "Message is not waiting"},
+	{chat.ErrMessageTooLarge, http.StatusRequestEntityTooLarge, apiv1.TypeMessageTooLarge, "Message is too large"},
+	{agent.ErrOutboxFull, http.StatusTooManyRequests, apiv1.TypeOutboxFull, "Too many messages wait"},
+	{agent.ErrRequestGone, http.StatusGone, apiv1.TypeRequestGone, "Request is gone"},
+	{agent.ErrAgentNotIdle, http.StatusConflict, apiv1.TypeAgentNotIdle, "Agent is not idle"},
+	{agent.ErrBranchChanged, http.StatusConflict, apiv1.TypeChatBranchChanged, "Chat went on from an earlier point"},
+	{sandbox.ErrDeleting, http.StatusConflict, apiv1.TypeSandboxDeleting, "Sandbox is being deleted"},
+	{sandbox.ErrReplaced, http.StatusConflict, apiv1.TypeSandboxCommandReplaced, "Sandbox got a later command"},
+	{sandbox.ErrUnavailable, http.StatusServiceUnavailable, apiv1.TypeSandboxUnavailable, "Sandboxes are unavailable"},
+	{agent.ErrClosing, http.StatusServiceUnavailable, apiv1.TypeMinkeStopping, "Minke is stopping"},
+	{sandbox.ErrClosing, http.StatusServiceUnavailable, apiv1.TypeMinkeStopping, "Minke is stopping"},
+}
+
+// From returns the problem for err, or nil when err is nil. What nobody foresaw is
+// logged, and the client learns no details.
+func From(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	var earlier *agent.AlreadyAnsweredError
+	if errors.As(err, &earlier) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeRequestAlreadyAnswered, Title: "Request was already answered",
+			Status: http.StatusConflict, Detail: err.Error(),
+			Errors: []*huma.ErrorDetail{{
+				Message: "the answer that counted", Location: "body.decision", Value: string(earlier.Answer.Decision),
+			}},
+		}
+	}
+	var unusable *project.UnusableFolderError
+	if errors.As(err, &unusable) && unusable.RepositoryFolder != "" {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeRepositoryElsewhere, Title: "Repository is another folder",
+			Status: http.StatusUnprocessableEntity, Detail: err.Error(),
+			Errors: []*huma.ErrorDetail{{
+				Message: "the folder to open instead", Location: "body.folder", Value: unusable.RepositoryFolder,
+			}},
+		}
+	}
+	var badName *session.NameError
+	if errors.As(err, &badName) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeSessionNameUnusable, Title: "Session name cannot be used",
+			Status: http.StatusUnprocessableEntity, Detail: err.Error(),
+		}
+	}
+	for _, k := range known {
+		if errors.Is(err, k.err) {
+			return &huma.ErrorModel{Type: k.typ, Title: k.title, Status: k.status, Detail: err.Error()}
+		}
+	}
+	if errors.Is(err, session.ErrInvalidID) {
+		return huma.Error422UnprocessableEntity(err.Error())
+	}
+	if ctx.Err() != nil {
+		return huma.Error503ServiceUnavailable("the request was given up")
+	}
+	observability.LoggerFromContext(ctx).ErrorContext(ctx, "request failed", "error", err)
+	return huma.Error500InternalServerError("something went wrong; the log says what")
+}
+
+type instanceKey struct{}
+
+// WithRequestID returns a context whose problems name the request, as its lines in
+// the log do.
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, instanceKey{}, "urn:uuid:"+id)
+}
+
+// AddInstance is a huma.Transformer that lets a problem name its request.
+func AddInstance(ctx huma.Context, _ string, body any) (any, error) {
+	if problem, ok := body.(*huma.ErrorModel); ok {
+		return withInstance(ctx.Context(), *problem), nil
+	}
+	return body, nil
+}
+
+func withInstance(ctx context.Context, problem huma.ErrorModel) *huma.ErrorModel {
+	problem.Instance, _ = ctx.Value(instanceKey{}).(string)
+	return &problem
+}
+
+// Write answers a request that does not reach a route.
+func Write(w http.ResponseWriter, r *http.Request, status int, detail string) {
+	body, err := json.Marshal(withInstance(r.Context(), huma.ErrorModel{
+		Title: http.StatusText(status), Status: status, Detail: detail,
+	}))
+	if err != nil {
+		panic(err) // It holds only strings and a number.
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_, _ = w.Write(body) // Fails only when the client is gone.
+}

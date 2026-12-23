@@ -1,0 +1,57 @@
+# Storage
+
+What Minke stores, where, and how code changes several rows at once. The paths of a development copy are in [Development environment](environment.md#files).
+
+## Files
+
+Everything is in one folder, the app path. The shell passes the operating system's data folder for the app.
+
+| Path in the app path | Holds |
+| --- | --- |
+| `db/` | The SQLite database. `--db-subpath` or `MINKE_DB_SUBPATH` names another folder inside the app path |
+| `host-sandboxes/` | A small file for each [sandbox](sandbox.md) and each program in it |
+
+One API at a time can use a database. A second one refuses to start.
+
+Conversations are not here. They are in the CLI's own files. Nor is anything of a repository, except its path.
+
+## Database
+
+`backend/internal/adapters/sqlite/` holds the connection, the migrations, and the transaction manager. Migrations run at the start, each in a transaction. The driver is `modernc.org/sqlite`, which needs no C compiler.
+
+## Repositories
+
+Each area of the domain declares a `Repository` interface in its own `repository.go`, such as `backend/internal/domain/session/repository.go`. All of them are implemented in `backend/internal/adapters/sqlite/repo/`, one file each. `chat/` and `agent/` declare what each of them needs, and `AgentRepository` is both.
+
+| Method | Does |
+| --- | --- |
+| `GetByID`, `GetBySessionID` | Returns one, or the domain's error for a missing one |
+| `List` | Returns all |
+| `Create`, `Update`, `Delete` | Changes one. `UpdateRunID` and the like change one part of it |
+| `CreateOrTouch` | Creates one, or marks the one that is there as used |
+
+A repository only reads and writes. What belongs together, and when, is the service's business.
+
+## Transactions
+
+Services decide what belongs together, and know nothing of SQL. A service that needs a transaction takes a `db.TransactionManager`, from `backend/internal/domain/db/`:
+
+```go
+type TransactionManager interface {
+	WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error
+}
+```
+
+`sqlite.TransactionManager` puts the transaction into the context that `fn` gets, and every repository looks for it there. It commits when `fn` returns nil, and rolls back after an error or a panic.
+
+- **Pass on the context that `fn` gets.** There is one connection, so a repository call with the outer context waits forever.
+- A transaction inside another joins it. When the inner one fails and the outer one goes on, nothing is rolled back.
+- Outside a transaction, a repository call works, and is a transaction of its own.
+- Never call git, a sandbox, or the network inside `fn`.
+
+## Verification
+
+- `backend/internal/adapters/sqlite/sqlite_test.go` covers transactions, migrations, and the lock.
+- `backend/internal/adapters/sqlite/repo/repositories_test.go` covers each repository, and that they share a transaction.
+- `backend/tests/api/chat_test.go` covers the lock and a restart with the real API.
+- Not covered: a full disk.

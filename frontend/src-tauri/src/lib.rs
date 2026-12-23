@@ -8,11 +8,13 @@ use tauri::{Manager, RunEvent};
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .manage(sidecar::Sidecar::default())
         .invoke_handler(tauri::generate_handler![
             commands::api_connection,
-            commands::restart_api
+            commands::restart_api,
+            commands::choose_folder
         ])
         .setup(|app| {
             sidecar::start(app.handle());

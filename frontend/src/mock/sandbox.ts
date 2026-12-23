@@ -1,6 +1,6 @@
 // Stands in for the containers and VMs. Names, runtimes, limits, and logs are made up.
 import type { Environment } from '../state/environment.svelte'
-import type { Session } from '../state/types'
+import type { SampleSession } from '../state/types'
 
 export const START_MS = 1_400
 
@@ -18,7 +18,7 @@ export interface Facts {
   mount: string
 }
 
-export function factsOf({ project, worktree, environment }: Session): Facts {
+export function factsOf({ project, worktree, environment }: SampleSession): Facts {
   const vm = environment.sandbox === 'VM'
   const limit = vm ? '8 GB' : '4 GB'
   const name = `minke-${project}-${worktree}`.toLowerCase()

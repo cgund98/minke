@@ -6,6 +6,7 @@ The Go API. The [root instructions](../AGENTS.md) apply too. Paths here start at
 
 - `internal/presentation/httpapi` → `internal/domain` ← `internal/adapters`. The domain does no I/O and declares the interfaces it needs. [bootstrap](internal/bootstrap/bootstrap.go) wires them. `make lint-go` checks the imports; do not add a library to the domain's allowlist without asking.
 - Public types live in `api/v1/<area>/schemas.go`. Name a body after what it holds, never `Response`: names must be unique across the API, or it panics at startup.
+- End the name of every event payload, the `Data` of an event, in `Payload`: `chat.ChangedPayload` in the domain, `ChatChangedPayload` in `api/v1/`. Constructors (`NewChanged`) and type names (`TypeChanged`) go without. See [Add an event](../docs/reference/events.md#add-an-event).
 - Never hold a database transaction across git, Docker, or network calls.
 
 More: [Repository](../docs/reference/repository.md#backend).

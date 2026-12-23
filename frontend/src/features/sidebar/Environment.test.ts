@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte'
 import { expect, test } from 'vitest'
 import type { Condition } from '../../state/environment.svelte'
-import { Workspace } from '../../state/workspace.svelte'
+import { SampleWorkspace } from '../../mock/workspace.svelte'
 import Environment from './Environment.svelte'
 
 test.each<[Condition, string, string | undefined]>([
@@ -13,7 +13,7 @@ test.each<[Condition, string, string | undefined]>([
   ['crashed', 'Container ran out of memory', 'Start again'],
   ['offline', 'Docker is not running', 'Check again']
 ])('%s says so, and offers what helps', (condition, words, button) => {
-  const workspace = new Workspace()
+  const workspace = new SampleWorkspace()
   const session = workspace.find('harbor-api/HAR-142')!
   session.environment.condition = condition
   render(Environment, { workspace, session })

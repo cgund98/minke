@@ -3,17 +3,37 @@
 package bootstrap
 
 import (
+	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/events"
+	"github.com/cgund98/minke/backend/internal/domain/project"
+	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi"
+	chatapi "github.com/cgund98/minke/backend/internal/presentation/httpapi/chat"
 	eventsapi "github.com/cgund98/minke/backend/internal/presentation/httpapi/events"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/health"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/projects"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/sessions"
 )
 
+// Services are what the routes need. To describe the routes, none is needed.
+type Services struct {
+	Chats    *chat.Service
+	Overview *agent.OverviewService
+	Projects *project.Service
+	Sessions *session.Service
+	// Events carries what happens to every open window.
+	Events *events.Bus
+}
+
 // NewRouter returns the router with every route registered.
-func NewRouter(opts httpapi.Options) *httpapi.Router {
+func NewRouter(opts httpapi.Options, services Services) *httpapi.Router {
 	router := httpapi.NewRouter(opts)
-	bus := events.NewBus()
+	bus := services.Events
 	eventsapi.NewController(bus).RegisterRoutes(router.API())
 	health.NewController(opts.Version, bus).RegisterRoutes(router.API())
+	projects.NewController(services.Projects).RegisterRoutes(router.API())
+	sessions.NewController(services.Sessions).RegisterRoutes(router.API())
+	chatapi.NewController(services.Chats, services.Overview).RegisterRoutes(router.API())
 	return router
 }

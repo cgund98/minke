@@ -1,14 +1,14 @@
 import type { IconName } from '../../components/ui/Icon.svelte'
 import { isFile, pathOf, type ToolId, type WindowId } from '../../state/sidebar.svelte'
 import { feedback, many } from '../../state/status'
-import type { Session } from '../../state/types'
+import type { SampleSession } from '../../state/types'
 
 interface Tool {
   id: ToolId
   title: string
   icon: IconName
   /** What it holds now, in a few words. */
-  about: (session: Session) => string
+  about: (session: SampleSession) => string
 }
 
 export const TOOLS: Tool[] = [

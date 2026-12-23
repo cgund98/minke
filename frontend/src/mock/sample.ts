@@ -11,7 +11,7 @@ import type {
   PullItem,
   RestingState,
   Sandbox,
-  Session,
+  SampleSession,
   SessionState
 } from '../state/types'
 import {
@@ -25,6 +25,7 @@ import {
   unknownChanges
 } from './changes'
 import { newSha, type Script } from './git'
+import { CHOICE } from './rules'
 
 const DAY = 86_400_000
 
@@ -219,7 +220,7 @@ function environmentFor(sandbox: Sandbox, state: SessionState): Environment {
 }
 
 /** What sets some sessions apart beyond their state. */
-function dress(sessions: Session[]): void {
+function dress(sessions: SampleSession[]): void {
   const get = (id: string) => sessions.find((session) => session.id === id)!
 
   const webhooks = get('harbor-api/HAR-142')
@@ -272,7 +273,7 @@ type Row = [
   state: SessionState,
   asked: string,
   answered: string,
-  more?: Partial<Session>
+  more?: Partial<SampleSession>
 ]
 
 const rows = (now: number): Record<string, Row[]> => ({
@@ -460,14 +461,14 @@ const rows = (now: number): Record<string, Row[]> => ({
 
 export interface Sample {
   projects: string[]
-  sessions: Session[]
+  sessions: SampleSession[]
   /** By session. */
   scripts: Record<string, Script>
 }
 
 export function sample(now = Date.now()): Sample {
   const sessions = Object.entries(rows(now)).flatMap(([project, list]) =>
-    list.map(([worktree, days, state, asked, answered, more]): Session => ({
+    list.map(([worktree, days, state, asked, answered, more]): SampleSession => ({
       id: `${project}/${worktree}`,
       project,
       worktree,
@@ -478,7 +479,7 @@ export function sample(now = Date.now()): Sample {
       updatedAt: now - days * DAY,
       messages: [user(asked), ...(answered ? [agent(answered)] : [])],
       tokens: 40 + asked.length,
-      draft: new Draft(),
+      draft: new Draft(CHOICE),
       branch: branchFor(worktree, asked, state),
       environment: environmentFor(more?.sandbox ?? 'Container', state),
       sidebar: new Sidebar(),

@@ -13,7 +13,7 @@ import (
 
 func main() {
 	// The version is fixed so that a release does not change the document.
-	router := bootstrap.NewRouter(httpapi.Options{Logger: slog.New(slog.DiscardHandler), Version: "v1"})
+	router := bootstrap.NewRouter(httpapi.Options{Logger: slog.New(slog.DiscardHandler), Version: "v1"}, bootstrap.Services{})
 
 	encoder := json.NewEncoder(os.Stdout)
 	encoder.SetIndent("", "  ")

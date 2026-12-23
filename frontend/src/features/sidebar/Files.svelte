@@ -2,13 +2,13 @@
   import { Collapsible } from 'bits-ui'
   import Icon from '../../components/ui/Icon.svelte'
   import { treeOf, type Entry } from '../../mock/files'
-  import type { Session } from '../../state/types'
+  import type { SampleSession } from '../../state/types'
   import Blank from './Blank.svelte'
   import { focusTab } from './focus'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { session }: { session: Session } = $props()
+  let { session }: { session: SampleSession } = $props()
 
   const sidebar = $derived(session.sidebar)
   const tree = $derived(treeOf(session))

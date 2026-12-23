@@ -36,7 +36,7 @@ func main() {
 }
 
 func run() (err error) {
-	cfg, err := config.Parse(os.Args[1:], os.Stderr)
+	cfg, err := config.Parse(os.Args[1:], os.Getenv, os.Stderr)
 	if err != nil {
 		return err
 	}
@@ -65,6 +65,16 @@ func run() (err error) {
 		}
 	}
 
+	app, err := bootstrap.NewApp(ctx, cfg, logger)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		err = errors.Join(err, app.Close(closeCtx))
+	}()
+
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", cfg.Addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
@@ -75,7 +85,7 @@ func run() (err error) {
 			Version:        version,
 			Token:          token,
 			AllowedOrigins: cfg.AllowedOrigins,
-		}),
+		}, app.Services),
 		// Long requests, such as event streams, end when shutdown starts.
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
@@ -102,7 +112,11 @@ func run() (err error) {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
+	// Together, because agents need their time to save, and a request may wait for
+	// one of them.
+	serverStopped := make(chan error, 1)
+	go func() { serverStopped <- server.Shutdown(shutdownCtx) }()
+	if err := errors.Join(app.Close(shutdownCtx), <-serverStopped); err != nil {
 		return fmt.Errorf("shut down: %w", err)
 	}
 	logger.Info("stopped")

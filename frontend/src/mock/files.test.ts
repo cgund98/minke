@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
-import { Workspace } from '../state/workspace.svelte'
+import { SampleWorkspace } from './workspace.svelte'
 import { readFile, treeOf } from './files'
 
-const session = new Workspace().find('harbor-api/HAR-142')!
+const session = new SampleWorkspace().find('harbor-api/HAR-142')!
 
 test('the tree has folders first, and files the session added', () => {
   const tree = treeOf(session)

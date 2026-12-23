@@ -20,15 +20,15 @@
   import { sum, type Row, type Writing } from '../../state/branch.svelte'
   import type { Scope } from '../../state/sidebar.svelte'
   import { feedback, many } from '../../state/status'
-  import type { Commit, CommitMessage, Session } from '../../state/types'
-  import type { Workspace } from '../../state/workspace.svelte'
+  import type { Commit, CommitMessage, SampleSession } from '../../state/types'
+  import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import CommitRow from './CommitRow.svelte'
   import { BRANCH_FIELD, BRANCH_STEP, focusBranch, focusBranchStep, focusTab } from './focus'
   import MessageFields from './MessageFields.svelte'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { workspace, session }: { workspace: Workspace; session: Session } = $props()
+  let { workspace, session }: { workspace: SampleWorkspace; session: SampleSession } = $props()
 
   const git = $derived(workspace.git)
   const sidebar = $derived(session.sidebar)

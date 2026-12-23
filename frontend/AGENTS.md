@@ -10,7 +10,7 @@ The Svelte UI in `src/`, and the Tauri shell in `src-tauri/`. The [root instruct
 - Only `src/infra/` imports `@tauri-apps/*`, so the UI also runs in a browser.
 - Read [Design language](../docs/reference/design-language.md) before you add or restyle anything on screen. Colors come only from the names in [tokens.css](src/styles/tokens.css), and have to work in every [palette](src/styles/palettes.css).
 - Build menus, dropdowns, dialogs, tabs, and anything else that opens or takes the keyboard on [Bits UI](https://bits-ui.com), styled with the classes in [bits.css](src/styles/bits.css). Do not write your own.
-- Projects, sessions, and most settings are sample data for now. What stands in for the API is in `src/mock/`; nothing outside it may invent product rules.
+- Projects, sessions, and chats come from the API. Worktrees, branches, the sidebar, and most settings are [sample data](../docs/reference/repository.md#sample-data) for now, shown with `?sample`. What stands in for the API is in `src/mock/`; nothing outside it may invent product rules.
 - Never edit [schema.d.ts](src/api/schema.d.ts) by hand. `make generate` writes it from the Go API.
 
 ## Tauri shell

@@ -1,0 +1,402 @@
+package sandbox
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"reflect"
+	"sync"
+	"time"
+)
+
+// Everything here runs inside a supervisor's one job, which owns s.row meanwhile.
+// ctx ends when a later command replaces this one (ErrReplaced) or Minke closes
+// (ErrClosing).
+
+// perform records the command, takes the steps, and settles.
+func (s *supervisor) perform(ctx context.Context, kind CommandKind, cause StopCause) error {
+	if kind == commandResume {
+		kind = s.unfinished()
+	}
+	if kind == commandLook {
+		err := s.lookAround(ctx, cause)
+		if err == nil {
+			s.markRecovered()
+		}
+		s.suspectIf(ctx, err)
+		return err
+	}
+	if kind != CommandDelete && s.row.DeletedAt != nil {
+		return ErrDeleting
+	}
+	if kind == CommandStart && DeriveStatus(s.row, s.backend.Health()).Phase == PhaseRunning {
+		// The usual case for a message, without showing "Starting" each time. If it
+		// does not run after all, the full way finds out why.
+		if s.lookAround(ctx, CauseOutside) == nil && s.row.running() {
+			return nil
+		}
+	}
+
+	// The command is in the row before its first effect.
+	s.row.Operation = &Operation{ID: rand.Text(), Kind: kind, Since: now()}
+	if kind == CommandDelete && s.row.DeletedAt == nil {
+		at := now()
+		s.row.DeletedAt = &at
+	}
+	err := s.save(ctx)
+	if err == nil {
+		err = s.sameInstance(ctx)
+	}
+	if err == nil {
+		err = s.steps(ctx, kind)
+	}
+	if err == nil {
+		s.markRecovered()
+	}
+	return s.settle(ctx, kind, cause, err)
+}
+
+// unfinished says what a crash or an outage cut off. What tears down is finished;
+// what builds is marked, and waits for the user.
+func (s *supervisor) unfinished() CommandKind {
+	switch op := s.row.Operation; {
+	case s.row.DeletedAt != nil:
+		return CommandDelete
+	case op == nil:
+	case op.Kind == CommandStop:
+		return CommandStop
+	default:
+		s.row.Operation = nil
+		s.row.Failure = &Failure{Stage: op.Stage, Message: "interrupted", Interrupted: true, At: now()}
+	}
+	return commandLook
+}
+
+func (s *supervisor) steps(ctx context.Context, kind CommandKind) error {
+	switch kind {
+	case CommandStop:
+		return s.halt(ctx)
+	case CommandDelete:
+		if err := s.halt(ctx); err != nil {
+			return err
+		}
+		return s.removeAllBut(ctx, 0) // Also a half-finished rebuild's.
+	case CommandRestart:
+		if err := s.halt(ctx); err != nil {
+			return err
+		}
+	case CommandRebuild:
+		if err := s.replaceSandbox(ctx); err != nil {
+			return err
+		}
+	case CommandRetry:
+		s.row.Failure = nil
+	}
+	return s.bringUp(ctx)
+}
+
+// bringUp looks before each step, so running it again resumes. It returns nil
+// only when the sandbox runs and its setup is done.
+func (s *supervisor) bringUp(ctx context.Context) error {
+	if err := s.enter(ctx, StageFolder); err != nil {
+		return err
+	}
+	if err := s.workspace.EnsureFolder(ctx, s.id); err != nil {
+		return err
+	}
+	if err := s.enter(ctx, StageSandbox); err != nil {
+		return err
+	}
+	if err := s.removeAllBut(ctx, s.row.Generation); err != nil {
+		return err
+	}
+	ref := s.ref()
+	facts, err := s.backend.runtime.Inspect(ctx, ref)
+	if errors.Is(err, ErrNotFound) || err == nil && facts.State == StatePartial {
+		err = s.backend.runtime.Create(ctx, ref, s.row.Spec)
+	}
+	if err != nil {
+		return err
+	}
+	if facts.State != StateRunning {
+		if err := s.backend.runtime.Start(ctx, ref); err != nil {
+			return err
+		}
+		if facts, err = s.backend.runtime.Inspect(ctx, ref); err != nil {
+			return err
+		}
+	}
+	s.row.Seen, s.row.StopCause = &facts, ""
+	// Programs can start from here on, also when setup fails.
+	if err := s.backend.processes.openFor(ctx, ref, facts.Boot); err != nil {
+		return err
+	}
+	s.markRecovered()
+	return s.setUp(ctx)
+}
+
+// setUp runs the commands that have not succeeded in these files.
+func (s *supervisor) setUp(ctx context.Context) error {
+	if s.row.SetupLayer != s.row.Seen.Layer { // A new sandbox, or one that keeps nothing.
+		s.row.SetupLayer, s.row.SetupDone, s.row.Failure = s.row.Seen.Layer, 0, nil
+	}
+	if f := s.row.Failure; f != nil && f.Stage == StageSetup && !f.Interrupted {
+		return f // Only Try again runs a failed command again; a message does not.
+	}
+	for s.row.SetupDone < len(s.row.Setup) {
+		if err := s.enter(ctx, StageSetup); err != nil {
+			return err
+		}
+		n := s.row.SetupDone
+		id := ProcessID(fmt.Sprintf("setup-%s-%d", s.row.Operation.ID, n))
+		code, log, err := s.runToEnd(ctx, id, Command{Args: []string{"/bin/sh", "-c", s.row.Setup[n]}})
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if err != nil || code != 0 {
+			failure := &Failure{
+				Stage: StageSetup, Command: n, ExitCode: code, Message: s.row.Setup[n], Log: log, At: now(),
+			}
+			if err != nil {
+				failure.Message, failure.Interrupted = err.Error(), true
+			}
+			return failure
+		}
+		s.row.SetupDone++ // Saved by the next enter, or by settle.
+	}
+	return nil
+}
+
+// runToEnd runs a program and waits. If ctx ends first the whole process tree
+// goes, or the next command would share the sandbox with half an install.
+func (s *supervisor) runToEnd(ctx context.Context, id ProcessID, command Command) (int, string, error) {
+	process, err := s.backend.processes.start(ctx, s.ref(), id, command)
+	if err != nil {
+		return 0, "", err
+	}
+	log := &logTail{}
+	var copying sync.WaitGroup
+	copying.Go(func() { _, _ = io.Copy(log, process.Stdout()) })
+	copying.Go(func() { _, _ = io.Copy(log, process.Stderr()) })
+	defer func() {
+		// Something the command left running may hold the outputs open, so closing
+		// them is what ends the copies.
+		_ = process.Close()
+		copying.Wait()
+	}()
+
+	select {
+	case <-process.Done():
+	case <-ctx.Done():
+		own, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+		defer cancel()
+		return 0, "", errors.Join(context.Cause(ctx), process.Kill(own, settleTimeout/2))
+	}
+	code, err := process.Wait()
+	select { // Usually everything is read at once.
+	case <-waitFor(&copying):
+	case <-time.After(drainTimeout):
+	}
+	return code, log.String(), err
+}
+
+func waitFor(group *sync.WaitGroup) <-chan struct{} {
+	done := make(chan struct{})
+	go func() { group.Wait(); close(done) }()
+	return done
+}
+
+// replaceSandbox creates the new sandbox while the old one still works, so a
+// failure costs nothing. One save moves from old to new; bringUp then removes the
+// old one, also after a crash.
+func (s *supervisor) replaceSandbox(ctx context.Context) error {
+	if err := s.enter(ctx, StageSandbox); err != nil {
+		return err
+	}
+	spec, setup, err := s.workspace.Plan(ctx, s.id)
+	if err != nil {
+		return err
+	}
+	if err := s.removeAllBut(ctx, s.row.Generation); err != nil { // An earlier attempt's.
+		return err
+	}
+	next := s.ref()
+	next.Generation++
+	if err := s.backend.runtime.Create(ctx, next, spec); err != nil {
+		return err
+	}
+	if err := s.halt(ctx); err != nil {
+		return err
+	}
+	s.row.Generation, s.row.Spec, s.row.Setup = next.Generation, spec, setup
+	s.row.SetupLayer, s.row.SetupDone, s.row.Failure = "", 0, nil
+	return s.save(ctx)
+}
+
+// halt closes the sandbox to new programs first, so none starts in what is about
+// to stop.
+func (s *supervisor) halt(ctx context.Context) error {
+	s.row.StopCause = CauseAsked
+	closeErr := s.backend.processes.close(ctx, s.ref(), stopGrace)
+	if err := s.backend.runtime.Stop(ctx, s.ref(), stopGrace); !errors.Is(err, ErrNotFound) {
+		return errors.Join(err, closeErr)
+	}
+	return nil
+}
+
+// removeAllBut asks the runtime what there is, instead of counting generations.
+func (s *supervisor) removeAllBut(ctx context.Context, keep int) error {
+	all, err := s.backend.runtime.List(ctx, s.owner)
+	for _, facts := range all {
+		if facts.Ref.ID == s.id && facts.Ref.Generation != keep {
+			err = errors.Join(err, s.backend.runtime.Remove(ctx, facts.Ref))
+		}
+	}
+	return err
+}
+
+// settle asks the runtime how things ended instead of assuming. Its context is
+// its own: the job's may be the reason it ended.
+func (s *supervisor) settle(ctx context.Context, kind CommandKind, cause StopCause, err error) error {
+	why := context.Cause(ctx)
+	own, cancel := context.WithTimeout(context.WithoutCancel(ctx), settleTimeout)
+	defer cancel()
+
+	if kind == CommandDelete && err == nil {
+		if err = s.repository.Delete(own, s.id); err == nil {
+			s.deleted = true // The loop ends, and Status finds nothing.
+			s.feed.changed(s.id)
+			return nil
+		}
+	}
+	if lookErr := s.look(own, cause); lookErr != nil {
+		s.logger.Warn("could not look at a sandbox", "sandbox", s.id, "error", lookErr)
+	}
+
+	tearingDown := kind == CommandStop || kind == CommandDelete
+	cutOff := errors.Is(err, ErrUnavailable) || errors.Is(why, ErrClosing)
+	keep := err != nil && tearingDown && cutOff && !errors.Is(why, ErrReplaced)
+	stage := s.row.Operation.Stage
+	if !keep { // Kept, it is what the next resume finishes.
+		s.row.Operation = nil
+	}
+
+	var failure *Failure
+	switch {
+	case err == nil && kind == CommandStop && s.row.Failure != nil && s.row.Failure.Stage == StageSetup:
+		// Kept, or the next message would run the failed command again.
+	case err == nil:
+		s.row.Failure = nil
+	case errors.Is(why, ErrReplaced):
+		err = errors.Join(ErrReplaced, err) // The next command says what counts.
+	case errors.As(err, &failure):
+		s.row.Failure = failure
+	case !keep:
+		s.row.Failure = &Failure{Stage: stage, Message: err.Error(), Interrupted: cutOff, At: now()}
+	}
+	s.suspectIf(ctx, err)
+	return errors.Join(err, s.save(own))
+}
+
+// suspectIf has the runtime probed again when it seems to be gone. Once it
+// answers, every sandbox gets a resume.
+func (s *supervisor) suspectIf(ctx context.Context, err error) {
+	if ctx.Err() == nil && errors.Is(err, ErrUnavailable) && !errors.Is(err, ErrOtherInstance) {
+		s.backend.suspect()
+	}
+}
+
+// lookAround records what is true, and opens a sandbox whose boot is new to this
+// API: after a crash, an outage, or a start from outside.
+func (s *supervisor) lookAround(ctx context.Context, cause StopCause) error {
+	if err := s.look(ctx, cause); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(*s.shown.Load(), s.row) {
+		if err := s.save(ctx); err != nil {
+			return err
+		}
+	}
+	if s.row.running() {
+		return s.backend.processes.openFor(ctx, s.ref(), s.row.Seen.Boot)
+	}
+	return nil
+}
+
+// look fills s.row.Seen. An error means that nothing was learned, and the row is
+// unchanged.
+func (s *supervisor) look(ctx context.Context, cause StopCause) error {
+	was := s.row.running()
+	facts, err := s.backend.runtime.Inspect(ctx, s.ref())
+	switch {
+	case errors.Is(err, ErrNotFound):
+		// The most dangerous answer. Believe it only from the right daemon, asked
+		// now: health may be seconds old.
+		if err := s.sameInstance(ctx); err != nil {
+			return err
+		}
+		s.row.Seen = nil
+	case err != nil:
+		return err
+	default:
+		s.row.Seen = &facts
+	}
+	switch {
+	case s.row.running():
+		s.row.StopCause = "" // Also after a stop that did not happen.
+	case was && s.row.StopCause != CauseAsked:
+		s.row.StopCause = cause
+	}
+	return nil
+}
+
+// sameInstance compares who answers with who holds the sandbox. The first command
+// records it, before anything is created.
+func (s *supervisor) sameInstance(ctx context.Context) error {
+	info, err := s.backend.runtime.Probe(ctx)
+	switch {
+	case err != nil:
+		return err
+	case s.row.Instance == "":
+		s.row.Instance = info.Instance
+	case s.row.Instance != info.Instance:
+		return ErrOtherInstance
+	}
+	return nil
+}
+
+// enter records a stage before its work begins, and is where a replaced command
+// notices. It makes a new Operation, because the shown row shares the old one.
+func (s *supervisor) enter(ctx context.Context, stage Stage) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	s.row.Operation = &Operation{ID: s.row.Operation.ID, Kind: s.row.Operation.Kind, Stage: stage, Since: now()}
+	return s.save(ctx)
+}
+
+// logTail keeps the end of what is written to it.
+type logTail struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+const logTailBytes = 64 << 10
+
+func (l *logTail) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.data = append(l.data, p...)
+	if extra := len(l.data) - logTailBytes; extra > 0 {
+		l.data = append(l.data[:0], l.data[extra:]...)
+	}
+	return len(p), nil
+}
+
+func (l *logTail) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return string(l.data)
+}

@@ -14,6 +14,17 @@ The ports, logs, and generated files behind the Make targets. `make help` lists 
 
 `make up` keeps its state, including the ports, in `.stack/`.
 
+## Files
+
+A local copy stores its [files](storage.md) in `scratch/local/`, so its database is in `scratch/local/db/`. Each worktree has its own. To start afresh, stop the copy and delete the folder.
+
+`.env.local` in the root, which git ignores, can set any [`MINKE_` variable](local-api.md#files-and-programs) for `make up`, `make dev`, and `make dev-api`. A relative `MINKE_APP_PATH` starts at the root. A variable that is already set wins.
+
+```text
+MINKE_APP_PATH=scratch/other
+MINKE_CLAUDE_COMMAND=/opt/homebrew/bin/claude
+```
+
 ## Logs
 
 | Started by | Where |
@@ -35,4 +46,4 @@ The first two are committed, and the last is not.
 
 ## Verification
 
-CI fails when the committed files are out of date. Nothing checks the ports and logs on this page: their sources are `scripts/stack.sh`, `backend/internal/config/config.go`, `frontend/vite.config.ts`, and `frontend/src-tauri/src/sidecar.rs`.
+CI fails when the committed files are out of date. Nothing checks the ports, files, and logs on this page: their sources are `scripts/stack.sh`, `scripts/dev-env.sh`, `backend/internal/config/config.go`, `frontend/vite.config.ts`, and `frontend/src-tauri/src/sidecar.rs`.

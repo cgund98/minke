@@ -3,11 +3,11 @@
   import Icon from '../../components/ui/Icon.svelte'
   import { sum } from '../../state/branch.svelte'
   import type { ToolId } from '../../state/sidebar.svelte'
-  import type { Session } from '../../state/types'
+  import type { SampleSession } from '../../state/types'
   import { TOOLS } from './windows'
 
   /** Lists what the sidebar can show, while no window is open. */
-  let { session, onopen }: { session: Session; onopen: (id: ToolId) => void } = $props()
+  let { session, onopen }: { session: SampleSession; onopen: (id: ToolId) => void } = $props()
 </script>
 
 <div>

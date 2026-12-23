@@ -2,7 +2,7 @@
 // what the next step on a branch is and drafts its messages, which the API will do.
 import type { Branch, Row, Writing } from '../state/branch.svelte'
 import { many } from '../state/status'
-import type { Commit, CommitMessage, FileChange, PullItem, Session } from '../state/types'
+import type { Commit, CommitMessage, FileChange, PullItem, SampleSession } from '../state/types'
 import { DELIVER, DOCS, FIXES, MIGRATION, REPLAY, RETRY, RETRY_TEST } from './changes'
 
 export const STEP_MS = 700
@@ -229,22 +229,22 @@ const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 export class FakeGit {
   #scripts: Record<string, Script>
   /** Called when a branch changes, so that its session's state follows. */
-  #changed: (session: Session) => void
+  #changed: (session: SampleSession) => void
   #before = new WeakMap<Branch, Pick<Branch, 'commits' | 'files'>>()
   #tried = new WeakMap<Branch, Ship>()
 
-  constructor(scripts: Record<string, Script>, changed: (session: Session) => void) {
+  constructor(scripts: Record<string, Script>, changed: (session: SampleSession) => void) {
     this.#scripts = scripts
     this.#changed = changed
   }
 
   /** While git runs or Claude may be changing files, no git button acts. */
-  locked({ branch, state }: Session): boolean {
+  locked({ branch, state }: SampleSession): boolean {
     return !!branch.busy || 'next' in state || state.kind === 'setup'
   }
 
   /** What Claude answers, once. */
-  reply({ id }: Session, to: 'message' | 'feedback' | 'hook'): Reply {
+  reply({ id }: SampleSession, to: 'message' | 'feedback' | 'hook'): Reply {
     const script = this.#scripts[id] ?? {}
     const none: Reply = { text: 'This is a sample reply. No agent is connected yet.' }
     if (to === 'hook') {
@@ -258,7 +258,7 @@ export class FakeGit {
   }
 
   /** Resolves to whether every step was done. */
-  async ship(session: Session, steps: Ship, hooks = true): Promise<boolean> {
+  async ship(session: SampleSession, steps: Ship, hooks = true): Promise<boolean> {
     const { branch } = session
     if (this.locked(session)) return false
     const script = this.#scripts[session.id]
@@ -324,7 +324,7 @@ export class FakeGit {
   }
 
   /** Changes the message of the newest commit. */
-  reword(session: Session, message: CommitMessage): void {
+  reword(session: SampleSession, message: CommitMessage): void {
     const { branch } = session
     const last = branch.commits.at(-1)
     if (!last || !message.subject.trim() || this.locked(session)) return
@@ -335,7 +335,7 @@ export class FakeGit {
     this.#changed(session)
   }
 
-  undo(session: Session): void {
+  undo(session: SampleSession): void {
     const { branch } = session
     const before = this.#before.get(branch)
     if (!before || !branch.undoable || this.locked(session)) return
@@ -350,12 +350,12 @@ export class FakeGit {
   }
 
   /** Does the stopped commit again, without its hook. */
-  skipHook(session: Session): Promise<boolean> {
+  skipHook(session: SampleSession): Promise<boolean> {
     return this.ship(session, this.#tried.get(session.branch) ?? { shape: 'add' }, false)
   }
 
   /** Puts someone else's commit on top of ours. */
-  async bringIn(session: Session): Promise<void> {
+  async bringIn(session: SampleSession): Promise<void> {
     const { branch } = session
     const { problem } = branch
     if (problem?.kind !== 'moved' || this.locked(session)) return
@@ -368,7 +368,7 @@ export class FakeGit {
     this.#changed(session)
   }
 
-  async merge(session: Session): Promise<void> {
+  async merge(session: SampleSession): Promise<void> {
     const { branch } = session
     if (branch.pr?.state !== 'approved' || this.locked(session)) return
     await this.#step(session, 'Merging')
@@ -377,7 +377,7 @@ export class FakeGit {
   }
 
   /** Marks feedback as sent, and returns it. */
-  take({ branch }: Session, ids: number[]): PullItem[] {
+  take({ branch }: SampleSession, ids: number[]): PullItem[] {
     const taken = branch.fresh.filter(({ id }) => ids.includes(id))
     if (branch.pr && taken.length) {
       const items = branch.pr.items.map((item) =>
@@ -388,7 +388,7 @@ export class FakeGit {
     return taken
   }
 
-  async #step({ branch }: Session, words: string): Promise<void> {
+  async #step({ branch }: SampleSession, words: string): Promise<void> {
     branch.busy = words
     await wait(STEP_MS)
     branch.busy = ''
@@ -405,7 +405,7 @@ export class FakeGit {
   }
 
   /** Checks run after a push. Then the reviewers of a scripted session answer. */
-  #check(session: Session): void {
+  #check(session: SampleSession): void {
     const { branch, id } = session
     const pushed = branch.remote
     // A later push starts over.
@@ -431,7 +431,7 @@ export class FakeGit {
   /** Set by the workspace, which knows the project's other pull requests. */
   numbers: (project: string) => number[] = () => []
 
-  #nextNumber({ project }: Session): number {
+  #nextNumber({ project }: SampleSession): number {
     return Math.max(0, ...this.numbers(project)) + 1
   }
 }

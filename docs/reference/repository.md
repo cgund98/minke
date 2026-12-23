@@ -21,7 +21,27 @@ Where code goes, and what may depend on what. [Architecture](../concepts/archite
 | Domain | `internal/domain/` | Rules, and the interfaces they need. No I/O |
 | Adapters | `internal/adapters/` | Databases, programs, and services behind those interfaces |
 
-The domain has a folder per area, which also defines that area's events, and `events/` for the [bus](events.md) that carries them. So far the only area is `health/`. The adapter folder has no code yet; create it with its first file. Dependencies point at the domain. `backend/internal/bootstrap/` builds everything. `backend/api/v1/` holds the public types, one folder per area.
+The domain has a folder per area, which also defines that area's events, and `events/` for the [bus](events.md) that carries them. Dependencies point at the domain. `backend/internal/bootstrap/` builds everything. `backend/api/v1/` holds the public types, one folder per area.
+
+| Area in `backend/internal/domain/` | Holds |
+| --- | --- |
+| `project/` | [Projects](projects.md): Git repositories |
+| `session/` | Sessions: work in a project, with a sandbox and an agent |
+| `sandbox/` | The [sandbox engine](sandbox.md) |
+| `chat/` | What people do in the chats with the [agents](agent-runner.md) |
+| `agent/` | The [agent runner](agent-runner.md) |
+| `db/` | [Transactions](storage.md#transactions), for services that change several things at once |
+| `keyedlocks/` | A lock per session, for the areas above |
+| `health/` | The health check |
+
+| Adapter in `backend/internal/adapters/` | Provides |
+| --- | --- |
+| `claude/` | Claude Code as an agent |
+| `hostsandbox/` | The sandbox that restricts nothing |
+| `agentprocess/` | Agent CLIs inside sandboxes. The only package that knows both engines |
+| `sqlite/` | The [database](storage.md), with the repositories in `repo/` |
+| `folders/` | Checks of the user's folders |
+| `git/` | What Git says about a folder |
 
 ## Frontend
 
@@ -32,13 +52,22 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `frontend/src/features/` | Product UI, one folder per area: `navbar`, `new-session`, `chat`, `composer`, `sidebar`, `settings` |
 | `frontend/src/components/ui/` | Generic parts, with no product words in them |
 | `frontend/src/state/` | Stores and types that several features read |
-| `frontend/src/mock/` | Sample projects and sessions, and stand-ins for rules the API will own |
+| `frontend/src/mock/` | The [sample data](#sample-data), and stand-ins for rules the API will own |
 | `frontend/src/infra/` | The only code that imports `@tauri-apps/*` |
 | `frontend/src/styles/` | Colors, global styles, and the look of Bits UI parts |
 
-The UI asks the API only for its health. Projects and sessions live in `frontend/src/state/workspace.svelte.ts`, which starts from the sample data, plays out replies with timers, and forgets everything on a reload. When the API gets an area, its part of `mock/` goes.
+Screens get their projects and sessions from a `Workspace`, an abstract class in `frontend/src/state/workspace.svelte.ts`. There are two:
 
-Each session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace:
+| Workspace | Shows |
+| --- | --- |
+| `LiveWorkspace` in `state/live-workspace.svelte.ts` | What the API has, kept up to date by its [events](events.md). Each session is a `LiveSession`, which holds the chat while it is on the screen |
+| `SampleWorkspace` in `mock/workspace.svelte.ts` | The sample data |
+
+## Sample data
+
+With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: worktrees, branches, and the sidebar. It plays out replies with timers, and forgets everything on a reload.
+
+Each sample session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace. When the API gets an area, its part of `mock/` goes.
 
 | File in `frontend/src/mock/` | Stands in for |
 | --- | --- |
@@ -46,13 +75,15 @@ Each session holds its own `branch`, `environment`, and `sidebar`, all in `front
 | `sandbox.ts` | Starting and stopping a container or VM, and its facts |
 | `files.ts` | The worktree's files and what they contain |
 
+## Addresses
+
 The screen is in the address, after the `#`:
 
 | Address | Shows |
 | --- | --- |
 | `#/` | The most recent session, or the new-session screen when there is none |
 | `#/new/<project>` | A new session. Without a project, it asks for one |
-| `#/sessions/<project>/<worktree>` | A session |
+| `#/sessions/<id>` | A session. In the sample data, the ID is `<project>/<worktree>` |
 | `#/settings` | Settings, over the screen that was open |
 
 How it looks is in [Design language](design-language.md).

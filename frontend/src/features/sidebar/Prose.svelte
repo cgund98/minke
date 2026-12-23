@@ -4,20 +4,23 @@
 
   interface Props {
     lines: string[]
-    path: string
+    /** Where the text is from. Links in it start there. */
+    path?: string
     /** Opens another file of the worktree. */
-    onfile: (path: string) => void
+    onfile?: (path: string) => void
+    /** Part of a page, not a page of its own. */
+    inline?: boolean
   }
 
-  let { lines, path, onfile }: Props = $props()
+  let { lines, path = '', onfile, inline = false }: Props = $props()
 </script>
 
-{#snippet inline(spans: Span[])}
+{#snippet marked(spans: Span[])}
   {#each spans as span, index (index)}{#if span.kind === 'code'}<code>
         {span.text}
       </code>{:else if span.kind === 'strong'}<strong>
         {span.text}
-      </strong>{:else if span.kind === 'link' && span.path}<button
+      </strong>{:else if span.kind === 'link' && span.path && onfile}<button
         type="button"
         role="link"
         title={span.path}
@@ -30,11 +33,11 @@
 {/snippet}
 
 <!-- data-line keeps the place when the view changes to the source. -->
-<div class="page">
+<div class={inline ? 'prose' : 'page'}>
   {#each parse(lines, path) as block (block.line)}
     {#if block.kind === 'heading'}
       <svelte:element this={`h${Math.min(block.level + 1, 6)}`} data-line={block.line}>
-        {@render inline(block.spans)}
+        {@render marked(block.spans)}
       </svelte:element>
     {:else if block.kind === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -49,7 +52,7 @@
     {:else if block.kind === 'list'}
       <svelte:element this={block.ordered ? 'ol' : 'ul'} data-line={block.line}>
         {#each block.items as item (item.line)}
-          <li data-line={item.line}>{@render inline(item.spans)}</li>
+          <li data-line={item.line}>{@render marked(item.spans)}</li>
         {/each}
       </svelte:element>
     {:else if block.kind === 'table'}
@@ -57,27 +60,32 @@
         <table>
           <thead>
             <tr>
-              {#each block.head as cell, index (index)}<th>{@render inline(cell)}</th>{/each}
+              {#each block.head as cell, index (index)}<th>{@render marked(cell)}</th>{/each}
             </tr>
           </thead>
           <tbody>
             {#each block.rows as row, index (index)}
               <tr>
-                {#each row as cell, at (at)}<td>{@render inline(cell)}</td>{/each}
+                {#each row as cell, at (at)}<td>{@render marked(cell)}</td>{/each}
               </tr>
             {/each}
           </tbody>
         </table>
       </div>
     {:else if block.kind === 'quote'}
-      <blockquote data-line={block.line}>{@render inline(block.spans)}</blockquote>
+      <blockquote data-line={block.line}>{@render marked(block.spans)}</blockquote>
     {:else}
-      <p data-line={block.line}>{@render inline(block.spans)}</p>
+      <p data-line={block.line}>{@render marked(block.spans)}</p>
     {/if}
   {/each}
 </div>
 
 <style>
+  .prose {
+    min-width: 0;
+    line-height: 1.6;
+  }
+
   .page {
     max-width: 708px;
     margin: 0 auto;
@@ -86,13 +94,13 @@
     line-height: 1.65;
   }
 
-  .page > :global(*) {
+  :is(.page, .prose) > :global(*) {
     margin: 0 0 12px;
     color: var(--soft);
     overflow-wrap: anywhere;
   }
 
-  .page > :global(:is(h2, h3, h4, h5, h6)) {
+  :is(.page, .prose) > :global(:is(h2, h3, h4, h5, h6)) {
     margin: 22px 0 6px;
     color: var(--text);
     font-size: 14px;
@@ -101,18 +109,26 @@
     text-wrap: balance;
   }
 
-  .page > :global(h2) {
+  :is(.page, .prose) > :global(h2) {
     margin: 0 0 12px;
     font-size: 21px;
   }
 
-  .page > :global(h3) {
+  :is(.page, .prose) > :global(h3) {
     margin: 28px 0 8px;
     font-size: 16px;
   }
 
-  .page > :global(:is(ul, ol)) {
+  :is(.page, .prose) > :global(:is(ul, ol)) {
     padding-left: 22px;
+  }
+
+  .prose > :global(:first-child) {
+    margin-top: 0;
+  }
+
+  .prose > :global(:last-child) {
+    margin-bottom: 0;
   }
 
   li {

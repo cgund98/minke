@@ -2,6 +2,7 @@
   import Icon from '../../components/ui/Icon.svelte'
   import Inline from '../../components/ui/Inline.svelte'
   import type { Message } from '../../state/types'
+  import Prose from '../sidebar/Prose.svelte'
   import Activity from './Activity.svelte'
   import Feedback from './Feedback.svelte'
   import Turn from './Turn.svelte'
@@ -37,6 +38,7 @@
       </div>
     {/if}
     {#if message.text}<p>{message.text}</p>{/if}
+    {#if message.note}<small>{message.note}</small>{/if}
   </div>
 {:else if message.kind === 'feedback'}
   <Feedback pr={message.pr} items={message.items} {linkTo} />
@@ -50,6 +52,7 @@
     <div class="agent">
       {#each message.parts as part, index (index)}
         {#if part.kind === 'text'}<p><Inline text={part.text} /></p>
+        {:else if part.kind === 'markdown'}<Prose lines={part.text.split('\n')} inline />
         {:else if part.kind === 'activity'}<Activity {...part} {linkTo} />
         {:else}
           <ul>
@@ -81,6 +84,11 @@
     background: var(--bubble);
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+
+  .user small {
+    color: var(--muted);
+    font-size: 12.5px;
   }
 
   .pictures {
@@ -142,21 +150,21 @@
     overflow-wrap: anywhere;
   }
 
-  .agent p,
-  .agent ul {
+  .agent > p,
+  .agent > ul {
     margin: 0;
     text-wrap: pretty;
   }
 
-  .agent ul {
+  .agent > ul {
     padding-left: 18px;
   }
 
-  .agent li {
+  .agent > ul > li {
     padding-left: 4px;
   }
 
-  .agent li::marker {
+  .agent > ul > li::marker {
     color: var(--muted);
   }
 

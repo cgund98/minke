@@ -2,18 +2,18 @@
   import Counts from '../../components/ui/Counts.svelte'
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import { age, statusOf } from '../../state/status'
+  import { age, type Status } from '../../state/status'
   import type { Session } from '../../state/types'
 
   interface Props {
     session: Session
+    status: Status
     current: boolean
     onopen: () => void
   }
 
-  let { session, current, onopen }: Props = $props()
+  let { session, status, current, onopen }: Props = $props()
 
-  const status = $derived(statusOf(session.state, session.sandbox))
   const ago = $derived(age(session.updatedAt))
   // What it is doing matters more than when it last did something.
   const when = $derived(

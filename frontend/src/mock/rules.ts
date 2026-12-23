@@ -1,10 +1,16 @@
-// Stands in for answers that will come from the API: which names and folders can be used, and
-// what search finds. Product rules do not belong in the UI, so this folder goes when the API has them.
-import { statusOf } from '../state/status'
-import type { Session } from '../state/types'
+// Stands in for answers of the API in the sample data: which names and folders can be used, and
+// what search finds. Product rules do not belong in the UI, so this folder goes when the API has
+// everything that the sample data shows.
+import { statusOf, terms } from '../state/status'
+import type { Model, ModelChoice, SampleSession } from '../state/types'
 
-export const MODELS = ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5']
-export const EFFORTS = ['Low', 'Medium', 'High', 'Extra high', 'Max']
+const EFFORTS = ['Low', 'Medium', 'High', 'Extra high', 'Max']
+export const MODELS: Model[] = ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5'].map((name) => ({
+  id: name,
+  name,
+  efforts: EFFORTS
+}))
+export const CHOICE: ModelChoice = { model: 'Opus 5.6', effort: 'Medium' }
 
 /** Thousands of tokens. */
 export const CONTEXT_LIMIT = 1000
@@ -23,29 +29,13 @@ export function nameProblem(name: string): string {
   return ''
 }
 
-/** The session that already uses a name in this project. */
-export function sameName(
-  sessions: Session[],
-  project: string,
-  name: string,
-  self?: Session
-): Session | undefined {
-  const wanted = name.toLowerCase()
-  return sessions.find(
-    (session) =>
-      session.id !== self?.id &&
-      session.project === project &&
-      [session.name, session.worktree].some((used) => used.toLowerCase() === wanted)
-  )
-}
-
 const OTHER_BRANCHES: Record<string, string[]> = {
   'harbor-api': ['release/2.4', 'staging'],
   'tidepool-web': ['next']
 }
 
 /** The default branch, then the project's sessions, then its other branches. */
-export function branches(sessions: Session[], project: string): string[] {
+export function branches(sessions: SampleSession[], project: string): string[] {
   const own = sessions.filter(
     (session) => session.project === project && !session.archived && session.state.kind !== 'merged'
   )
@@ -90,7 +80,7 @@ export function checkFolder(path: string): FolderCheck {
 export const folderName = (path: string): string => path.split('/').pop() ?? path
 
 /** What was said in a session, one line per message or paragraph. Tool activity is left out. */
-export function said(session: Session): string[] {
+export function said(session: SampleSession): string[] {
   return session.messages.flatMap((message) => {
     if (message.kind === 'user') return message.text ? [message.text] : []
     if (message.kind === 'feedback') return message.items.map((item) => item.text)
@@ -102,12 +92,14 @@ export function said(session: Session): string[] {
   })
 }
 
-export const terms = (text: string): string[] => text.toLowerCase().split(/\s+/).filter(Boolean)
-
 /** Every word must match. Matching names come first, then the newest. */
-export function searchSessions(sessions: Session[], text: string, project = ''): Session[] {
+export function searchSessions(
+  sessions: SampleSession[],
+  text: string,
+  project = ''
+): SampleSession[] {
   const words = terms(text)
-  const named = (session: Session) =>
+  const named = (session: SampleSession) =>
     Number(words.every((word) => session.name.toLowerCase().includes(word)))
   return sessions
     .filter((session) => {

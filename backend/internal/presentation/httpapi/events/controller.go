@@ -9,10 +9,14 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/sse"
 
+	chatv1 "github.com/cgund98/minke/backend/api/v1/chat"
 	apiv1 "github.com/cgund98/minke/backend/api/v1/events"
+	"github.com/cgund98/minke/backend/internal/domain/agent"
+	domainchat "github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/health"
 	"github.com/cgund98/minke/backend/internal/observability"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/chat"
 )
 
 // keepAliveInterval is how often a quiet stream sends a comment. Writing is also
@@ -22,7 +26,10 @@ const keepAliveInterval = 15 * time.Second
 // eventTypes maps the name of each server-sent event to what it carries. A new
 // event needs an entry here and a case in toMessage.
 var eventTypes = map[string]any{
-	health.TypeChecked: apiv1.Envelope[apiv1.HealthChecked]{},
+	health.TypeChecked:        apiv1.Envelope[apiv1.HealthCheckedPayload]{},
+	domainchat.TypeChanged:    apiv1.Envelope[chatv1.ChatChangedPayload]{},
+	agent.TypeOverviewChanged: apiv1.Envelope[chatv1.OverviewChangedPayload]{},
+	events.TypeMissed:         apiv1.Envelope[apiv1.EventsMissedPayload]{},
 }
 
 type subscriptionKey struct{}
@@ -62,6 +69,10 @@ func (c *Controller) subscribe(ctx huma.Context, next func(huma.Context)) {
 // the API stops.
 func (c *Controller) Stream(ctx context.Context, _ *struct{}, send sse.Sender) {
 	subscription := ctx.Value(subscriptionKey{}).(*events.Subscription)
+	// A proxy, such as Vite's, may keep the headers back until there is a body.
+	if send.Comment("open") != nil {
+		return
+	}
 	keepAlive := time.NewTicker(keepAliveInterval)
 	defer keepAlive.Stop()
 	for {
@@ -70,6 +81,11 @@ func (c *Controller) Stream(ctx context.Context, _ *struct{}, send sse.Sender) {
 		case <-ctx.Done():
 			return
 		case event := <-subscription.Events():
+			if subscription.Missed() {
+				if message, _ := toMessage(events.NewMissed()); send(message) != nil {
+					return
+				}
+			}
 			message, ok := toMessage(event)
 			if !ok {
 				observability.LoggerFromContext(ctx).ErrorContext(ctx, "event has no public type", "type", event.Type)
@@ -88,8 +104,14 @@ func (c *Controller) Stream(ctx context.Context, _ *struct{}, send sse.Sender) {
 // toMessage returns the public form of an event, or false when it has none.
 func toMessage(event events.Event) (sse.Message, bool) {
 	switch data := event.Data.(type) {
-	case health.Checked:
-		return envelope(event, apiv1.HealthChecked{Version: data.Version}), true
+	case health.CheckedPayload:
+		return envelope(event, apiv1.HealthCheckedPayload{Version: data.Version}), true
+	case domainchat.ChangedPayload:
+		return envelope(event, chat.ToChatChangedPayload(data)), true
+	case agent.OverviewChangedPayload:
+		return envelope(event, chat.ToOverviewChangedPayload(data)), true
+	case events.MissedPayload:
+		return envelope(event, apiv1.EventsMissedPayload{}), true
 	default:
 		return sse.Message{}, false
 	}

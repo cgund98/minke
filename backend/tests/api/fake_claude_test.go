@@ -1,0 +1,151 @@
+package api
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// fakeClaudeVariable makes the test binary act as Claude's CLI.
+const fakeClaudeVariable = "FAKE_CLAUDE"
+
+// fakeClaude speaks as much of the CLI's protocol as the tests need, and writes a
+// transcript as the CLI does. The first word of a message says what to do:
+//
+//	say …  answers with the rest
+//	ask    asks for approval to run a command, then says "Done"
+//	hang   starts a program and works until it is interrupted
+//	deaf   the same, but it does not answer an interruption
+type fakeClaude struct {
+	transcript string
+	parent     string
+	count      int
+	asked      string // The call that waits for an approval.
+	deaf       bool
+}
+
+type fields = map[string]any
+
+func runFakeClaude() {
+	id := os.Args[len(os.Args)-1]
+	folder := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-some-folder")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		panic(err)
+	}
+	c := &fakeClaude{transcript: filepath.Join(folder, id+".jsonl")}
+	lines := bufio.NewScanner(os.Stdin)
+	lines.Buffer(nil, 8<<20)
+	for lines.Scan() {
+		var line struct {
+			Type      string
+			UUID      string
+			RequestID string `json:"request_id"`
+			Message   struct{ Content string }
+			Request   struct{ Subtype string }
+			Response  struct{ Response struct{ Behavior string } }
+		}
+		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
+			panic(err)
+		}
+		switch line.Type {
+		case "control_request":
+			if c.deaf {
+				continue
+			}
+			c.say(fields{"type": "control_response", "response": fields{
+				"subtype": "success", "request_id": line.RequestID,
+				"response": fields{"models": []fields{{"value": "opus", "displayName": "Opus"}}},
+			}})
+			if line.Request.Subtype == "interrupt" {
+				c.settle("user", fields{"content": "[Request interrupted by user]"})
+				c.end("aborted_streaming")
+			}
+		case "control_response":
+			output := "ran"
+			if line.Response.Response.Behavior != "allow" {
+				output = "denied"
+			}
+			c.settle("user", fields{"content": []fields{{"type": "tool_result", "tool_use_id": c.asked, "content": output}}})
+			c.text("Done")
+			c.end("completed")
+		case "user":
+			c.message(line.UUID, line.Message.Content)
+		}
+	}
+}
+
+func (c *fakeClaude) message(id, text string) {
+	c.say(fields{"type": "command_lifecycle", "state": "started"})
+	c.write("user", id, fields{"content": text})
+	word, rest, _ := strings.Cut(text, " ")
+	switch word {
+	case "ask":
+		c.asked = "tool-" + id
+		c.settle("assistant", fields{"id": "ask-" + id, "stop_reason": "tool_use", "content": []fields{{
+			"type": "tool_use", "id": c.asked, "name": "Bash", "input": fields{"command": "make"},
+		}}})
+		c.say(fields{"type": "control_request", "request_id": "request-" + id, "request": fields{
+			"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": c.asked, "input": fields{"command": "make"},
+		}})
+	case "hang", "deaf":
+		c.deaf = word == "deaf"
+		child := exec.Command("sleep", "300")
+		if err := child.Start(); err != nil {
+			panic(err)
+		}
+		pids := fmt.Sprintf("%d %d", os.Getpid(), child.Process.Pid)
+		if err := os.WriteFile(rest, []byte(pids), 0o600); err != nil {
+			panic(err)
+		}
+	default:
+		c.text(rest)
+		c.end("completed")
+	}
+}
+
+func (c *fakeClaude) text(text string) {
+	id := fmt.Sprintf("answer-%d-%d", os.Getpid(), c.count)
+	c.say(fields{"type": "stream_event", "event": fields{"type": "message_start", "message": fields{"id": id}}})
+	c.settle("assistant", fields{"id": id, "stop_reason": "end_turn", "content": []fields{{"type": "text", "text": text}}})
+}
+
+func (c *fakeClaude) end(reason string) {
+	c.say(fields{"type": "result", "subtype": "success", "terminal_reason": reason})
+}
+
+func (c *fakeClaude) settle(kind string, message fields) {
+	c.count++
+	c.write(kind, fmt.Sprintf("entry-%d-%d", os.Getpid(), c.count), message)
+}
+
+// write puts an entry into the stream and the transcript.
+func (c *fakeClaude) write(kind, id string, message fields) {
+	entry := fields{"type": kind, "uuid": id, "message": message, "timestamp": time.Now().UTC(), "parentUuid": c.parent}
+	c.parent = id
+	c.say(entry)
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		panic(err)
+	}
+	file, err := os.OpenFile(c.transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		panic(err)
+	}
+	if _, err := file.Write(append(raw, '\n')); err != nil {
+		panic(err)
+	}
+	if err := file.Close(); err != nil {
+		panic(err)
+	}
+}
+
+func (c *fakeClaude) say(line fields) {
+	if err := json.NewEncoder(os.Stdout).Encode(line); err != nil {
+		os.Exit(1)
+	}
+}

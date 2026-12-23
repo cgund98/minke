@@ -1,5 +1,5 @@
 // Stands in for reading a worktree. Only HAR-142 has files.
-import type { FileChange, Session } from '../state/types'
+import type { FileChange, SampleSession } from '../state/types'
 import { SOURCES } from './sources'
 
 export type Entry = { path: string; name: string; entries?: Entry[] }
@@ -15,16 +15,16 @@ const PATHS = [
   'README.md'
 ]
 
-const hasFiles = ({ id }: Session): boolean => id === 'harbor-api/HAR-142'
+const hasFiles = ({ id }: SampleSession): boolean => id === 'harbor-api/HAR-142'
 
-function pathsOf(session: Session): string[] {
+function pathsOf(session: SampleSession): string[] {
   return hasFiles(session)
     ? [...new Set([...PATHS, ...session.branch.all.map(({ path }) => path)])]
     : []
 }
 
 /** Folders first, then by name. Nothing when the session has no sample files. */
-export function treeOf(session: Session): Entry[] {
+export function treeOf(session: SampleSession): Entry[] {
   return within(pathsOf(session), '')
 }
 
@@ -60,7 +60,7 @@ export type FileView =
       excerpt: boolean
     }
 
-export function readFile(session: Session, path: string): FileView {
+export function readFile(session: SampleSession, path: string): FileView {
   const change = session.branch.all.find((file) => file.path === path)
   if (!change && hasFiles(session) && !pathsOf(session).includes(path)) return { kind: 'missing' }
   const source = hasFiles(session) ? SOURCES[path]?.slice(1).split('\n') : undefined

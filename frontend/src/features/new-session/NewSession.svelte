@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte'
   import SearchSelect from '../../components/ui/SearchSelect.svelte'
   import Select from '../../components/ui/Select.svelte'
-  import { branches, nameProblem, sameName } from '../../mock/rules'
+  import { hasFolderPicker } from '../../infra/shell'
   import type { NewSession } from '../../state/draft.svelte'
   import type { Session } from '../../state/types'
   import type { Workspace } from '../../state/workspace.svelte'
@@ -18,7 +18,8 @@
     onproject: (project: string) => void
     /** Goes to a session that already has the name. */
     onopen: (session: Session) => void
-    onstart: () => void
+    /** Returns why the session could not start. */
+    onstart: () => Promise<string>
   }
 
   let { workspace, project, starting, onproject, onopen, onstart }: Props = $props()
@@ -33,21 +34,27 @@
   /** Problems wait until the person has left the field, except for a name already in use. */
   let checked = $state(false)
 
-  const same = $derived(
-    starting.name ? sameName(workspace.sessions, project, starting.name) : undefined
-  )
-  const problem = $derived(nameProblem(starting.name))
+  /** What was wrong with the last try. */
+  let failure = $state('')
+  let busy = false
+
+  /** What the name is for. */
+  const label = $derived(workspace.branches ? 'Worktree name' : 'Session name')
+  const same = $derived(starting.name ? workspace.named(project, starting.name) : undefined)
+  const problem = $derived(failure || workspace.nameProblem(starting.name))
   const bad = $derived(!!same || (checked && !!problem))
 
   onMount(() => field?.focus())
 
   async function choose(next: string) {
+    failure = ''
     onproject(next)
     await tick()
     field?.focus()
   }
 
   function ready(): boolean {
+    failure = ''
     checked = true
     if (same || problem) {
       field?.focus()
@@ -55,6 +62,14 @@
     }
     if (!project) choosing = true
     return !!project
+  }
+
+  async function start() {
+    if (busy || !ready()) return
+    busy = true
+    failure = await onstart()
+    busy = false
+    if (failure) field?.focus()
   }
 
   function findProjects(text: string) {
@@ -69,7 +84,7 @@
   }
 
   function findBranches(text: string) {
-    const found = branches(workspace.sessions, project).filter((name) =>
+    const found = (workspace.branches?.(project) ?? []).filter((name) =>
       name.toLowerCase().includes(text)
     )
     return { items: found.map((value) => ({ value, note: value === 'main' ? 'Default' : '' })) }
@@ -85,8 +100,8 @@
   <div class="column">
     <input
       type="text"
-      placeholder="Worktree name"
-      aria-label="Worktree name"
+      placeholder={label}
+      aria-label={label}
       aria-describedby="name-hint"
       aria-invalid={bad}
       maxlength="80"
@@ -95,7 +110,10 @@
       spellcheck="false"
       bind:this={field}
       bind:value={() => starting.name, (name) => (starting.name = name.replace(/\s/g, '-'))}
-      oninput={() => (checked = false)}
+      oninput={() => {
+        checked = false
+        failure = ''
+      }}
       onblur={() => (checked = !!starting.name)}
       onkeydown={(event) => {
         if (event.key !== 'Enter' || event.isComposing) return
@@ -108,6 +126,10 @@
         {same.name} already exists in {project}.
         <button type="button" onclick={() => onopen(same)}>Open it</button>
       {:else if bad}{problem}
+      {:else if !workspace.branches}
+        {project
+          ? 'For now, Claude works in the repository itself, on the branch that is checked out, and without a sandbox.'
+          : 'Minke opens Git repositories.'}
       {:else if project}Also names the session and its branch.
       {:else}Minke opens Git repositories, because each session gets its own worktree.{/if}
     </p>
@@ -123,7 +145,7 @@
         extra={{ label: 'Open Folder…', icon: 'open', run: () => (folder = true) }}
         bind:open={choosing}
       />
-      {#if project}
+      {#if project && workspace.branches}
         <span>from</span>
         <SearchSelect
           label="Source branch"
@@ -141,11 +163,11 @@
   <div class="composer">
     <Composer
       draft={starting.draft}
+      models={workspace.models}
+      attachments={!!workspace.branches}
       action="Start session"
       tall
-      onsend={() => {
-        if (ready()) onstart()
-      }}
+      onsend={start}
       bind:this={composer}
     />
   </div>
@@ -153,10 +175,11 @@
 
 {#if folder}
   <OpenFolder
+    picker={!workspace.branches && hasFolderPicker()}
+    open={(path) => workspace.openFolder(path)}
     onclose={() => (folder = false)}
     onopen={(name) => {
       folder = false
-      workspace.addProject(name)
       void choose(name)
     }}
   />

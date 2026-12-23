@@ -1,12 +1,12 @@
 <script lang="ts">
   import Dot from '../../components/ui/Dot.svelte'
   import { run } from '../../mock/sandbox'
-  import type { Session } from '../../state/types'
+  import type { SampleSession } from '../../state/types'
   import Blank from './Blank.svelte'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { session }: { session: Session } = $props()
+  let { session }: { session: SampleSession } = $props()
 
   const environment = $derived(session.environment)
   // After a failed setup it opens, to look into what went wrong.

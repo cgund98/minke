@@ -4,7 +4,11 @@ import type { Attachment, ModelChoice, Sandbox } from './types'
 export class Draft {
   text = $state('')
   files = $state<Attachment[]>([])
-  choice = $state.raw<ModelChoice>({ model: 'Opus 5.6', effort: 'Medium' })
+  choice = $state.raw<ModelChoice>({ model: '', effort: '' })
+
+  constructor(choice?: ModelChoice) {
+    if (choice) this.choice = choice
+  }
 }
 
 /** A session being set up on the new-session screen. Its project is in the address. */
@@ -12,5 +16,9 @@ export class NewSession {
   name = $state('')
   base = $state('main')
   sandbox = $state<Sandbox>('Container')
-  draft = new Draft()
+  readonly draft: Draft
+
+  constructor(choice?: ModelChoice) {
+    this.draft = new Draft(choice)
+  }
 }

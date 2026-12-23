@@ -3,6 +3,7 @@
 
 TAURI := frontend/src-tauri
 ZENSICAL := uvx zensical@0.1.7
+DEV_ENV := root="$(CURDIR)" && . scripts/dev-env.sh
 
 help: ## List the commands
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -11,10 +12,10 @@ setup: ## Install the frontend's dependencies and the test browser
 	cd frontend && pnpm install && pnpm exec playwright install webkit
 
 dev: sidecar ## Run the desktop app
-	cd frontend && pnpm tauri dev
+	$(DEV_ENV) && cd frontend && pnpm tauri dev
 
 dev-api: ## Run the API alone with reload, on 127.0.0.1:1441 (needs air)
-	cd backend && air
+	$(DEV_ENV) && cd backend && air
 
 dev-web: ## Run the UI in a browser, on localhost:1440 (needs dev-api)
 	cd frontend && pnpm dev

@@ -97,6 +97,8 @@ Import `test` and `expect` from `frontend/e2e/test.ts`, not from Playwright.
 
 - Playwright cannot drive a Tauri window on macOS. `frontend/e2e/shell.ts` stands in for the Rust shell: it starts the real API with the real handshake and token, and answers the page's Tauri calls. When a Tauri command is added or changed, change it there too.
 - The `shell` fixture can break things on purpose: `shell.crashApi()`, `shell.failToStart()`.
+- Claude is `frontend/e2e/fake-claude.mjs`, which does what the first word of a message says, such as `say`, `ask`, or a failure like `busy` or `crash`. The helpers in `frontend/e2e/projects.ts` open a repository and start a session. No test talks to a model.
+- The browser logs every refused request as an error. A test that expects one says so with `test.use({ expectedErrors: /status of 422/ })`.
 - Do not mock HTTP. If a state is hard to reach, prepare it through the API or the file system.
 - Find elements by role and name, as a person would. Never wait for a fixed time.
 - A test fails when the page logs an error. The page runs under the packaged app's content security policy.
@@ -111,3 +113,4 @@ No automated test opens the real window. After changing `frontend/src-tauri/`:
 1. Run `make dev`. The [log](../reference/environment.md#logs) must show `listening`, then `GET /api/v1/health` with status 200.
 2. Quit the app. The log must end with `stopping` and `stopped`, and no `minke-api` may be left running.
 3. Start it again and kill only `minke-api`. The window must say that the local API stopped, and "Try again" must bring it back.
+4. On the new-session screen, choose **Open Folder** in the project menu. The system's folder picker must open. Cancel it, open it again, and choose a repository.

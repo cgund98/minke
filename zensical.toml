@@ -27,6 +27,7 @@ nav = [
     "reference/design-language.md",
     "reference/environment.md",
     "reference/local-api.md",
+    "reference/events.md",
   ] },
 ]
 

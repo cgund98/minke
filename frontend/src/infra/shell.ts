@@ -24,3 +24,8 @@ export async function restartApi(): Promise<void> {
 export async function onApiStopped(callback: (reason: string) => void): Promise<void> {
   if (isTauri()) await listen<string>('api-stopped', (event) => callback(event.payload))
 }
+
+/** Whether the system draws window buttons over the page. */
+export function hasWindowButtons(): boolean {
+  return isTauri()
+}

@@ -1,0 +1,255 @@
+/* The palettes besides Umber, from minke-design/prototypes/session/palette. Each sets every color in
+   tokens.css, except those mixed from others. The names are listed in state/theme.svelte.ts. */
+
+/* Deep water: blue-black, with a sea-glass button. Color marks the one thing to press. */
+:root[data-palette='deep-water'] {
+  color-scheme: dark;
+  --bg: #081a23;
+  --rail: #0e202a;
+  --bar: #0c1f28;
+  --hover: #162832;
+  --selected: #1e313a;
+  --line: #2a3d47;
+  --text: #dce8ef;
+  --soft: #b4c0c6;
+  --muted: #a0abb2;
+  --faint: #869197;
+  --strong: #ffffff;
+  --bubble: #172a33;
+  --strip: #0e202a;
+  --field: #182a34;
+  --field-line: #2f424c;
+  --popover: #1a2c36;
+  --active: #2c3f49;
+  --dialog: #14262f;
+  --input: #091b24;
+  --input-line: #3d515b;
+  --outline: #485c67;
+  --veil: #ffffff12;
+  --shadow: #0007;
+  --send: #2c3f49;
+  --send-hover: #3d515b;
+  --needs: #f0bf5f;
+  --needs-dot: #f0bf5f;
+  --needs-bg: #33290f;
+  --needs-line: #54461f;
+  --needs-text: #f6d38a;
+  --needs-soft: #d3c8b0;
+  --danger: #b8403c;
+  --danger-hover: #c64c47;
+  --busy: #7cc4e8;
+  --accent: #8fd3cf;
+  --code: #a3d5e0;
+  --button: #9adbd3;
+  --button-text: #06201f;
+  --button-hover: #b9ece5;
+  --add: #7fcf9a;
+  --del: #f29a8e;
+  --error: #ffa698;
+}
+
+/* Graphite: no tint at all. Only status has color. */
+:root[data-palette='graphite'] {
+  color-scheme: dark;
+  --bg: #181818;
+  --rail: #1e1e1e;
+  --bar: #1d1d1d;
+  --hover: #262626;
+  --selected: #2e2e2e;
+  --line: #3a3a3a;
+  --text: #e6e6e6;
+  --soft: #bebebe;
+  --muted: #a9a9a9;
+  --faint: #8f8f8f;
+  --strong: #ffffff;
+  --bubble: #282828;
+  --strip: #1e1e1e;
+  --field: #282828;
+  --field-line: #404040;
+  --popover: #2a2a2a;
+  --active: #3d3d3d;
+  --dialog: #242424;
+  --input: #191919;
+  --input-line: #4e4e4e;
+  --outline: #595959;
+  --veil: #ffffff12;
+  --shadow: #0007;
+  --send: #3d3d3d;
+  --send-hover: #4e4e4e;
+  --needs: #f0bf5f;
+  --needs-dot: #f0bf5f;
+  --needs-bg: #33290f;
+  --needs-line: #54461f;
+  --needs-text: #f6d38a;
+  --needs-soft: #d3c8b0;
+  --danger: #b8403c;
+  --danger-hover: #c64c47;
+  --busy: #7fb2ff;
+  --accent: #8ab8ff;
+  --code: #dcdcdc;
+  --button: #f2f2f2;
+  --button-text: #161616;
+  --button-hover: #ffffff;
+  --add: #7cc891;
+  --del: #f0908a;
+  --error: #ff9d94;
+}
+
+/* Krill: plum-black, with a coral button. The warmest and loudest. */
+:root[data-palette='krill'] {
+  color-scheme: dark;
+  --bg: #1b0e16;
+  --rail: #21141c;
+  --bar: #1f121a;
+  --hover: #291c24;
+  --selected: #32232c;
+  --line: #3e2f38;
+  --text: #ede3e9;
+  --soft: #c4bbc0;
+  --muted: #afa6ab;
+  --faint: #958c91;
+  --strong: #ffffff;
+  --bubble: #2a1d25;
+  --strip: #21141c;
+  --field: #2b1d26;
+  --field-line: #43343d;
+  --popover: #2d1f28;
+  --active: #40313a;
+  --dialog: #271922;
+  --input: #1c0f17;
+  --input-line: #52424c;
+  --outline: #5d4d57;
+  --veil: #ffffff12;
+  --shadow: #0007;
+  --send: #40313a;
+  --send-hover: #52424c;
+  --needs: #f0bf5f;
+  --needs-dot: #f0bf5f;
+  --needs-bg: #33290f;
+  --needs-line: #54461f;
+  --needs-text: #f6d38a;
+  --needs-soft: #d3c8b0;
+  --danger: #b8403c;
+  --danger-hover: #c64c47;
+  --busy: #e6b3d3;
+  --accent: #ffac93;
+  --code: #f0b9c6;
+  --button: #ff9b7d;
+  --button-text: #2c0d05;
+  --button-hover: #ffb39b;
+  --add: #8ccf9e;
+  --del: #f28aa4;
+  --error: #ff9fae;
+}
+
+/* Fog: light and cool, with a blue button. */
+:root[data-palette='fog'] {
+  color-scheme: light;
+  --bg: #f7fbfe;
+  --rail: #ecf1f5;
+  --bar: #f0f5f9;
+  --hover: #e3e9ed;
+  --selected: #dbe0e4;
+  --line: #ced3d7;
+  --text: #151e25;
+  --soft: #374148;
+  --muted: #535e66;
+  --faint: #5a656d;
+  --strong: #000000;
+  --bubble: #e8eef2;
+  --strip: #ecf1f5;
+  --field: #ffffff;
+  --field-line: #c3c8cc;
+  --popover: #ffffff;
+  --active: #e3e9ed;
+  --dialog: #ffffff;
+  --input: #ffffff;
+  --input-line: #adb2b6;
+  --outline: #adb2b6;
+  --veil: #0000000d;
+  --shadow: #0002;
+  --send: #dbe0e4;
+  --send-hover: #ccd2d6;
+  --needs: #855500;
+  --needs-dot: #ad6c00;
+  --needs-bg: #fff2d1;
+  --needs-line: #e6c67f;
+  --needs-text: #5f3d00;
+  --needs-soft: #6b5630;
+  --danger: #b3322c;
+  --danger-hover: #9c2824;
+  --error: #b02a22;
+  --busy: #2f7fd6;
+  --accent: #1d64b8;
+  --code: #1c5a9c;
+  --button: #1f62b3;
+  --button-text: #ffffff;
+  --button-hover: #174f94;
+  --add: #196a39;
+  --del: #b3362f;
+}
+
+/* Countershade: a dark back over a pale belly, like the whale. Slate navbar, near-white transcript. */
+:root[data-palette='countershade'] {
+  color-scheme: light;
+  --bg: #fbfaf7;
+  --rail: #f1f0ed;
+  --bar: #f5f4f1;
+  --hover: #e8e8e5;
+  --selected: #e0e0dd;
+  --line: #d3d2d0;
+  --text: #1e1d19;
+  --soft: #41403b;
+  --muted: #5d5c57;
+  --faint: #64635e;
+  --strong: #000000;
+  --bubble: #ededea;
+  --strip: #f1f0ed;
+  --field: #ffffff;
+  --field-line: #c8c7c4;
+  --popover: #ffffff;
+  --active: #e8e8e5;
+  --dialog: #ffffff;
+  --input: #ffffff;
+  --input-line: #b2b1ae;
+  --outline: #b2b1ae;
+  --veil: #0000000d;
+  --shadow: #0002;
+  --send: #e0e0dd;
+  --send-hover: #d2d1ce;
+  --needs: #855500;
+  --needs-dot: #ad6c00;
+  --needs-bg: #fff2d1;
+  --needs-line: #e6c67f;
+  --needs-text: #5f3d00;
+  --needs-soft: #6b5630;
+  --danger: #b3322c;
+  --danger-hover: #9c2824;
+  --error: #b02a22;
+  --busy: #4a6f86;
+  --accent: #22667a;
+  --code: #1f5f73;
+  --button: #26323d;
+  --button-text: #ffffff;
+  --button-hover: #3a4957;
+  --add: #21713f;
+  --del: #ad372c;
+}
+/* Only the navbar is dark. */
+:root[data-palette='countershade'] .rail {
+  color-scheme: dark;
+  --rail: #18222c;
+  --hover: #202a34;
+  --selected: #28323d;
+  --line: #333e49;
+  --text: #e0e7ee;
+  --soft: #b8bfc5;
+  --muted: #a4aab1;
+  --strong: #ffffff;
+  --busy: #b8bfc5;
+  --needs: #f0bf5f;
+  --needs-dot: #f0bf5f;
+  --add: #86c79b;
+  --del: #f0968c;
+  --accent: #a9cfe0;
+}

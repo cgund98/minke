@@ -1,0 +1,120 @@
+# Design language
+
+How Minke looks and behaves on screen: the rules, the values, and which part to use. The screens were designed as prototypes in Callum's separate `minke-design` repository; this page is what the code follows.
+
+## Principles
+
+1. **Quiet by default.** Every control that is always visible has to earn its place. What a row can do appears when it is pointed at or focused.
+2. **One bright button.** At most one filled button competes for attention, and it is the next step. Everything else is outlined or plain.
+3. **Color means something.** The interface itself stays close to one hue. Amber, green, and red are kept for state.
+4. **Words over icons.** State is said in a short sentence, such as "Committed, not pushed", not in a badge or a pipeline.
+5. **Say which sandbox.** A session always shows whether it runs in a container or a VM.
+
+## Color
+
+There are six palettes, picked in Settings under General and remembered on this computer. `frontend/src/styles/tokens.css` names every color and holds Umber, the default. `frontend/src/styles/palettes.css` holds the others.
+
+| Palette | Idea |
+| --- | --- |
+| Umber | Warm brown-black, with a cream button |
+| Deep water | Blue-black, with a sea-glass button |
+| Graphite | No tint. Only state has color |
+| Krill | Plum-black, with a coral button |
+| Fog | Light and cool, with a blue button |
+| Countershade | A near-white page beside a slate navbar |
+
+Use the names, never a value, and look at a change in Fog and Countershade too: in a light palette `--strong` is black, and Countershade gives the navbar colors of its own through its `rail` class. A new color needs a token in every palette, and a reason. To add a palette, add it to `palettes.css` and to the list in `frontend/src/state/theme.svelte.ts`.
+
+| For | Tokens |
+| --- | --- |
+| Surfaces, from the back | `--bg` page, `--rail` navbar, `--bar` top bar, `--strip`, `--field` message box, `--bubble` the person's messages |
+| Surfaces that float | `--popover` menus and search, `--dialog`, `--shadow`, `--backdrop` behind dialogs |
+| Rows | `--hover` pointed at, `--selected` current, `--active` highlighted inside a popover |
+| Text, from the strongest | `--strong` the wordmark, `--text`, `--soft` secondary, `--muted` labels and facts, `--faint` placeholders |
+| Lines | `--line` between regions, `--field-line` and `--input-line` around fields, `--outline` around outlined buttons |
+| Needs the person | `--needs` and the other `--needs-*` tokens |
+| Changes | `--add`, `--del` |
+| Problems | `--error` for text, `--danger` and `--danger-text` for a button that destroys something |
+| Focus, and code | `--accent`, `--code` |
+
+Amber is only for a session that waits for the person. Never use it for a warning or decoration.
+
+## Type
+
+The system font, `--sans`, and `--mono` for code, commands, and paths.
+
+| Size | Weight | For |
+| --- | --- | --- |
+| 28px | 600 | The worktree name on the new-session screen. Nothing else is this large |
+| 15px | 600 | Dialog titles, headings in settings |
+| 14px | 400 | The conversation and the message box |
+| 13px | 400, or 550 for a title | Everything around them: navbar, bars, menus, the strip |
+| 12 to 12.5px | 400 | Facts, hints, group headings |
+
+Numbers that change or line up use `font-variant-numeric: tabular-nums`. Write in sentence case. Say what happened and what to do next, in plain words.
+
+## Space and shape
+
+| What | Value |
+| --- | --- |
+| Navbar width | 228px |
+| Top bar height | 48px |
+| Conversation width | 720px, `--column`, with `--pad` on both sides |
+| Row in a menu | 29px high |
+| Buttons | 20px high in the strip, 30px in dialogs, 34px in an approval |
+| Icon button | 28px square, 16px icon |
+| Corners | 5 to 7px for rows and buttons, 9px for popovers, 10px for bubbles, 12px for dialogs, 14px for the message box |
+
+Regions are told apart by a small step in background and a 1px line. Only things that float have a shadow.
+
+## State and motion
+
+| State | Navbar | Strip above the message box |
+| --- | --- | --- |
+| Needs the person | A still amber dot, a bold name, and an amber line that says why | An approval turns the strip amber |
+| Working, setting up | A pulsing neutral dot | The same dot, the time so far, and Stop |
+| Merged | A check | Archive |
+| Anything else | No mark | The state in words, with the next step if there is one |
+
+- Work in progress is a pulsing dot, never a spinner.
+- Transitions are 0.12s and only turn chevrons. All motion stops when the system asks for reduced motion.
+
+## Parts
+
+Anything that opens, closes, or takes the arrow keys is built on [Bits UI](https://bits-ui.com), which handles focus, the keyboard, and screen readers and brings no look of its own. Use what is there before you add to it:
+
+| Need | Use |
+| --- | --- |
+| A button | `Button`: `primary`, `second` (outlined), `plain`, `danger`. `IconButton` always takes a label |
+| An icon | `Icon`: drawn on a 16px grid with a 1.5px line, in the text's color |
+| Pick one, with search | `SearchSelect` |
+| Pick one from a few | `Select` |
+| A menu of actions or settings | Bits UI's `DropdownMenu` |
+| A small panel | Bits UI's `Popover` |
+| A dialog | Bits UI's `Dialog`, or `AlertDialog` before something is destroyed |
+| Search over the window | Bits UI's `Command` in a `Dialog` |
+| A section that folds | Bits UI's `Collapsible` |
+| Text with `code` in it, line counts, a status dot | `Inline`, `Counts`, `Dot` |
+
+The named components are in `frontend/src/components/ui/`. Bits UI often renders its elements at the end of the page, out of reach of a component's own styles. So the shared looks are classes in `frontend/src/styles/bits.css`: `popover`, `item`, `group`, `separator`, `overlay`, `dialog`, `trigger`, and `search-field`. Pass one as `class`, and use `style` only for a size.
+
+To put a Bits UI behavior on one of our own components, use its `child` snippet:
+
+```svelte
+<DropdownMenu.Trigger>
+  {#snippet child({ props })}
+    <IconButton {...props} icon="more" label="Session actions" />
+  {/snippet}
+</DropdownMenu.Trigger>
+```
+
+## Keyboard and screen readers
+
+- Everything works from the keyboard. Focus is a 2px `--accent` outline, set once in `frontend/src/styles/global.css`. Drop it only on a text field whose caret already shows the focus.
+- Focus returns to what opened a menu or dialog. In the chat it returns to the message box after a button in the strip.
+- Color never carries a state alone: a mark also has words, in a `sr` class if they are not visible.
+- A problem with a field is text under it, linked with `aria-describedby`, and the field has `aria-invalid`.
+
+## Verification
+
+The end-to-end tests in `frontend/e2e/` find everything by role and name, which holds the labels in place, and use the menus and dialogs from the keyboard and pointer. `make lint-web` fails on accessibility problems Svelte can see. A unit test checks that every palette sets every color. Nothing checks how colors look, sizes, contrast, or a real screen reader: compare a `make shot` with this page.

@@ -1,0 +1,163 @@
+/* Looks for Bits UI parts. A component's own <style> cannot reach them, because Bits UI renders the
+   elements, often at the end of <body>. Give a part one of these classes instead of a new look. */
+
+/* What floats: menus, dropdowns, small panels */
+.popover {
+  z-index: 20;
+  max-width: calc(100vw - 16px);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  outline: none;
+  background: var(--popover);
+  box-shadow: 0 8px 24px var(--shadow);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* One row in a menu, a select, or a list of commands */
+.item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 29px;
+  padding: 0 9px;
+  border-radius: 5px;
+  outline: none;
+  cursor: pointer;
+  user-select: none;
+}
+
+.item[data-highlighted],
+.item[data-selected]:not([data-select-item]),
+.item[data-state='open'] {
+  background: var(--active);
+}
+
+.item > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.item[data-highlighted] small,
+.item[data-selected] small {
+  color: var(--soft);
+}
+
+.item svg {
+  color: var(--muted);
+}
+
+.item svg.check {
+  color: var(--text);
+}
+
+.item.danger {
+  color: var(--error);
+}
+
+.group {
+  padding: 4px 9px 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.separator {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--line);
+}
+
+/* What covers the window */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: var(--backdrop);
+}
+
+.dialog {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 11;
+  width: 400px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  padding: 20px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  outline: none;
+  background: var(--dialog);
+  box-shadow: 0 16px 48px var(--shadow);
+  color: var(--text);
+  transform: translate(-50%, -50%);
+}
+
+.dialog-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dialog-text {
+  margin: 0 0 8px;
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 18px;
+}
+
+/* A field at the top of a list, without a box of its own */
+.search-field {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  outline: none;
+  background: none;
+}
+
+.search-field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+/* A quiet button that opens a list and shows the current choice */
+.trigger {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  color: var(--soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.trigger:hover,
+.trigger[data-state='open'] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.trigger svg {
+  color: var(--muted);
+}

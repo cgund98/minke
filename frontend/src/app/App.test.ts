@@ -9,6 +9,7 @@ const fetchMock = vi.fn<typeof fetch>()
 
 beforeEach(() => {
   vi.resetAllMocks()
+  window.location.hash = ''
   vi.stubGlobal('fetch', fetchMock)
   vi.mocked(shell.apiAddress).mockResolvedValue({
     origin: 'http://127.0.0.1:5000',
@@ -17,8 +18,9 @@ beforeEach(() => {
   fetchMock.mockImplementation(async () => Response.json({ status: 'ok', version: '1.2.3' }))
 })
 
-test('connects with the token and shows the version', async () => {
+test('connects with the token and shows the version in settings', async () => {
   render(App)
+  ;(await screen.findByRole('button', { name: 'Settings' })).click()
 
   expect(await screen.findByText(/version 1\.2\.3/)).toBeTruthy()
   const request = fetchMock.mock.calls[0]![0] as Request
@@ -33,7 +35,7 @@ test('says why the API did not start, and tries again', async () => {
   expect(await screen.findByText(/no space left/)).toBeTruthy()
   screen.getByRole('button', { name: 'Try again' }).click()
 
-  expect(await screen.findByText(/version 1\.2\.3/)).toBeTruthy()
+  expect(await screen.findByRole('navigation', { name: 'Sessions' })).toBeTruthy()
   expect(shell.restartApi).toHaveBeenCalledOnce()
 })
 
@@ -43,7 +45,7 @@ test('notices when the API stops later', async () => {
     stop = callback
   })
   render(App)
-  await screen.findByText(/version 1\.2\.3/)
+  await screen.findByRole('navigation', { name: 'Sessions' })
 
   stop('The local API stopped.')
 

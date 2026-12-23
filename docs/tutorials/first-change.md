@@ -11,7 +11,7 @@ make setup
 make up
 ```
 
-`make up` ends with the addresses of your own copy, and `"status":"ok"` on the `health` line. Open the `UI` address. The page says "Connected to the local API".
+`make up` ends with the addresses of your own copy, and `"status":"ok"` on the `health` line. Open the `UI` address. The page shows a sample session.
 
 ## 2. Write a failing API test
 
@@ -140,12 +140,12 @@ Give the UI the new route's types:
 make generate
 ```
 
-In `frontend/src/app/App.svelte`, add this below the line that says "Connected to the local API":
+In `frontend/src/app/App.svelte`, add this below the line with `<Workbench`:
 
 ```svelte title="frontend/src/app/App.svelte"
-    {#await connection.status.client.GET( '/api/v1/greetings/{name}', { params: { path: { name: 'Ada' } } } ) then { data }}
-      <p>{data?.message}</p>
-    {/await}
+  {#await connection.status.client.GET( '/api/v1/greetings/{name}', { params: { path: { name: 'Ada' } } } ) then { data }}
+    <p style="position: fixed; right: 20px; bottom: 12px">{data?.message}</p>
+  {/await}
 ```
 
 Change the path to one that does not exist, and run `make lint-web`: it fails, because the types come from the API. Change it back.
@@ -159,7 +159,7 @@ make up
 make shot
 ```
 
-Open `.stack/shot.png`. It says "Hello, Ada" below the connection line. The request is in `.stack/api.log`.
+Open `.stack/shot.png`. It says "Hello, Ada" in the bottom right corner. The request is in `.stack/api.log`.
 
 ## 7. Keep it working
 

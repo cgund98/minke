@@ -2,8 +2,11 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +24,7 @@ const fakeClaudeVariable = "FAKE_CLAUDE"
 //	ask    asks for approval to run a command, then says "Done"
 //	hang   starts a program and works until it is interrupted
 //	deaf   the same, but it does not answer an interruption
+//	crash  ends in the middle of its turn
 type fakeClaude struct {
 	transcript string
 	parent     string
@@ -38,6 +42,7 @@ func runFakeClaude() {
 		panic(err)
 	}
 	c := &fakeClaude{transcript: filepath.Join(folder, id+".jsonl")}
+	c.parent = lastEntry(c.transcript)
 	lines := bufio.NewScanner(os.Stdin)
 	lines.Buffer(nil, 8<<20)
 	for lines.Scan() {
@@ -79,6 +84,24 @@ func runFakeClaude() {
 	}
 }
 
+// lastEntry returns the ID of the transcript's newest entry, which a resumed
+// conversation continues. Without a transcript it is empty.
+func lastEntry(transcript string) string {
+	raw, err := os.ReadFile(transcript)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	if err != nil {
+		panic(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(raw), []byte("\n"))
+	var entry struct{ UUID string }
+	if err := json.Unmarshal(lines[len(lines)-1], &entry); err != nil {
+		panic(err)
+	}
+	return entry.UUID
+}
+
 func (c *fakeClaude) message(id, text string) {
 	c.say(fields{"type": "command_lifecycle", "state": "started"})
 	c.write("user", id, fields{"content": text})
@@ -102,6 +125,9 @@ func (c *fakeClaude) message(id, text string) {
 		if err := os.WriteFile(rest, []byte(pids), 0o600); err != nil {
 			panic(err)
 		}
+	case "crash":
+		fmt.Fprintln(os.Stderr, "Error: EIO: i/o error, read")
+		os.Exit(1)
 	default:
 		c.text(rest)
 		c.end("completed")

@@ -37,6 +37,7 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | Adapter in `backend/internal/adapters/` | Provides |
 | --- | --- |
 | `claude/` | Claude Code as an agent |
+| `fakeagent/` | The agent of the [end-to-end tests](../guides/testing.md#end-to-end-tests). Only in a build with the tag `fakeagent` |
 | `hostsandbox/` | The sandbox that restricts nothing |
 | `agentprocess/` | Agent CLIs inside sandboxes. The only package that knows both engines |
 | `sqlite/` | The [database](storage.md), with the repositories in `repo/` |

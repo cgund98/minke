@@ -1,18 +1,15 @@
 package bootstrap
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/cgund98/minke/backend/internal/adapters/agentprocess"
-	"github.com/cgund98/minke/backend/internal/adapters/claude"
 	"github.com/cgund98/minke/backend/internal/adapters/folders"
 	"github.com/cgund98/minke/backend/internal/adapters/git"
 	"github.com/cgund98/minke/backend/internal/adapters/hostsandbox"
@@ -45,10 +42,6 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
-	transcripts, err := claudeTranscripts()
-	if err != nil {
-		return nil, errors.Join(err, database.Close())
-	}
 	hostRuntime, err := hostsandbox.New(filepath.Join(cfg.AppPath, "host-sandboxes"), logger)
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
@@ -64,11 +57,14 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Logger:  logger,
 	})
 	bus := events.NewBus()
-	claudeRuntime := claude.New(cfg.ClaudeCommand, transcripts, agentprocess.NewProcesses(engine, logger), logger)
+	agentRuntime, err := newAgentRuntime(cfg, engine, logger)
+	if err != nil {
+		return nil, errors.Join(err, database.Close())
+	}
 	agentRepository := repo.NewAgentRepository(database)
 	overview := agent.NewOverviewService(bus)
 	supervisors := agent.NewSupervisorService(agent.SupervisorOptions{
-		Runtime:    claudeRuntime,
+		Runtime:    agentRuntime,
 		Repository: agentRepository,
 		Sandbox:    agentprocess.NewSandboxes(engine),
 		Overview:   overview,
@@ -77,7 +73,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	})
 	chats := chat.NewService(chat.Options{
 		Supervisors:  supervisors,
-		Runtime:      claudeRuntime,
+		Runtime:      agentRuntime,
 		Repository:   agentRepository,
 		Transactions: sqlite.TransactionManager{Database: database},
 		Logger:       logger,
@@ -113,14 +109,4 @@ func (a *App) Close(ctx context.Context) error {
 		a.closeErr = errors.Join(agentsErr, a.database.Close())
 	})
 	return a.closeErr
-}
-
-// claudeTranscripts returns where Claude's CLI keeps its conversations. It runs on
-// this computer, so it looks at the same variable.
-func claudeTranscripts() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")), "projects"), nil
 }

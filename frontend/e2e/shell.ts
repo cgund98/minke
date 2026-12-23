@@ -6,11 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { fileURLToPath } from 'node:url'
 import { API_BINARY } from './build-api'
-
-/** Stands in for Claude's CLI. No test talks to a model. */
-const FAKE_CLAUDE = fileURLToPath(new URL('fake-claude.mjs', import.meta.url))
 
 interface Connection {
   origin: string
@@ -25,8 +21,8 @@ interface Connection {
 export class Shell {
   /** Everything the API wrote to stderr, for the report of a failed test. */
   log = ''
-  /** Name or path of the CLI, for the next start of the API. */
-  claudeCommand = FAKE_CLAUDE
+  /** Whether the API finds an agent, from its next start on. */
+  agentInstalled = true
   /** What the person chooses in the system's folder picker, one after another. Then they cancel. */
   readonly foldersToChoose: string[] = []
   #process?: ChildProcess
@@ -99,18 +95,8 @@ export class Shell {
 
     const child = spawn(
       API_BINARY,
-      [
-        '--allow-origin',
-        this.origin,
-        '--log-file',
-        log,
-        '--app-path',
-        this.dir,
-        '--claude-command',
-        this.claudeCommand
-      ],
-      // Never the person's own conversations.
-      { env: { ...process.env, CLAUDE_CONFIG_DIR: join(this.dir, 'claude') } }
+      ['--allow-origin', this.origin, '--log-file', log, '--app-path', this.dir],
+      { env: { ...process.env, MINKE_FAKE_AGENT: this.agentInstalled ? '' : 'not_installed' } }
     )
     this.#process = child
     let lastLine = ''

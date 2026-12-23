@@ -345,6 +345,47 @@ func TestRecoversAfterACrash(t *testing.T) {
 	assert.Contains(t, w.texts(), "(continued)")
 }
 
+// The agent of the new server continues the transcript of the old one.
+func TestKeepsTheConversationAfterARestart(t *testing.T) {
+	t.Parallel()
+	appPath := t.TempDir()
+	s := startServerIn(t, appPath)
+	s.addSession(t, newRepository(t))
+	w := s.openWindow(t)
+	s.sendMessage(t, "say before")
+	w.untilStatus("idle")
+	s.send(t, `{"event":"shutdown"}`)
+	s.waitForCleanExit(t)
+
+	s = startServerIn(t, appPath)
+	w = s.openWindow(t)
+	s.sendMessage(t, "say after")
+	w.untilStatus("idle")
+	want := []string{"> say before", "before", "> say after", "after"}
+	assert.Equal(t, want, w.texts())
+	assert.Equal(t, want, s.openWindow(t).texts(), "a new window reads it again")
+}
+
+func TestTheCLICrashesInATurn(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	s.addSession(t, newRepository(t))
+	w := s.openWindow(t)
+
+	s.sendMessage(t, "crash")
+	w.until(func(head chat.ChatHead) bool { return head.Problem != nil || head.Status == "idle" })
+	head := w.rows["head"].Head
+	require.NotNil(t, head.Problem)
+	assert.Equal(t, "crashed", head.Problem.Kind)
+	assert.Contains(t, head.Problem.Output, "EIO: i/o error")
+	assert.Equal(t, "turn_failed", head.Hold)
+
+	w.until(func(head chat.ChatHead) bool { return head.CanContinue })
+	require.Equal(t, http.StatusAccepted, s.do(t, http.MethodPost, session+"/turn/continue", nil, nil).status)
+	w.untilStatus("idle")
+	assert.Equal(t, []string{"> crash", "(continued)"}, w.texts())
+}
+
 func TestOnlyOneServerPerDatabase(t *testing.T) {
 	t.Parallel()
 	appPath := t.TempDir()

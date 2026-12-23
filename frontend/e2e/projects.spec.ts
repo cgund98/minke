@@ -210,7 +210,7 @@ test('searches, renames, archives, and deletes sessions', async ({ page, shell, 
 })
 
 test.describe('without Claude', () => {
-  test.use({ claudeCommand: 'no-such-claude' })
+  test.use({ agentInstalled: false })
 
   test('says that Claude could not start', async ({ page, shell, repository }) => {
     await page.goto('/')
@@ -220,7 +220,7 @@ test.describe('without Claude', () => {
     const error = chat(page).getByRole('region', { name: 'Error' })
     await expect(error).toContainText('Claude Code was not found')
     await error.getByRole('button', { name: 'Details' }).click()
-    await expect(error).toContainText('there is no program "no-such-claude" on the PATH')
+    await expect(error).toContainText('the test wants no agent')
     await expect(chat(page)).toContainText('Will be sent when Claude continues')
     await expect(strip(page).getByText('Stopped')).toBeVisible()
     await expect(strip(page).getByRole('button', { name: 'Send again' })).toBeHidden()
@@ -252,5 +252,12 @@ test.describe('after a crash', () => {
     await page.getByRole('button', { name: 'Send message' }).click()
     await expect(chat(page)).toContainText('again')
     await expect(page.getByRole('textbox', { name: 'Message Claude' })).toHaveValue('')
+    await expectIdle(page, 'first')
+
+    // What was said before the crash is still there.
+    await page.reload()
+    for (const text of ['say hi', 'hi', 'say again', 'again']) {
+      await expect(chat(page).getByText(text, { exact: true })).toBeVisible()
+    }
   })
 })

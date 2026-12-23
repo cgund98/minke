@@ -46,6 +46,6 @@ The navbar groups sessions by project, and leaves out projects without any. It s
 - `backend/internal/domain/project/project_test.go` covers the rules, and `backend/internal/adapters/git/inspector_test.go` what a real Git says about each kind of folder.
 - `backend/internal/domain/session/` has tests for names, changes, and deletions that were cut off.
 - `backend/tests/api/projects_test.go` covers opening, refusing, and a restart with the real API.
-- `frontend/e2e/projects.spec.ts` covers the whole way from an empty app to a chat, with a scripted CLI.
+- `frontend/e2e/projects.spec.ts` covers the whole way from an empty app to a chat, with a [fake agent](../guides/testing.md#end-to-end-tests).
 - Not automated: the system's folder picker itself. `frontend/e2e/shell.ts` answers in its place.
 - Not covered: a project whose folder is moved or deleted later. A new session in it is refused, and existing ones fail to start.

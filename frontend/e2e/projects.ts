@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import type { Shell } from './shell'
 import { expect, test as base } from './test'
 
-// For tests with the real API and real repositories. Only Claude is scripted.
+// For tests with the real API and real repositories. Only the agent is fake.
 
 export { expect }
 

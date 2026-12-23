@@ -25,6 +25,16 @@ export async function onApiStopped(callback: (reason: string) => void): Promise<
   if (isTauri()) await listen<string>('api-stopped', (event) => callback(event.payload))
 }
 
+/** Whether chooseFolder works. In a browser, the API may run on another computer. */
+export function hasFolderPicker(): boolean {
+  return isTauri()
+}
+
+/** Shows the system's folder picker. Returns nothing when the person cancels it. */
+export async function chooseFolder(): Promise<string | undefined> {
+  return (await invoke<string | null>('choose_folder')) ?? undefined
+}
+
 /** Whether the system draws window buttons over the page. */
 export function hasWindowButtons(): boolean {
   return isTauri()

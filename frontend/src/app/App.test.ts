@@ -1,11 +1,13 @@
 import { render, screen } from '@testing-library/svelte'
 import { beforeEach, expect, test, vi } from 'vitest'
+import { FakeApi } from '../api/fake-api'
 import * as shell from '../infra/shell'
 import App from './App.svelte'
 
 vi.mock('../infra/shell')
 
 const fetchMock = vi.fn<typeof fetch>()
+let api: FakeApi
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -15,7 +17,8 @@ beforeEach(() => {
     origin: 'http://127.0.0.1:5000',
     token: 'secret'
   })
-  fetchMock.mockImplementation(async () => Response.json({ status: 'ok', version: '1.2.3' }))
+  api = new FakeApi()
+  fetchMock.mockImplementation(api.fetch)
 })
 
 test('connects with the token and shows the version in settings', async () => {
@@ -50,4 +53,18 @@ test('notices when the API stops later', async () => {
   stop('The local API stopped.')
 
   expect(await screen.findByText('The local API stopped.')).toBeTruthy()
+})
+
+test('says why the sessions cannot be loaded, and shows them once they can', async () => {
+  api.before = (request) => {
+    if (request === 'GET /projects') throw new TypeError('Load failed')
+  }
+  render(App)
+  expect(await screen.findByText('The local API could not be reached.')).toBeTruthy()
+
+  api.before = () => {}
+
+  expect(
+    await screen.findByRole('navigation', { name: 'Sessions' }, { timeout: 3_000 })
+  ).toBeTruthy()
 })

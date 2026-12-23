@@ -33,7 +33,10 @@ func (s *server) openEvents(t *testing.T) *bufio.Reader {
 	require.Equal(t, http.StatusOK, res.StatusCode)
 	require.Equal(t, "text/event-stream", res.Header.Get("Content-Type"))
 	require.Equal(t, "no-cache", res.Header.Get("Cache-Control"))
-	return bufio.NewReader(res.Body)
+	stream := bufio.NewReader(res.Body)
+	// Vite's proxy passes on the headers only once something follows them.
+	require.Equal(t, map[string]string{"": "open"}, readEvent(t, stream))
+	return stream
 }
 
 // readEvent reads one server-sent event into its fields.
@@ -66,7 +69,7 @@ func TestEventsReportHealthChecks(t *testing.T) {
 			fields := readEvent(t, stream)
 			decoder := json.NewDecoder(strings.NewReader(fields["data"]))
 			decoder.DisallowUnknownFields()
-			var got events.Envelope[events.HealthChecked]
+			var got events.Envelope[events.HealthCheckedPayload]
 			require.NoError(t, decoder.Decode(&got), fields["data"])
 
 			assert.Equal(t, "minke.health.v1.checked", fields["event"])
@@ -76,7 +79,7 @@ func TestEventsReportHealthChecks(t *testing.T) {
 			assert.Equal(t, "minke/health", got.Source)
 			assert.Equal(t, "api", got.Subject)
 			assert.WithinDuration(t, time.Now(), got.Time, time.Minute)
-			assert.Equal(t, events.HealthChecked{Version: "dev"}, got.Data)
+			assert.Equal(t, events.HealthCheckedPayload{Version: "dev"}, got.Data)
 			ids[i] = append(ids[i], got.ID)
 		}
 	}

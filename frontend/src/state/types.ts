@@ -1,5 +1,5 @@
-// What the UI knows about projects and sessions. Local for now: when the API has these areas,
-// its generated types take over.
+// What the UI knows about projects and sessions. Where the API has an area, its generated types
+// are the source. The rest is the shape of the sample data.
 
 import type { Branch } from './branch.svelte'
 import type { Draft } from './draft.svelte'
@@ -47,13 +47,14 @@ export interface Attachment {
 }
 
 export type ActivityDetail =
-  | { kind: 'note'; text: string }
+  /** `result` is a word on how it went. */
+  | { kind: 'note' | 'command'; text: string; result?: string }
   | { kind: 'file'; path: string; changes: string }
-  | { kind: 'command'; text: string }
 
 /** Text may hold `code` between backticks. */
 export type AgentPart =
   | { kind: 'text'; text: string }
+  | { kind: 'markdown'; text: string }
   | { kind: 'list'; items: string[] }
   | { kind: 'activity'; label: string; time: string; details: ActivityDetail[] }
 
@@ -104,32 +105,48 @@ export interface PullRequest {
 }
 
 export type Message =
-  | { kind: 'user'; text: string; files: Attachment[] }
+  /** `note` says why Claude does not have it yet. */
+  | { kind: 'user'; text: string; files: Attachment[]; note?: string }
   | { kind: 'feedback'; pr: number; items: FeedbackItem[] }
   | { kind: 'agent'; parts: AgentPart[] }
   /** Something the person did that is not a message, such as allowing a command. */
   | { kind: 'record'; text: string; code?: string }
 
+export interface Model {
+  id: string
+  name: string
+  efforts: string[]
+}
+
 export interface ModelChoice {
+  /** The ID of a model. Empty leaves it to Claude Code, and so does an empty effort. */
   model: string
   effort: string
 }
 
 export interface Session {
-  /** `project/worktree`. Renaming a session changes neither. */
-  id: string
-  project: string
-  worktree: string
+  /** Renaming a session does not change it. */
+  readonly id: string
+  readonly project: string
+  readonly name: string
+  readonly archived: boolean
+  /** When something last happened in it. Opening it does not count. */
+  readonly updatedAt: number
+  /** What is in its message box. */
+  readonly draft: Draft
+}
+
+/** A session with everything that the API does not have yet. Its ID is `project/worktree`. */
+export interface SampleSession extends Session {
   name: string
+  archived: boolean
+  updatedAt: number
+  worktree: string
   sandbox: Sandbox
   state: SessionState
-  archived: boolean
-  /** When something last happened in it. Opening it does not count. */
-  updatedAt: number
   messages: Message[]
   /** Thousands of tokens the conversation holds. */
   tokens: number
-  draft: Draft
   branch: Branch
   environment: Environment
   sidebar: Sidebar

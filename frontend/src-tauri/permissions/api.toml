@@ -2,3 +2,8 @@
 identifier = "allow-api"
 description = "Read the sidecar's address and token, and start it again after a failure."
 commands.allow = ["api_connection", "restart_api"]
+
+[[permission]]
+identifier = "allow-choose-folder"
+description = "Show the system's folder picker, and read which folder the person chose."
+commands.allow = ["choose_folder"]

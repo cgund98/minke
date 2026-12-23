@@ -1,0 +1,300 @@
+// Package chat defines the public contract of the chats with the agents.
+//
+//nolint:revive // The names have to be unique across the API, not only in this package.
+package chat
+
+import (
+	"time"
+
+	"github.com/cgund98/minke/backend/api/v1/sessions"
+)
+
+// MessageDraft is what a person sends.
+type MessageDraft struct {
+	Text     string          `json:"text,omitempty"`
+	Files    []string        `json:"files,omitempty" maxItems:"100" doc:"Paths that the agent can read"`
+	Feedback []FeedbackDraft `json:"feedback,omitempty" maxItems:"200" doc:"Remarks and failed checks of a pull request"`
+}
+
+// FeedbackDraft is one remark or failed check of a pull request.
+type FeedbackDraft struct {
+	Kind string `json:"kind" enum:"comment,check"`
+	From string `json:"from"`
+	File string `json:"file,omitempty"`
+	Line int    `json:"line,omitempty"`
+	Text string `json:"text"`
+}
+
+// ChatRow is one row of a chat. Exactly one of Item and Head is set.
+type ChatRow struct {
+	Key      string    `json:"key"`
+	Order    int64     `json:"order" doc:"Rows are sorted by this"`
+	Revision uint64    `json:"revision,omitempty" doc:"Of the row's last change. Keep the row with the highest one"`
+	Item     *ChatItem `json:"item,omitempty"`
+	Head     *ChatHead `json:"head,omitempty"`
+}
+
+// ChatItem is something that was said or done.
+type ChatItem struct {
+	Kind          string        `json:"kind" enum:"user,text,tool,error,interrupted,continued,compacted"`
+	At            *time.Time    `json:"at,omitempty"`
+	Text          string        `json:"text,omitempty"`
+	Message       *MessageDraft `json:"message,omitempty" doc:"Of a user's message"`
+	Delivery      string        `json:"delivery,omitempty" enum:"waiting,sending,held,failed" doc:"Of a message that the agent does not have yet"`
+	FailureReason string        `json:"failureReason,omitempty" doc:"Why the message was not delivered"`
+	Open          bool          `json:"open,omitempty" doc:"The text is being written, or the tool runs"`
+	Tool          *ChatTool     `json:"tool,omitempty"`
+	Result        *ChatResult   `json:"result,omitempty" doc:"Of a tool that has ended"`
+	Decision      string        `json:"decision,omitempty" enum:"deny,allow_once,allow_session" doc:"How a person approved the tool"`
+	Problem       *ChatProblem  `json:"problem,omitempty"`
+}
+
+// ChatTool is something that the agent does.
+type ChatTool struct {
+	Kind        string `json:"kind" enum:"command,edit,read,search,web,agent,question,other"`
+	Name        string `json:"name" doc:"The CLI's name for the tool"`
+	Title       string `json:"title,omitempty" doc:"The command, path, or pattern"`
+	Description string `json:"description,omitempty"`
+}
+
+// ChatResult is how a tool ended.
+type ChatResult struct {
+	Output          string `json:"output"`
+	OutputTruncated bool   `json:"outputTruncated,omitempty" doc:"Ask for the row by its key to get all"`
+	Failed          bool   `json:"failed,omitempty"`
+	Added           int    `json:"added,omitempty" doc:"Lines that an edit added"`
+	Removed         int    `json:"removed,omitempty" doc:"Lines that an edit removed"`
+}
+
+// ChatProblem is why something did not work.
+type ChatProblem struct {
+	Kind     string     `json:"kind" enum:"usage_limit,signed_out,offline,busy,conversation_too_long,crashed,setup,not_installed,history_unreadable,other"`
+	Message  string     `json:"message"`
+	Output   string     `json:"output,omitempty" doc:"What the agent wrote before it crashed"`
+	ResetsAt *time.Time `json:"resetsAt,omitempty" doc:"Of a usage limit, when known"`
+}
+
+// ChatHead is the state of a session. It is the last row of the chat.
+type ChatHead struct {
+	Status      string        `json:"status" enum:"needs_you,working,setting_up,idle,stopped"`
+	Since       time.Time     `json:"since"`
+	Activity    string        `json:"activity,omitempty"`
+	Requests    []ChatRequest `json:"requests,omitempty" doc:"What the agent waits for a person to answer"`
+	Retry       *ChatRetry    `json:"retry,omitempty" doc:"The agent tries a failed request again by itself"`
+	Hold        string        `json:"hold,omitempty" enum:"stopped,turn_failed,sandbox_stopped,setup_failed,start_failed,minke_quit,open_elsewhere" doc:"Why messages are not sent"`
+	Problem     *ChatProblem  `json:"problem,omitempty"`
+	CanContinue bool          `json:"canContinue,omitempty" doc:"A turn was cut and can go on"`
+	Model       string        `json:"model,omitempty" doc:"Missing: the agent's own choice"`
+	Effort      string        `json:"effort,omitempty" doc:"Missing: the agent's own choice"`
+	Models      []ChatModel   `json:"models,omitempty" doc:"Missing until an agent has started"`
+	OlderCursor string        `json:"olderCursor,omitempty" doc:"Where the page before the first row ends"`
+}
+
+// ChatRequest is a request for approval, or a question.
+type ChatRequest struct {
+	ID        string         `json:"id"`
+	Tool      ChatTool       `json:"tool"`
+	ToolKey   string         `json:"toolKey" doc:"The key of the tool's row"`
+	Questions []ChatQuestion `json:"questions,omitempty" doc:"Missing for a request for approval"`
+}
+
+// ChatQuestion is one of the agent's own questions.
+type ChatQuestion struct {
+	Text        string               `json:"text"`
+	Header      string               `json:"header,omitempty"`
+	MultiSelect bool                 `json:"multiSelect,omitempty"`
+	Options     []ChatQuestionOption `json:"options,omitempty"`
+}
+
+// ChatQuestionOption is one proposed answer.
+type ChatQuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// ChatRetry says when the agent tries again.
+type ChatRetry struct {
+	Attempt     int       `json:"attempt"`
+	MaxAttempts int       `json:"maxAttempts"`
+	At          time.Time `json:"at"`
+	Kind        string    `json:"kind,omitempty" enum:"usage_limit,signed_out,offline,busy,conversation_too_long,crashed,setup,not_installed,history_unreadable,other" doc:"Why it failed, when known"`
+}
+
+// ChatModel is a model that the agent offers.
+type ChatModel struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description,omitempty"`
+	Efforts     []string `json:"efforts,omitempty"`
+}
+
+// ChatChangedPayload brings a chat from one revision to the next. It is sent for every
+// session, whichever chat is open.
+//
+// A client with another list or an older revision than previousRevision has missed
+// something, and gets the chat again. One with a newer revision ignores the event.
+type ChatChangedPayload struct {
+	SessionID        string    `json:"sessionId"`
+	ListID           string    `json:"listId"`
+	PreviousRevision uint64    `json:"previousRevision"`
+	Revision         uint64    `json:"revision"`
+	Rows             []ChatRow `json:"rows,omitempty" doc:"New and changed rows"`
+	Removed          []string  `json:"removed,omitempty" doc:"Keys of rows that are gone"`
+}
+
+// OverviewChangedPayload brings the overview from one revision to the next, in the same
+// way as ChatChangedPayload.
+type OverviewChangedPayload struct {
+	ListID           string        `json:"listId"`
+	PreviousRevision uint64        `json:"previousRevision"`
+	Revision         uint64        `json:"revision"`
+	Rows             []OverviewRow `json:"rows,omitempty" doc:"New and changed rows"`
+	Removed          []string      `json:"removed,omitempty" doc:"Keys of rows that are gone"`
+}
+
+// Overview is the state of all sessions, and the issues that concern all of them.
+type Overview struct {
+	ListID   string        `json:"listId"`
+	Revision uint64        `json:"revision"`
+	Rows     []OverviewRow `json:"rows" nullable:"false"`
+}
+
+// OverviewOutput is the response of GET /api/v1/overview.
+type OverviewOutput struct{ Body Overview }
+
+// OverviewRow is one session, or an issue that concerns all of them.
+type OverviewRow struct {
+	Key      string          `json:"key"`
+	Revision uint64          `json:"revision"`
+	Session  *SessionSummary `json:"session,omitempty"`
+	Issue    *AppIssue       `json:"issue,omitempty"`
+}
+
+// SessionSummary is what the list of sessions shows about one.
+type SessionSummary struct {
+	ID              string    `json:"id"`
+	Status          string    `json:"status" enum:"needs_you,working,setting_up,idle,stopped"`
+	Since           time.Time `json:"since"`
+	Activity        string    `json:"activity,omitempty"`
+	Hold            string    `json:"hold,omitempty" enum:"stopped,turn_failed,sandbox_stopped,setup_failed,start_failed,minke_quit,open_elsewhere"`
+	WaitingMessages int       `json:"waitingMessages,omitempty"`
+	OpenRequests    int       `json:"openRequests,omitempty" doc:"How many requests of the agent wait for an answer"`
+	Problem         string    `json:"problem,omitempty" enum:"usage_limit,signed_out,offline,busy,conversation_too_long,crashed,setup,not_installed,history_unreadable,other" doc:"Why the last turn failed"`
+	Retrying        bool      `json:"retrying,omitempty" doc:"The agent tries a failed request again by itself"`
+}
+
+// AppIssue is a problem of every session, such as a usage limit. All messages wait
+// until it is solved.
+type AppIssue struct {
+	ID      string      `json:"id"`
+	Since   time.Time   `json:"since"`
+	Problem ChatProblem `json:"problem"`
+}
+
+// ChatPage is a part of a chat, oldest row first.
+type ChatPage struct {
+	ListID      string    `json:"listId,omitempty" doc:"Of the newest page: what the events refer to"`
+	Revision    uint64    `json:"revision,omitempty" doc:"Of the newest page: what the events refer to"`
+	Rows        []ChatRow `json:"rows" nullable:"false"`
+	OlderCursor string    `json:"olderCursor,omitempty" doc:"Missing: there is nothing older"`
+}
+
+// PageInput is the request of GET /api/v1/sessions/{sessionId}/chat.
+type PageInput struct {
+	sessions.SessionInput
+	Before string `query:"before" doc:"An olderCursor. Empty: the newest page, which ends with the head"`
+}
+
+// PageOutput is the response of GET /api/v1/sessions/{sessionId}/chat.
+type PageOutput struct{ Body ChatPage }
+
+// RowInput is the request of GET /api/v1/sessions/{sessionId}/chat/{key}.
+type RowInput struct {
+	sessions.SessionInput
+	Key string `path:"key" maxLength:"200"`
+}
+
+// RowOutput is the response of GET /api/v1/sessions/{sessionId}/chat/{key}.
+type RowOutput struct{ Body ChatRow }
+
+// MessageInput names a message.
+type MessageInput struct {
+	sessions.SessionInput
+	MessageID string `path:"messageId" format:"uuid" doc:"Chosen by the sender. Sending the same ID again changes nothing"`
+}
+
+// SendInput is the request of PUT /api/v1/sessions/{sessionId}/messages/{messageId}.
+type SendInput struct {
+	MessageInput
+	Body MessageDraft
+}
+
+// RequestAnswer is a person's answer to the agent.
+type RequestAnswer struct {
+	Decision string            `json:"decision" enum:"deny,allow_once,allow_session"`
+	Answers  map[string]string `json:"answers,omitempty" doc:"The answer to each question, by the question's text"`
+}
+
+// AnswerInput is the request of
+// PUT /api/v1/sessions/{sessionId}/requests/{requestId}/answer.
+type AnswerInput struct {
+	sessions.SessionInput
+	RequestID string `path:"requestId" maxLength:"200"`
+	Body      RequestAnswer
+}
+
+// AgentChoice is the model and effort for a session. A missing field stays as it
+// is, and an empty one leaves the choice to the agent.
+type AgentChoice struct {
+	Model  *string `json:"model,omitempty" maxLength:"200"`
+	Effort *string `json:"effort,omitempty" maxLength:"50"`
+}
+
+// AgentInput is the request of PATCH /api/v1/sessions/{sessionId}/agent.
+type AgentInput struct {
+	sessions.SessionInput
+	Body AgentChoice
+}
+
+// ContextUsage is what fills the context of the model.
+type ContextUsage struct {
+	Parts []ContextUsagePart `json:"parts" nullable:"false"`
+}
+
+// ContextUsagePart is one category.
+type ContextUsagePart struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Tokens int    `json:"tokens"`
+	Kind   string `json:"kind" doc:"used, buffer, or free"`
+}
+
+// ContextUsageOutput is the response of
+// GET /api/v1/sessions/{sessionId}/context-usage.
+type ContextUsageOutput struct{ Body ContextUsage }
+
+// SearchInput is the request of GET /api/v1/search.
+type SearchInput struct {
+	Query string `query:"q" required:"true" minLength:"1" maxLength:"500" doc:"Words that a row has to contain, all of them"`
+}
+
+// SearchResults are rows of all chats, newest first.
+type SearchResults struct {
+	Matches []SearchMatch `json:"matches" nullable:"false"`
+}
+
+// SearchMatch is one row that contains the words.
+type SearchMatch struct {
+	SessionID string     `json:"sessionId"`
+	Key       string     `json:"key" doc:"The key of the row"`
+	At        *time.Time `json:"at,omitempty"`
+	Text      string     `json:"text" doc:"The part around the first word"`
+}
+
+// SearchOutput is the response of GET /api/v1/search.
+type SearchOutput struct{ Body SearchResults }
+
+// IssueInput is the request of POST /api/v1/issues/{issueId}/retry.
+type IssueInput struct {
+	IssueID string `path:"issueId" maxLength:"100"`
+}

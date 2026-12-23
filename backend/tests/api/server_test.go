@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,20 +29,40 @@ type server struct {
 	addr    string
 	stdin   io.WriteCloser
 	logFile string
+	process *os.Process
 	exited  chan struct{}
 	exitErr error
+	killed  bool // By the test. Then it cannot exit cleanly.
 }
 
-// startServer starts minke-api and waits until it is ready. When the test ends,
-// the server must stop cleanly. Its log is printed if the test failed.
+// kill ends the server as a crash does: it cannot clean up.
+func (s *server) kill(t *testing.T) {
+	t.Helper()
+	s.killed = true
+	require.NoError(t, s.process.Kill())
+	<-s.exited
+}
+
+// startServer starts minke-api with files of its own and waits until it is ready.
+// When the test ends, the server must stop cleanly. Its log is printed if the test
+// failed.
 func startServer(t *testing.T) *server {
+	t.Helper()
+	return startServerIn(t, t.TempDir())
+}
+
+// startServerIn is startServer with the files that an earlier server left in
+// appPath.
+func startServerIn(t *testing.T, appPath string) *server {
 	t.Helper()
 	require.NoError(t, dependOnSources(), "read sources")
 	s := &server{
 		logFile: filepath.Join(t.TempDir(), "api.log"),
 		exited:  make(chan struct{}),
 	}
-	cmd := exec.Command(binary, "--allow-origin", origin, "--log-file", s.logFile)
+	cmd := exec.Command(binary, "--allow-origin", origin, "--log-file", s.logFile,
+		"--app-path", appPath, "--claude-command", os.Args[0])
+	cmd.Env = append(os.Environ(), fakeClaudeVariable+"=1", "CLAUDE_CONFIG_DIR="+filepath.Join(appPath, "claude"))
 	stderr := new(bytes.Buffer)
 	cmd.Stderr = stderr
 	var err error
@@ -50,14 +71,17 @@ func startServer(t *testing.T) *server {
 	stdoutReader, stdoutWriter := io.Pipe()
 	cmd.Stdout = stdoutWriter
 	require.NoError(t, cmd.Start())
+	s.process = cmd.Process
 	go func() {
 		s.exitErr = cmd.Wait()
 		_ = stdoutWriter.Close()
 		close(s.exited)
 	}()
 	t.Cleanup(func() {
-		s.send(t, `{"event":"shutdown"}`)
-		s.waitForCleanExit(t)
+		if !s.killed {
+			s.send(t, `{"event":"shutdown"}`)
+			s.waitForCleanExit(t)
+		}
 		_ = cmd.Process.Kill()
 		<-s.exited
 		if t.Failed() {
@@ -144,6 +168,24 @@ func (s *server) do(t *testing.T, method, path string, body any, header map[stri
 	content, err := io.ReadAll(res.Body)
 	require.NoError(t, err)
 	return response{status: res.StatusCode, header: res.Header, body: content}
+}
+
+// requireProblem checks that an error has the form of RFC 9457. An empty type
+// means that the status says it all.
+func requireProblem(t *testing.T, res response, status int, problemType string) huma.ErrorModel {
+	t.Helper()
+	require.Equal(t, "application/problem+json", res.header.Get("Content-Type"), string(res.body))
+	problem := decode[huma.ErrorModel](t, res, status)
+	assert.Equal(t, status, problem.Status)
+	assert.Equal(t, problemType, problem.Type)
+	assert.NotEmpty(t, problem.Detail)
+	assert.Regexp(t, "^urn:uuid:[0-9a-f-]{36}$", problem.Instance)
+	if problemType == "" {
+		assert.Equal(t, http.StatusText(status), problem.Title)
+	} else {
+		assert.NotEmpty(t, problem.Title)
+	}
+	return problem
 }
 
 // decode checks the status and reads the JSON body. Unknown fields are an error,

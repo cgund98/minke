@@ -1,149 +1,129 @@
 <script lang="ts">
+  import { DropdownMenu } from 'bits-ui'
   import { onMount } from 'svelte'
-  import { opens } from '../../mock/git'
-  import type { WindowId } from '../../state/sidebar.svelte'
-  import type { Session } from '../../state/types'
-  import type { Workspace } from '../../state/workspace.svelte'
+  import type { LiveSession } from '../../state/live-session.svelte'
+  import type { LiveWorkspace } from '../../state/live-workspace.svelte'
+  import { issueWords, stoppedBy } from '../../state/session-error'
   import Composer from '../composer/Composer.svelte'
+  import Conversation from './Conversation.svelte'
+  import ErrorEntry from './ErrorEntry.svelte'
   import MessageView from './MessageView.svelte'
   import SessionBar from './SessionBar.svelte'
-  import Strip, { type GitStep } from './Strip.svelte'
-  import Turn from './Turn.svelte'
-  import Inline from '../../components/ui/Inline.svelte'
+  import Strip from './Strip.svelte'
 
   interface Props {
-    workspace: Workspace
-    session: Session
-    /** Opens a window in the sidebar. */
-    onwindow: (id: WindowId) => void
-    onsidebar: () => void
+    workspace: LiveWorkspace
+    session: LiveSession
     /** Archives or deletes the session, and shows another. */
     onarchive: () => void
     ondelete: () => void
   }
 
-  let { workspace, session, onwindow, onsidebar, onarchive, ondelete }: Props = $props()
+  let { workspace, session, onarchive, ondelete }: Props = $props()
 
-  let scroller = $state<HTMLElement>()
   let composer = $state<Composer>()
+  let covered = $state(0)
+  let conversation = $state<Conversation>()
 
-  onMount(() => composer?.focus())
+  const running = $derived(workspace.status(session).mark === 'working')
 
-  /** What pressing a file does: shows its changes, if the session still has any. */
-  function linkTo(path: string) {
-    if (!session.branch.all.some((file) => file.path === path)) return undefined
-    return () => {
-      session.sidebar.showChange(path)
-      onwindow('changes')
-    }
-  }
+  /** What keeps this session and others from going on. A popup shows it, unless it was closed. */
+  const issue = $derived(workspace.isStopped(session) ? workspace.issue : undefined)
 
-  /** Steps that need a message open Branch, ready to go on. The others happen at once. */
-  function step(id: GitStep) {
-    const { git } = workspace
-    const row = id === 'bring' || id === 'fix' ? undefined : opens(session.branch, id)
-    if (row !== undefined) {
-      session.branch.open(row)
-      return onwindow('branch')
-    }
-    if (id === 'fix') workspace.askToFix(session)
-    else if (id === 'bring') void git.bringIn(session)
-    else void git.ship(session, { push: true })
+  function solve(action: () => Promise<unknown>) {
+    void action()
+    conversation?.toEnd()
     composer?.focus()
   }
 
-  // What is new is at the end.
-  $effect(() => {
-    void [session.messages.length, session.state.kind]
-    if (scroller) scroller.scrollTop = scroller.scrollHeight
+  onMount(() => {
+    composer?.focus()
+    return workspace.show(session)
   })
 </script>
 
-<SessionBar {workspace} {session} {onwindow} {onsidebar} {onarchive} {ondelete} />
+<SessionBar {workspace} {session} {onarchive} {ondelete}>
+  {#snippet places()}
+    <DropdownMenu.Item
+      class="item"
+      onSelect={() => void navigator.clipboard.writeText(session.info.folder)}
+    >
+      Copy folder path
+    </DropdownMenu.Item>
+  {/snippet}
+  {#snippet consequences()}
+    The session disappears from Minke. The repository, everything Claude changed in it, and Claude
+    Code's own record of the conversation stay.
+    {#if running}<b>Claude is still working and will be stopped.</b>{/if}
+  {/snippet}
+</SessionBar>
 
-<!-- It takes focus so that the keyboard can scroll it. -->
-<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<main aria-label="Conversation" tabindex="0" bind:this={scroller}>
-  <div class="column">
-    {#each session.messages as message, index (index)}<MessageView {message} {linkTo} />{/each}
-    {#if session.state.kind === 'working'}
-      <Turn>
-        <p class="activity"><Inline text={session.state.activity} /></p>
-      </Turn>
-    {/if}
-  </div>
-</main>
+{#snippet error()}
+  {#if issue && workspace.popup}
+    <p class="stopped">{stoppedBy(issue)}</p>
+  {:else if issue}
+    <ErrorEntry
+      {...issueWords(issue, 0)}
+      output={issue.problem.message}
+      label="Try again"
+      onsolve={() => solve(() => workspace.retryIssue())}
+    />
+  {:else if session.error}
+    {const { button, ...words } = $derived(session.error)}
+    <ErrorEntry
+      {...words}
+      label={button?.label}
+      onsolve={() =>
+        solve(() => (button?.does === 'continue' ? session.goOn() : session.release()))}
+    />
+  {/if}
+{/snippet}
 
-<footer>
-  <Composer
-    draft={session.draft}
-    tokens={session.tokens}
-    onsend={() => workspace.send(session)}
-    bind:this={composer}
-  >
-    {#snippet strip()}
-      <Strip
-        {session}
-        onstop={() => {
-          workspace.stop(session)
-          composer?.focus()
-        }}
-        onanswer={(answer) => {
-          workspace.answer(session, answer)
-          composer?.focus()
-        }}
-        {onwindow}
-        ongit={step}
-        onmerge={() => void workspace.git.merge(session)}
-        onstart={() => workspace.startSandbox(session)}
-        {onarchive}
-        onrestore={() => workspace.restore(session)}
-      />
-    {/snippet}
-  </Composer>
-</footer>
+<Conversation
+  {covered}
+  onolder={session.hasOlder ? () => session.loadOlder() : undefined}
+  bind:this={conversation}
+>
+  {#each session.messages as message (message.key)}
+    <!-- Nothing shows a file's changes yet. -->
+    <MessageView {message} linkTo={() => undefined} />
+  {/each}
+  {#if !session.error?.afterWaiting}{@render error()}{/if}
+  {#each session.waiting as message (message.key)}
+    <MessageView {message} linkTo={() => undefined} />
+  {/each}
+  {#if session.error?.afterWaiting}{@render error()}{/if}
+  {#if session.problem}<ErrorEntry title={session.problem} />{/if}
+  {#snippet footer()}
+    <Composer
+      bind:covered
+      draft={session.draft}
+      models={session.models}
+      choice={session.choice}
+      onchoice={(choice) => void session.choose(choice)}
+      attachments={false}
+      onsend={() => {
+        conversation?.toEnd()
+        void workspace.send(session)
+      }}
+      bind:this={composer}
+    >
+      {#snippet strip()}
+        <Strip {workspace} {session} ondone={() => composer?.focus()} />
+      {/snippet}
+    </Composer>
+  {/snippet}
+</Conversation>
 
 <style>
-  main {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-color: var(--send) transparent;
-    scrollbar-gutter: stable both-edges;
-    scrollbar-width: thin;
+  b {
+    display: block;
+    margin-top: 8px;
   }
 
-  main:focus-visible {
-    outline-offset: -2px;
-  }
-
-  /* A short conversation sits at the bottom, by the message box. */
-  .column {
-    width: 100%;
-    max-width: calc(var(--column) + 2 * var(--pad));
-    margin: auto auto 0;
-    padding: 12px var(--pad) 26px;
-  }
-
-  .activity {
-    margin: 0;
+  .stopped {
+    margin: 16px 0 0;
     color: var(--muted);
     font-size: 13px;
-  }
-
-  footer {
-    padding: 0 24px 10px;
-  }
-
-  /* Beside an open sidebar. */
-  @container chat (max-width: 640px) {
-    .column {
-      --pad: 14px;
-    }
-
-    footer {
-      padding: 0 12px 8px;
-    }
   }
 </style>

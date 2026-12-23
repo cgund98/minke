@@ -3,11 +3,11 @@ package health
 
 import "github.com/cgund98/minke/backend/internal/domain/events"
 
-// TypeChecked is the type of an event that carries Checked.
+// TypeChecked is the type of an event that carries CheckedPayload.
 const TypeChecked = "minke.health.v1.checked"
 
-// Checked says that someone asked the API whether it is running.
-type Checked struct {
+// CheckedPayload says that someone asked the API whether it is running.
+type CheckedPayload struct {
 	Version string
 }
 
@@ -17,6 +17,6 @@ func NewChecked(version string) events.Event {
 		Source:  "minke/health",
 		Type:    TypeChecked,
 		Subject: "api",
-		Data:    Checked{Version: version},
+		Data:    CheckedPayload{Version: version},
 	})
 }

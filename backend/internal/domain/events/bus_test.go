@@ -51,6 +51,9 @@ func TestSlowSubscriberLosesOnlyItsOwnOldestEvents(t *testing.T) {
 	bus.Publish(Event{ID: "2"})
 	bus.Publish(Event{ID: "3"})
 
+	assert.True(t, slow.Missed())
+	assert.False(t, slow.Missed(), "it is told once")
+	assert.False(t, quick.Missed())
 	assert.Equal(t, []string{"2", "3"}, queued(slow))
 	assert.Equal(t, []string{"2", "3"}, queued(quick))
 }

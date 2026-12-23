@@ -8,15 +8,15 @@
     type SidebarSize,
     type WindowId
   } from '../../state/sidebar.svelte'
-  import type { Session } from '../../state/types'
-  import type { Workspace } from '../../state/workspace.svelte'
+  import type { SampleSession } from '../../state/types'
+  import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import { focusTab } from './focus'
   import PaneView from './PaneView.svelte'
   import { titleOf } from './windows'
 
   interface Props {
-    workspace: Workspace
-    session: Session
+    workspace: SampleWorkspace
+    session: SampleSession
     size: SidebarSize
     onclose: () => void
   }

@@ -27,7 +27,12 @@ nav = [
     "reference/design-language.md",
     "reference/environment.md",
     "reference/local-api.md",
+    "reference/problems.md",
     "reference/events.md",
+    "reference/projects.md",
+    "reference/agent-runner.md",
+    "reference/sandbox.md",
+    "reference/storage.md",
   ] },
 ]
 

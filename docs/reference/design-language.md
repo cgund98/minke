@@ -75,11 +75,32 @@ Regions are told apart by a small step in background and a 1px line. Only things
 | Needs the person | A still amber dot, a bold name, and an amber line that says why | An approval turns the strip amber |
 | Working, setting up | A pulsing neutral dot | The same dot, the time so far, and Stop |
 | Merged | A check | Archive |
-| Anything else | No mark | The state in words, with the next step if there is one |
+| Stopped | No mark | The state in words, with the next step if there is one |
+| Idle | No mark | No strip |
 
+- The strip floats over the end of the conversation and takes no room, so nothing moves when it appears, grows, or goes away. The conversation ends above a strip of one line, and scrolls further when the strip is taller.
 - In the sidebar, a green dot is a sandbox that runs and a ring is one that does not. The words beside it say which.
 - Work in progress is a pulsing dot, never a spinner.
 - Transitions are 0.12s and only turn chevrons. All motion stops when the system asks for reduced motion.
+
+## Errors
+
+An error of one session is in its chat. An error that concerns every session is a popup.
+
+| | In the chat, `ErrorEntry` | Popup, `IssuePopup` |
+| --- | --- | --- |
+| For | Busy servers, a crash, a sandbox or CLI that does not start, a conversation that is too long, a message that was not delivered | A usage limit, a missing sign-in, no connection |
+| Place | Where it happened, above messages sent since | The top right corner, on every screen |
+| Ends | When it is solved. An error that Claude Code recorded leaves one gray line | When it is solved or closed |
+
+- An error has a title, a sentence, and one filled button named after what it does. **Details** shows the original output, if there is any worth reading.
+- The strip then says only "Stopped", without a button.
+- The navbar row turns amber and says why in a few words.
+- Trying again by itself is not an error yet: a pulsing dot, a countdown, and nothing to press but Stop in the strip.
+- One cause makes one popup, however many sessions it stops. Each of their chats has a gray line. If the popup is closed, its button moves into those chats.
+- A message sent meanwhile waits, and says so.
+
+The words are in `frontend/src/state/session-error.ts`.
 
 ## Parts
 

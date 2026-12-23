@@ -19,6 +19,16 @@ The shell and the API speak one JSON object per line over stdin and stdout.
 
 The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar.rs`. `frontend/e2e/shell.ts` imitates the second.
 
+## Files and programs
+
+| Flag | Variable | Meaning |
+| --- | --- | --- |
+| `--app-path` | `MINKE_APP_PATH` | The folder for everything Minke [stores](storage.md). Required |
+| `--db-subpath` | `MINKE_DB_SUBPATH` | The database's folder inside it. `db` by default |
+| `--claude-command` | `MINKE_CLAUDE_COMMAND` | Name or path of Claude's CLI. `claude` by default |
+
+A flag wins over its variable. The shell passes `--app-path`.
+
 ## Who may call it
 
 Every route sits behind `httpapi.Guard`, in `backend/internal/presentation/httpapi/guard.go`:
@@ -27,7 +37,7 @@ Every route sits behind `httpapi.Guard`, in `backend/internal/presentation/httpa
 2. `Origin`, when sent, must be Minke's window. A request without one must not be marked cross-site by the browser.
 3. The token must be in `Authorization: Bearer`. It is new at every start.
 
-The token is never logged or stored.
+The token is never logged or stored. A refusal is a [problem](problems.md), like every other error.
 
 ## Development mode
 

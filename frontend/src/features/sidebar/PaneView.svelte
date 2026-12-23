@@ -4,16 +4,16 @@
   import Icon from '../../components/ui/Icon.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import { isFile, pathOf, type Pane, type WindowId } from '../../state/sidebar.svelte'
-  import type { Session } from '../../state/types'
-  import type { Workspace } from '../../state/workspace.svelte'
+  import type { SampleSession } from '../../state/types'
+  import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import { focusTab, tabId } from './focus'
   import Launcher from './Launcher.svelte'
   import { iconOf, titleOf, TOOLS } from './windows'
   import WindowView from './WindowView.svelte'
 
   interface Props {
-    workspace: Workspace
-    session: Session
+    workspace: SampleWorkspace
+    session: SampleSession
     pane: Pane
     label: string
     /** The upper pane, whose tabs are part of the window's top bar. */

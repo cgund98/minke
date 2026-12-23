@@ -4,14 +4,14 @@
   import Icon from '../../components/ui/Icon.svelte'
   import { fold, sum } from '../../state/branch.svelte'
   import { many } from '../../state/status'
-  import type { Session } from '../../state/types'
+  import type { SampleSession } from '../../state/types'
   import Blank from './Blank.svelte'
   import FileDiff from './FileDiff.svelte'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
   import { base } from './windows'
 
-  let { session }: { session: Session } = $props()
+  let { session }: { session: SampleSession } = $props()
 
   const sidebar = $derived(session.sidebar)
   const branch = $derived(session.branch)

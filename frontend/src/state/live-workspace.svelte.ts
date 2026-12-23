@@ -1,0 +1,297 @@
+import { SvelteMap } from 'svelte/reactivity'
+import type { ApiClient } from '../api/client'
+import { openEvents, type ApiEvent, type Schemas } from '../api/events'
+import { answerOf } from '../api/request'
+import type { NewSession } from './draft.svelte'
+import { applyChange, type LiveList } from './live-list'
+import { LiveSession } from './live-session.svelte'
+import { projectNames } from './project-names'
+import { liveStatus, terms, type Status } from './status'
+import type { Model, ModelChoice } from './types'
+import { Workspace, type FolderAnswer, type Found } from './workspace.svelte'
+
+/** How long to wait before the next try after the connection was lost. */
+const RETRY_MS = 1_000
+/** How long the person has to stop typing before the chats are searched. */
+const SEARCH_MS = 150
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** The projects and sessions of the API, kept up to date by its events. */
+export class LiveWorkspace extends Workspace<LiveSession> {
+  ready = $state(false)
+  /** Why the projects and sessions could not be loaded. It is tried again by itself. */
+  problem = $state('')
+  models = $state.raw<Model[]>([])
+  readonly choice: ModelChoice = { model: '', effort: '' }
+
+  #projects = $state.raw<Schemas['Project'][]>([])
+  #sessions = new SvelteMap<string, LiveSession>()
+  #overview = $state.raw<LiveList<Schemas['OverviewRow']>>()
+  #client?: ApiClient
+  /** The session whose chat is on the screen. */
+  #shown?: LiveSession
+
+  readonly #names = $derived(projectNames(this.#projects))
+  readonly projects = $derived(this.#projects.map(({ id }) => this.#names.get(id)!))
+  readonly sessions = $derived([...this.#sessions.values()])
+  /** What keeps every agent from working, such as a usage limit. */
+  readonly issue = $derived(this.#overview?.rows.find((row) => row.issue)?.issue)
+  /** The issue whose popup the person has closed. */
+  #closed = $state('')
+  readonly popup = $derived(this.issue?.id === this.#closed ? undefined : this.issue)
+  /** How many sessions cannot go on because of the issue. */
+  readonly stoppedByIssue = $derived(
+    this.sessions.filter((session) => this.isStopped(session)).length
+  )
+
+  readonly #host = (() => {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- for the getter
+    const workspace = this
+    return {
+      get client() {
+        return workspace.client
+      },
+      projectName: (id: string) => workspace.#names.get(id) ?? ''
+    }
+  })()
+
+  get client(): ApiClient {
+    if (!this.#client) throw new Error('not connected')
+    return this.#client
+  }
+
+  /** Follows the API until the returned function is called. */
+  follow(client: ApiClient): () => void {
+    this.#client = client
+    const stopped = new AbortController()
+    void this.#follow(client, stopped.signal)
+    return () => stopped.abort()
+  }
+
+  async #follow(client: ApiClient, signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      try {
+        // First, so that no change is lost between the lists and the events.
+        const events = await openEvents(client, signal)
+        await this.#refresh()
+        for await (const event of events) {
+          if (signal.aborted) return
+          await this.#apply(event)
+        }
+      } catch (error) {
+        if (signal.aborted) return
+        this.problem = error instanceof Problem ? error.message : 'The local API does not answer.'
+      }
+      await wait(RETRY_MS)
+    }
+  }
+
+  /** Gets everything again that is on the screen. */
+  async #refresh(): Promise<void> {
+    const [projects, overview] = await Promise.all([
+      answerOf(this.client.GET('/api/v1/projects')),
+      answerOf(this.client.GET('/api/v1/overview'))
+    ])
+    if (!projects.data || !overview.data)
+      throw new Problem(projects.problem ?? overview.problem ?? '')
+    this.#projects = projects.data.projects
+    this.#overview = overview.data
+    await this.#loadSessions()
+    for (const session of this.sessions) if (session !== this.#shown) session.unload()
+    void this.#shown?.load()
+    this.problem = ''
+    this.ready = true
+  }
+
+  async #loadSessions(): Promise<void> {
+    const { data, problem } = await answerOf(this.client.GET('/api/v1/sessions'))
+    if (!data) throw new Problem(problem ?? '')
+    const known = data.sessions.map(({ id }) => id)
+    if (data.sessions.some(({ projectId }) => !this.#names.has(projectId)))
+      await this.#loadProjects() // Another window has opened one.
+    for (const id of [...this.#sessions.keys()]) if (!known.includes(id)) this.#sessions.delete(id)
+    for (const info of data.sessions) this.#keep(info)
+    this.#summarize()
+  }
+
+  async #loadProjects(): Promise<void> {
+    const { data } = await answerOf(this.client.GET('/api/v1/projects'))
+    if (data) this.#projects = data.projects
+  }
+
+  /** Adds a session, or changes the one that is known, whose message box stays. */
+  #keep(info: Schemas['Session']): LiveSession {
+    const known = this.#sessions.get(info.id)
+    if (known) {
+      known.info = info
+      return known
+    }
+    const session = new LiveSession(info, this.#host)
+    this.#sessions.set(info.id, session)
+    return session
+  }
+
+  #summarize(): void {
+    for (const { session } of this.#overview?.rows ?? []) {
+      const known = session && this.#sessions.get(session.id)
+      if (known) known.summary = session
+    }
+  }
+
+  async #apply(event: ApiEvent): Promise<void> {
+    if (event.type === 'minke.events.v1.missed') return this.#refresh()
+    if (event.type === 'minke.chat.v1.changed') {
+      const change = event.data as Schemas['ChatChangedPayload']
+      const session = this.#sessions.get(change.sessionId)
+      session?.apply(change)
+      if (session?.models.length) this.models = session.models
+    }
+    if (event.type === 'minke.overview.v1.changed') {
+      const change = event.data as Schemas['OverviewChangedPayload']
+      const next = this.#overview && applyChange(this.#overview, change)
+      if (!next) return this.#refresh()
+      this.#overview = next
+      const ids = next.rows.flatMap(({ session }) => session?.id ?? [])
+      // Another window has added or deleted one.
+      if (ids.length !== this.#sessions.size || ids.some((id) => !this.#sessions.has(id)))
+        await this.#loadSessions()
+      else this.#summarize()
+    }
+  }
+
+  /** Keeps the chat of a session up to date until the returned function is called. */
+  show(session: LiveSession): () => void {
+    this.#shown = session
+    void session.load().then(() => {
+      if (session.models.length) this.models = session.models
+    })
+    return () => {
+      if (this.#shown === session) this.#shown = undefined
+      session.unload()
+    }
+  }
+
+  status(session: LiveSession): Status {
+    return liveStatus(session.summary, this.issue)
+  }
+
+  /** The issue keeps this session from going on. */
+  isStopped({ summary }: LiveSession): boolean {
+    if (!this.issue || !summary || summary.status === 'working') return false
+    return summary.problem === this.issue.problem.kind || !!summary.waitingMessages
+  }
+
+  closePopup(): void {
+    this.#closed = this.issue?.id ?? ''
+  }
+
+  async openFolder(path: string): Promise<FolderAnswer> {
+    if (!path) return { problem: 'Enter a folder path.' }
+    const { data, problem, kind, errors } = await answerOf(
+      this.client.POST('/api/v1/projects', { body: { folder: path } })
+    )
+    if (!data) {
+      const repository = kind === 'repository-elsewhere' ? String(errors?.[0]?.value) : undefined
+      return { problem, repository }
+    }
+    this.#projects = [data, ...this.#projects.filter(({ id }) => id !== data.id)]
+    return { project: this.#names.get(data.id) }
+  }
+
+  async start(project: string, { name, draft }: NewSession): Promise<LiveSession | string> {
+    const [projectId] = [...this.#names].find(([, label]) => label === project) ?? []
+    if (!projectId) return 'Choose a project.'
+    const { data, problem } = await answerOf(
+      this.client.PUT('/api/v1/sessions/{sessionId}', {
+        params: { path: { sessionId: crypto.randomUUID() } },
+        body: { projectId, name }
+      })
+    )
+    if (!data) return problem ?? ''
+    const session = this.#keep(data)
+    this.#projects = [
+      ...this.#projects.filter(({ id }) => id === projectId),
+      ...this.#projects.filter(({ id }) => id !== projectId)
+    ]
+    // From here on there is a session. What fails is shown in it.
+    session.draft.text = draft.text
+    if ((draft.choice.model || draft.choice.effort) && !(await session.choose(draft.choice)))
+      return session
+    await session.send()
+    return session
+  }
+
+  nameProblem(name: string): string {
+    return name ? '' : 'Enter a session name to start.' // The API knows the other rules.
+  }
+
+  async send(session: LiveSession): Promise<void> {
+    if (session.archived && !(await this.restore(session))) return
+    await session.send()
+  }
+
+  rename(session: LiveSession, name: string): Promise<string> {
+    return session.change({ name })
+  }
+
+  archive(session: LiveSession): Promise<boolean> {
+    return this.#setArchived(session, true)
+  }
+
+  restore(session: LiveSession): Promise<boolean> {
+    return this.#setArchived(session, false)
+  }
+
+  async #setArchived(session: LiveSession, archived: boolean): Promise<boolean> {
+    session.problem = await session.change({ archived })
+    return !session.problem
+  }
+
+  async remove(session: LiveSession): Promise<boolean> {
+    if (!(await session.remove())) return false
+    this.#sessions.delete(session.id)
+    return true
+  }
+
+  /** Goes on in spite of the issue. */
+  async retryIssue(): Promise<void> {
+    if (!this.issue) return
+    await answerOf(
+      this.client.POST('/api/v1/issues/{issueId}/retry', {
+        params: { path: { issueId: this.issue.id } }
+      })
+    )
+  }
+
+  async search(text: string, project: string, signal: AbortSignal): Promise<Found<LiveSession>[]> {
+    const words = terms(text)
+    await wait(SEARCH_MS)
+    if (signal.aborted) return []
+    const { data } = await answerOf(
+      this.client.GET('/api/v1/search', { params: { query: { q: text.trim() } }, signal })
+    )
+    const has = (value: string) => words.every((word) => value.toLowerCase().includes(word))
+    return this.sessions
+      .filter((session) => !project || session.project === project)
+      .map((session) => ({
+        session,
+        lines: (data?.matches ?? [])
+          .filter(({ sessionId }) => sessionId === session.id)
+          .map((match) => match.text)
+      }))
+      .filter(({ session, lines }) => lines.length || has(`${session.name} ${session.project}`))
+      .sort(
+        (a, b) =>
+          Number(has(b.session.name)) - Number(has(a.session.name)) ||
+          b.session.updatedAt - a.session.updatedAt
+      )
+  }
+
+  lines(session: LiveSession): string[] {
+    return [this.status(session).text ?? '']
+  }
+}
+
+/** A failure that already has words for people. */
+class Problem extends Error {}

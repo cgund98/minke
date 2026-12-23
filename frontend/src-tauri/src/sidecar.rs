@@ -1,6 +1,7 @@
 //! Runs `minke-api` and speaks its line protocol, which is documented in
 //! `backend/internal/sidecar`.
 
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -129,6 +130,7 @@ fn spawn(app: &AppHandle) -> Result<Spawned, String> {
         .app_log_dir()
         .map_err(|err| err.to_string())?
         .join(log_name);
+    let app_path = app_path(app)?;
 
     let (events, mut child) = app
         .shell()
@@ -136,6 +138,8 @@ fn spawn(app: &AppHandle) -> Result<Spawned, String> {
         .map_err(|err| err.to_string())?
         .args(["--allow-origin", origin, "--log-file"])
         .arg(log)
+        .arg("--app-path")
+        .arg(app_path)
         .spawn()
         .map_err(|err| err.to_string())?;
 
@@ -147,6 +151,17 @@ fn spawn(app: &AppHandle) -> Result<Spawned, String> {
         return Err(err.to_string());
     }
     Ok((events, child, token))
+}
+
+/// Where the API stores everything. `make dev` names a folder in the checkout, so
+/// that development never touches the files of an installed Minke.
+fn app_path(app: &AppHandle) -> Result<PathBuf, String> {
+    if tauri::is_dev()
+        && let Some(path) = std::env::var_os("MINKE_APP_PATH")
+    {
+        return Ok(path.into());
+    }
+    app.path().app_data_dir().map_err(|err| err.to_string())
 }
 
 /// Follows one process from its first line to its exit.

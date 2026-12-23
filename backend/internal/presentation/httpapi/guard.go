@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/problems"
 )
 
 // Guard rejects requests that do not come from Minke's own window. Any web page
@@ -20,19 +22,19 @@ func Guard(token string, allowedOrigins []string) func(http.Handler) http.Handle
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !isLoopbackHost(r.Host) {
-				http.Error(w, "host not allowed", http.StatusForbidden)
+				problems.Write(w, r, http.StatusForbidden, "host not allowed")
 				return
 			}
 
 			origin := r.Header.Get("Origin")
 			if origin == "" {
 				if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
-					http.Error(w, "origin not allowed", http.StatusForbidden)
+					problems.Write(w, r, http.StatusForbidden, "origin not allowed")
 					return
 				}
 			} else {
 				if !slices.Contains(allowedOrigins, origin) {
-					http.Error(w, "origin not allowed", http.StatusForbidden)
+					problems.Write(w, r, http.StatusForbidden, "origin not allowed")
 					return
 				}
 				w.Header().Set("Access-Control-Allow-Origin", origin)
@@ -50,7 +52,8 @@ func Guard(token string, allowedOrigins []string) func(http.Handler) http.Handle
 			if token != "" {
 				got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 				if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-					http.Error(w, "missing or wrong token", http.StatusUnauthorized)
+					w.Header().Set("WWW-Authenticate", "Bearer")
+					problems.Write(w, r, http.StatusUnauthorized, "missing or wrong token")
 					return
 				}
 			}

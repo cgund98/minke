@@ -11,7 +11,7 @@ make setup
 make up
 ```
 
-`make up` ends with the addresses of your own copy, and `"status":"ok"` on the `health` line. Open the `UI` address. The page shows a sample session.
+`make up` ends with the addresses of your own copy, and `"status":"ok"` on the `health` line. Open the `UI` address. The page asks you to choose a project.
 
 ## 2. Write a failing API test
 

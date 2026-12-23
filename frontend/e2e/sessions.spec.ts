@@ -1,9 +1,10 @@
 import { expect, test } from './test'
 
-// Sessions are sample data for now, so these cover the screens and not the API.
+// These cover the screens on sample data, with the branches, worktrees, and sandboxes that the API
+// does not have yet. projects.spec.ts beside this covers projects and sessions with the real API.
 
 test('starts a session, and Claude replies', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?sample')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
 
   await page.getByRole('button', { name: /^Project:/ }).click()
@@ -27,7 +28,7 @@ test('starts a session, and Claude replies', async ({ page }) => {
 })
 
 test('refuses a worktree name that is taken or not valid', async ({ page }) => {
-  await page.goto('/#/new/harbor-api')
+  await page.goto('/?sample#/new/harbor-api')
   const name = page.getByRole('textbox', { name: 'Worktree name' })
 
   await page.getByRole('textbox', { name: 'Message Claude' }).fill('Go')
@@ -48,7 +49,7 @@ test('refuses a worktree name that is taken or not valid', async ({ page }) => {
 test('opens a folder as a project, and offers the repository around a subfolder', async ({
   page
 }) => {
-  await page.goto('/#/new')
+  await page.goto('/?sample#/new')
   await page.getByRole('button', { name: 'Project: Choose a project' }).click()
   await page.getByRole('option', { name: 'Open Folder…' }).click()
 
@@ -62,7 +63,7 @@ test('opens a folder as a project, and offers the repository around a subfolder'
 })
 
 test('answers an approval, then stops Claude', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?sample')
   await page.getByRole('button', { name: /^HAR-147/ }).click()
   await page.getByRole('button', { name: 'Allow once' }).click()
 
@@ -80,7 +81,7 @@ test('answers an approval, then stops Claude', async ({ page }) => {
 })
 
 test('attaches a picture and a file to a message', async ({ page }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-142')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-142')
   await page.locator('input[type=file]').setInputFiles([
     {
       name: 'dot.png',
@@ -103,7 +104,7 @@ test('attaches a picture and a file to a message', async ({ page }) => {
 })
 
 test('finds a session from the keyboard', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?sample')
   await expect(page.getByRole('heading', { name: 'HAR-142' })).toBeVisible()
 
   await page.keyboard.press('Meta+k')
@@ -122,7 +123,7 @@ test('finds a session from the keyboard', async ({ page }) => {
 })
 
 test('renames, archives, and deletes a session', async ({ page }) => {
-  await page.goto('/#/sessions/tidepool-web/TID-58')
+  await page.goto('/?sample#/sessions/tidepool-web/TID-58')
   const menu = page.getByRole('button', { name: 'Session actions' })
 
   await menu.click()
@@ -151,7 +152,7 @@ test('renames, archives, and deletes a session', async ({ page }) => {
 })
 
 test('each session keeps its own message and model', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/?sample')
   await page.getByRole('textbox', { name: 'Message Claude' }).fill('Half a thought')
   await page.getByRole('button', { name: /^Model:/ }).click()
   await page.getByRole('menuitem', { name: /^Effort/ }).click()
@@ -167,7 +168,7 @@ test('each session keeps its own message and model', async ({ page }) => {
 })
 
 test('settings open over the session, and Escape closes them', async ({ page }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-138')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-138')
   await page.getByRole('button', { name: 'Settings' }).click()
 
   const settings = page.getByRole('dialog', { name: 'Settings' })
@@ -182,7 +183,7 @@ test('settings open over the session, and Escape closes them', async ({ page }) 
 })
 
 test('changes the colors, and keeps them after a reload', async ({ page }) => {
-  await page.goto('/#/settings')
+  await page.goto('/?sample#/settings')
   const colors = page.getByRole('combobox', { name: /^Colors:/ })
   await expect(colors).toHaveAccessibleName('Colors: Umber')
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(20, 18, 16)')

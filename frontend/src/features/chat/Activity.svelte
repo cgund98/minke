@@ -35,7 +35,10 @@
             <span class="count">{detail.changes}</span>
           </li>
         {:else}
-          <li class={detail.kind}><span>{detail.text}</span></li>
+          <li class={detail.kind}>
+            <span title={detail.text}>{detail.text}</span>
+            {#if detail.result}<span class="count">{detail.result}</span>{/if}
+          </li>
         {/if}
       {/each}
     </ul>
@@ -110,7 +113,7 @@
     color: var(--muted);
   }
 
-  .command span::before {
+  .command span:first-child::before {
     color: var(--muted);
     content: '$ ';
   }

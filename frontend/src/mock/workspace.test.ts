@@ -1,22 +1,23 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { STEP_MS, type Ship } from '../mock/git'
-import { searchSessions } from '../mock/rules'
-import { NewSession } from './draft.svelte'
-import type { Session } from './types'
-import { NAVBAR_LIMIT, REPLY_MS, SETUP_MS, Workspace } from './workspace.svelte'
+import { STEP_MS, type Ship } from './git'
+import { searchSessions } from './rules'
+import { NewSession } from '../state/draft.svelte'
+import type { SampleSession } from '../state/types'
+import { NAVBAR_LIMIT } from '../state/workspace.svelte'
+import { REPLY_MS, SETUP_MS, SampleWorkspace } from './workspace.svelte'
 
 const pr = { subject: 'Retry webhooks', body: '', draft: false }
 
-let workspace: Workspace
-const get = (id: string): Session => workspace.find(id)!
+let workspace: SampleWorkspace
+const get = (id: string): SampleSession => workspace.find(id)!
 
 beforeEach(() => {
   vi.useFakeTimers()
-  workspace = new Workspace()
+  workspace = new SampleWorkspace()
 })
 afterEach(() => void vi.useRealTimers())
 
-function start(name: string): Session {
+function start(name: string): SampleSession {
   const starting = new NewSession()
   starting.name = name
   starting.draft.text = 'Do it'

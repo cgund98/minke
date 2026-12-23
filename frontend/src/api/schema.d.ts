@@ -38,13 +38,560 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/issues/{issueId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go on in spite of an issue of the whole app */
+        post: operations["retry-issue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the state of all sessions. The event stream tells what changes */
+        get: operations["get-overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the projects, the most recently used first */
+        get: operations["list-projects"];
+        put?: never;
+        /** Open a Git repository as a project. One that is a project already is returned */
+        post: operations["open-project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search all chats */
+        get: operations["search-chats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the sessions */
+        get: operations["list-sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Add a session to a project */
+        put: operations["add-session"];
+        post?: never;
+        /** Stop and forget a session. The project and the agent's own files stay */
+        delete: operations["delete-session"];
+        options?: never;
+        head?: never;
+        /** Rename a session, or move it to or from the archive */
+        patch: operations["change-session"];
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/agent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Choose the model and effort from the next message on */
+        patch: operations["choose-model"];
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/chat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a part of a chat. The event stream tells what changes in the newest one */
+        get: operations["get-chat-page"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/chat/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one row with all of its output */
+        get: operations["get-chat-row"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/context-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ask an idle agent what fills its context */
+        get: operations["get-context-usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/messages/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send all waiting messages now */
+        post: operations["release-messages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Send a message. It is stored before the answer, and interrupts a running turn */
+        put: operations["send-message"];
+        post?: never;
+        /** Take back a message that the agent does not have yet */
+        delete: operations["withdraw-message"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/requests/{requestId}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Answer a request for approval, or a question. The first answer counts */
+        put: operations["answer-request"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the state of a sandbox */
+        get: operations["get-sandbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/sandbox/{command}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start, stop, or renew a sandbox, and wait for the result */
+        post: operations["control-sandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/turn/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask the agent to go on with a turn that was cut */
+        post: operations["continue-turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/turn/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End the turn, and hold waiting messages */
+        post: operations["stop-turn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        EnvelopeHealthChecked: {
+        AgentChoice: {
+            effort?: string;
+            model?: string;
+        };
+        AppIssue: {
+            id: string;
+            problem: components["schemas"]["ChatProblem"];
+            /** Format: date-time */
+            since: string;
+        };
+        ChatChangedPayload: {
+            listId: string;
+            /** Format: int64 */
+            previousRevision: number;
+            /** @description Keys of rows that are gone */
+            removed?: string[] | null;
+            /** Format: int64 */
+            revision: number;
+            /** @description New and changed rows */
+            rows?: components["schemas"]["ChatRow"][] | null;
+            sessionId: string;
+        };
+        ChatHead: {
+            activity?: string;
+            /** @description A turn was cut and can go on */
+            canContinue?: boolean;
+            /** @description Missing: the agent's own choice */
+            effort?: string;
+            /**
+             * @description Why messages are not sent
+             * @enum {string}
+             */
+            hold?: "stopped" | "turn_failed" | "sandbox_stopped" | "setup_failed" | "start_failed" | "minke_quit" | "open_elsewhere";
+            /** @description Missing: the agent's own choice */
+            model?: string;
+            /** @description Missing until an agent has started */
+            models?: components["schemas"]["ChatModel"][] | null;
+            /** @description Where the page before the first row ends */
+            olderCursor?: string;
+            problem?: components["schemas"]["ChatProblem"];
+            /** @description What the agent waits for a person to answer */
+            requests?: components["schemas"]["ChatRequest"][] | null;
+            /** @description The agent tries a failed request again by itself */
+            retry?: components["schemas"]["ChatRetry"];
+            /** Format: date-time */
+            since: string;
+            /** @enum {string} */
+            status: "needs_you" | "working" | "setting_up" | "idle" | "stopped";
+        };
+        ChatItem: {
+            /** Format: date-time */
+            at?: string;
+            /**
+             * @description How a person approved the tool
+             * @enum {string}
+             */
+            decision?: "deny" | "allow_once" | "allow_session";
+            /**
+             * @description Of a message that the agent does not have yet
+             * @enum {string}
+             */
+            delivery?: "waiting" | "sending" | "held" | "failed";
+            /** @description Why the message was not delivered */
+            failureReason?: string;
+            /** @enum {string} */
+            kind: "user" | "text" | "tool" | "error" | "interrupted" | "continued" | "compacted";
+            /** @description Of a user's message */
+            message?: components["schemas"]["MessageDraft"];
+            /** @description The text is being written, or the tool runs */
+            open?: boolean;
+            problem?: components["schemas"]["ChatProblem"];
+            /** @description Of a tool that has ended */
+            result?: components["schemas"]["ChatResult"];
+            text?: string;
+            tool?: components["schemas"]["ChatTool"];
+        };
+        ChatModel: {
+            description?: string;
+            efforts?: string[] | null;
+            id: string;
+            name: string;
+        };
+        ChatPage: {
+            /** @description Of the newest page: what the events refer to */
+            listId?: string;
+            /** @description Missing: there is nothing older */
+            olderCursor?: string;
+            /**
+             * Format: int64
+             * @description Of the newest page: what the events refer to
+             */
+            revision?: number;
+            rows: components["schemas"]["ChatRow"][];
+        };
+        ChatProblem: {
+            /** @enum {string} */
+            kind: "usage_limit" | "signed_out" | "offline" | "busy" | "conversation_too_long" | "crashed" | "setup" | "not_installed" | "history_unreadable" | "other";
+            message: string;
+            /** @description What the agent wrote before it crashed */
+            output?: string;
+            /**
+             * Format: date-time
+             * @description Of a usage limit, when known
+             */
+            resetsAt?: string;
+        };
+        ChatQuestion: {
+            header?: string;
+            multiSelect?: boolean;
+            options?: components["schemas"]["ChatQuestionOption"][] | null;
+            text: string;
+        };
+        ChatQuestionOption: {
+            description?: string;
+            label: string;
+        };
+        ChatRequest: {
+            id: string;
+            /** @description Missing for a request for approval */
+            questions?: components["schemas"]["ChatQuestion"][] | null;
+            tool: components["schemas"]["ChatTool"];
+            /** @description The key of the tool's row */
+            toolKey: string;
+        };
+        ChatResult: {
+            /**
+             * Format: int64
+             * @description Lines that an edit added
+             */
+            added?: number;
+            failed?: boolean;
+            output: string;
+            /** @description Ask for the row by its key to get all */
+            outputTruncated?: boolean;
+            /**
+             * Format: int64
+             * @description Lines that an edit removed
+             */
+            removed?: number;
+        };
+        ChatRetry: {
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            attempt: number;
+            /**
+             * @description Why it failed, when known
+             * @enum {string}
+             */
+            kind?: "usage_limit" | "signed_out" | "offline" | "busy" | "conversation_too_long" | "crashed" | "setup" | "not_installed" | "history_unreadable" | "other";
+            /** Format: int64 */
+            maxAttempts: number;
+        };
+        ChatRow: {
+            head?: components["schemas"]["ChatHead"];
+            item?: components["schemas"]["ChatItem"];
+            key: string;
+            /**
+             * Format: int64
+             * @description Rows are sorted by this
+             */
+            order: number;
+            /**
+             * Format: int64
+             * @description Of the row's last change. Keep the row with the highest one
+             */
+            revision?: number;
+        };
+        ChatTool: {
+            description?: string;
+            /** @enum {string} */
+            kind: "command" | "edit" | "read" | "search" | "web" | "agent" | "question" | "other";
+            /** @description The CLI's name for the tool */
+            name: string;
+            /** @description The command, path, or pattern */
+            title?: string;
+        };
+        ContextUsage: {
+            parts: components["schemas"]["ContextUsagePart"][];
+        };
+        ContextUsagePart: {
+            id: string;
+            /** @description used, buffer, or free */
+            kind: string;
+            name: string;
+            /** Format: int64 */
+            tokens: number;
+        };
+        EnvelopeChatChangedPayload: {
             /** @description The details, which depend on the type */
-            data: components["schemas"]["HealthChecked"];
+            data: components["schemas"]["ChatChangedPayload"];
+            /** @description Unique to this event */
+            id: string;
+            /** @description The part of Minke that published it */
+            source: string;
+            /**
+             * @description Version of CloudEvents
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description What it happened to */
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When it happened, in UTC
+             */
+            time: string;
+            /** @description What happened. The same as the name of the server-sent event */
+            type: string;
+        };
+        EnvelopeEventsMissedPayload: {
+            /** @description The details, which depend on the type */
+            data: components["schemas"]["EventsMissedPayload"];
+            /** @description Unique to this event */
+            id: string;
+            /** @description The part of Minke that published it */
+            source: string;
+            /**
+             * @description Version of CloudEvents
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description What it happened to */
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When it happened, in UTC
+             */
+            time: string;
+            /** @description What happened. The same as the name of the server-sent event */
+            type: string;
+        };
+        EnvelopeHealthCheckedPayload: {
+            /** @description The details, which depend on the type */
+            data: components["schemas"]["HealthCheckedPayload"];
+            /** @description Unique to this event */
+            id: string;
+            /** @description The part of Minke that published it */
+            source: string;
+            /**
+             * @description Version of CloudEvents
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description What it happened to */
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When it happened, in UTC
+             */
+            time: string;
+            /** @description What happened. The same as the name of the server-sent event */
+            type: string;
+        };
+        EnvelopeOverviewChangedPayload: {
+            /** @description The details, which depend on the type */
+            data: components["schemas"]["OverviewChangedPayload"];
             /** @description Unique to this event */
             id: string;
             /** @description The part of Minke that published it */
@@ -105,6 +652,16 @@ export interface components {
              */
             type: string;
         };
+        EventsMissedPayload: Record<string, never>;
+        FeedbackDraft: {
+            file?: string;
+            from: string;
+            /** @enum {string} */
+            kind: "comment" | "check";
+            /** Format: int64 */
+            line?: number;
+            text: string;
+        };
         Health: {
             /**
              * @description Always ok when the API can answer
@@ -114,9 +671,154 @@ export interface components {
             /** @description Version of the minke-api binary */
             version: string;
         };
-        HealthChecked: {
+        HealthCheckedPayload: {
             /** @description Version of the minke-api binary */
             version: string;
+        };
+        MessageDraft: {
+            /** @description Remarks and failed checks of a pull request */
+            feedback?: components["schemas"]["FeedbackDraft"][] | null;
+            /** @description Paths that the agent can read */
+            files?: string[] | null;
+            text?: string;
+        };
+        NewSession: {
+            /** @description A name that a Git branch can have. Used once per project */
+            name: string;
+            projectId: string;
+        };
+        Overview: {
+            listId: string;
+            /** Format: int64 */
+            revision: number;
+            rows: components["schemas"]["OverviewRow"][];
+        };
+        OverviewChangedPayload: {
+            listId: string;
+            /** Format: int64 */
+            previousRevision: number;
+            /** @description Keys of rows that are gone */
+            removed?: string[] | null;
+            /** Format: int64 */
+            revision: number;
+            /** @description New and changed rows */
+            rows?: components["schemas"]["OverviewRow"][] | null;
+        };
+        OverviewRow: {
+            issue?: components["schemas"]["AppIssue"];
+            key: string;
+            /** Format: int64 */
+            revision: number;
+            session?: components["schemas"]["SessionSummary"];
+        };
+        Project: {
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Absolute path of the repository */
+            folder: string;
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it was opened, or a session in it was added
+             */
+            lastUsedAt: string;
+            /** @description The folder's name. Two projects can have the same */
+            name: string;
+        };
+        ProjectFolder: {
+            /** @description Full path of the top folder of a Git repository. It may start with ~ */
+            folder: string;
+        };
+        ProjectList: {
+            projects: components["schemas"]["Project"][];
+        };
+        RequestAnswer: {
+            /** @description The answer to each question, by the question's text */
+            answers?: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            decision: "deny" | "allow_once" | "allow_session";
+        };
+        SandboxFailure: {
+            /** Format: date-time */
+            at: string;
+            /** @description The end of the output */
+            log?: string;
+            message: string;
+            stage: string;
+        };
+        SandboxState: {
+            failure?: components["schemas"]["SandboxFailure"];
+            /** @description False: programs can do all that the user can do */
+            isolated: boolean;
+            /** @description The command under way */
+            operation?: string;
+            /** @enum {string} */
+            phase: "unavailable" | "working" | "setting_up" | "setup_failed" | "failed" | "running" | "stopped" | "deleting";
+            /**
+             * Format: date-time
+             * @description Missing when unknown
+             */
+            since?: string;
+            /** @description What the command is at */
+            stage?: string;
+            /** @description Why it is not running */
+            stopCause?: string;
+        };
+        SearchMatch: {
+            /** Format: date-time */
+            at?: string;
+            /** @description The key of the row */
+            key: string;
+            sessionId: string;
+            /** @description The part around the first word */
+            text: string;
+        };
+        SearchResults: {
+            matches: components["schemas"]["SearchMatch"][];
+        };
+        Session: {
+            archived: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Absolute path of the folder that the agent works in */
+            folder: string;
+            id: string;
+            name: string;
+            projectId: string;
+        };
+        SessionChanges: {
+            archived?: boolean;
+            /** @description Any text of up to 80 characters. Used once per project */
+            name?: string;
+        };
+        SessionList: {
+            sessions: components["schemas"]["Session"][];
+        };
+        SessionSummary: {
+            activity?: string;
+            /** @enum {string} */
+            hold?: "stopped" | "turn_failed" | "sandbox_stopped" | "setup_failed" | "start_failed" | "minke_quit" | "open_elsewhere";
+            id: string;
+            /**
+             * Format: int64
+             * @description How many requests of the agent wait for an answer
+             */
+            openRequests?: number;
+            /**
+             * @description Why the last turn failed
+             * @enum {string}
+             */
+            problem?: "usage_limit" | "signed_out" | "offline" | "busy" | "conversation_too_long" | "crashed" | "setup" | "not_installed" | "history_unreadable" | "other";
+            /** @description The agent tries a failed request again by itself */
+            retrying?: boolean;
+            /** Format: date-time */
+            since: string;
+            /** @enum {string} */
+            status: "needs_you" | "working" | "setting_up" | "idle" | "stopped";
+            /** Format: int64 */
+            waitingMessages?: number;
         };
     };
     responses: never;
@@ -142,8 +844,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "text/event-stream": {
-                        data: components["schemas"]["EnvelopeHealthChecked"];
+                    "text/event-stream": ({
+                        data: components["schemas"]["EnvelopeChatChangedPayload"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "minke.chat.v1.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["EnvelopeEventsMissedPayload"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "minke.events.v1.missed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["EnvelopeHealthCheckedPayload"];
                         /**
                          * @description The event name.
                          * @constant
@@ -153,7 +877,18 @@ export interface operations {
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
                         retry?: number;
-                    }[];
+                    } | {
+                        data: components["schemas"]["EnvelopeOverviewChangedPayload"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "minke.overview.v1.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    })[];
                 };
             };
             /** @description Error */
@@ -184,6 +919,681 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Health"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "retry-issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issueId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "open-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectFolder"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "search-chats": {
+        parameters: {
+            query: {
+                /** @description Words that a row has to contain, all of them */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResults"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSession"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "change-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionChanges"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "choose-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentChoice"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-chat-page": {
+        parameters: {
+            query?: {
+                /** @description An olderCursor. Empty: the newest page, which ends with the head */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-chat-row": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatRow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-context-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextUsage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "release-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "send-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by the sender. Sending the same ID again changes nothing */
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageDraft"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "withdraw-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by the sender. Sending the same ID again changes nothing */
+                messageId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "answer-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestAnswer"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "control-sandbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                command: "start" | "stop" | "restart" | "rebuild" | "retry";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "continue-turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "stop-turn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

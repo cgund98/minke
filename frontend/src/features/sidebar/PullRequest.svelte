@@ -2,14 +2,14 @@
   import Button from '../../components/ui/Button.svelte'
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import type { PullItem, Session } from '../../state/types'
-  import type { Workspace } from '../../state/workspace.svelte'
+  import type { PullItem, SampleSession } from '../../state/types'
+  import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import Blank from './Blank.svelte'
   import { focusBranch } from './focus'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { workspace, session }: { workspace: Workspace; session: Session } = $props()
+  let { workspace, session }: { workspace: SampleWorkspace; session: SampleSession } = $props()
 
   const sidebar = $derived(session.sidebar)
   const branch = $derived(session.branch)

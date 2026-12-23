@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './test'
 
-// The windows show sample data for now, so these cover the screens and not the API.
+// The windows exist only with sample data for now, so these cover the screens and not the API.
 
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Sidebar' })
 const strip = (page: Page) => page.getByRole('contentinfo')
@@ -15,7 +15,7 @@ async function openWindow(page: Page, name: string) {
 test('sends feedback to Claude, then squashes and force pushes from the keyboard', async ({
   page
 }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-138')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-138')
   await strip(page).getByRole('button', { name: 'View feedback' }).click()
   await sidebar(page)
     .getByRole('checkbox', { name: /page size/ })
@@ -41,7 +41,7 @@ test('sends feedback to Claude, then squashes and force pushes from the keyboard
 })
 
 test("a refused push keeps the other person's commit", async ({ page }) => {
-  await page.goto('/#/sessions/tidepool-web/TID-56')
+  await page.goto('/?sample#/sessions/tidepool-web/TID-56')
   await strip(page).getByRole('button', { name: 'Commit', exact: true }).click()
   await sidebar(page).getByRole('button', { name: 'Squash and force push' }).click()
 
@@ -55,7 +55,7 @@ test("a refused push keeps the other person's commit", async ({ page }) => {
 })
 
 test('a hook stops a commit, and a squash can be undone', async ({ page }) => {
-  await page.goto('/#/sessions/tidepool-web/TID-55')
+  await page.goto('/?sample#/sessions/tidepool-web/TID-55')
   await strip(page).getByRole('button', { name: 'Commit', exact: true }).click()
   const subject = sidebar(page).getByRole('textbox', { name: 'Commit message' })
   await expect(subject).toBeFocused()
@@ -67,7 +67,7 @@ test('a hook stops a commit, and a squash can be undone', async ({ page }) => {
     sidebar(page).getByRole('button', { name: /^Remember hidden columns/ })
   ).toBeVisible()
 
-  await page.goto('/#/sessions/tidepool-web/TID-57')
+  await page.goto('/?sample#/sessions/tidepool-web/TID-57')
   await strip(page).getByRole('button', { name: 'Push', exact: true }).click()
   const commits = sidebar(page).getByRole('list', { name: 'Commits to push' })
   await commits
@@ -79,7 +79,7 @@ test('a hook stops a commit, and a squash can be undone', async ({ page }) => {
 })
 
 test('reads changes and files, and follows links between them', async ({ page }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-142')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-142')
   await page.getByRole('button', { name: /^Edited 4 files/ }).click()
   await page.getByRole('button', { name: 'migrations/0042_delivery_attempts.sql' }).click()
   const diff = page.getByRole('region', { name: 'Diff' })
@@ -104,7 +104,7 @@ test('reads changes and files, and follows links between them', async ({ page })
 })
 
 test('arranges windows from the keyboard, and each session keeps its own', async ({ page }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-142')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-142')
   await page.getByRole('button', { name: 'Show sidebar' }).click()
   await sidebar(page)
     .getByRole('button', { name: /^Changes/ })
@@ -133,7 +133,7 @@ test('arranges windows from the keyboard, and each session keeps its own', async
 })
 
 test('drags a tab to the lower half, and resizes the sidebar', async ({ page }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-142')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-142')
   await page.getByRole('button', { name: 'Show sidebar' }).click()
   await sidebar(page)
     .getByRole('button', { name: /^Changes/ })
@@ -160,7 +160,7 @@ test('drags a tab to the lower half, and resizes the sidebar', async ({ page }) 
 })
 
 test('stops a container that Claude works in, and starts it again', async ({ page }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-151')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-151')
   await page.getByRole('button', { name: 'VM', exact: true }).click()
   await sidebar(page).getByRole('button', { name: 'Stop', exact: true }).click()
   await page
@@ -185,7 +185,7 @@ test('stops a container that Claude works in, and starts it again', async ({ pag
 })
 
 test('edits the message of a commit, and pushes from the chat', async ({ page }) => {
-  await page.goto('/#/sessions/harbor-api/HAR-131')
+  await page.goto('/?sample#/sessions/harbor-api/HAR-131')
   await page.getByRole('button', { name: 'Show sidebar' }).click()
   await sidebar(page)
     .getByRole('button', { name: /^Branch/ })

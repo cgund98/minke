@@ -4,7 +4,6 @@
   import IconButton from '../../components/ui/IconButton.svelte'
   import Wordmark from '../../components/ui/Wordmark.svelte'
   import { hasWindowButtons } from '../../infra/shell'
-  import { statusOf } from '../../state/status'
   import type { Session } from '../../state/types'
   import type { Workspace } from '../../state/workspace.svelte'
   import ProjectSection from './ProjectSection.svelte'
@@ -39,7 +38,7 @@
     workspace.projects
       .map((project) => {
         const { shown, older } = workspace.listed(project, current)
-        const marks = shown.map((session) => statusOf(session.state, session.sandbox).mark)
+        const marks = shown.map((session) => workspace.status(session).mark)
         const urgent = (['needs', 'working'] as const).find((mark) => marks.includes(mark))
         return { project, shown, older, urgent }
       })
@@ -87,6 +86,7 @@
             <li>
               <SessionRow
                 {session}
+                status={workspace.status(session)}
                 current={session.id === current?.id}
                 onopen={() => onopen(session)}
               />

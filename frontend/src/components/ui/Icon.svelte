@@ -1,6 +1,7 @@
 <script module lang="ts">
   // Drawn on a 16 by 16 grid, in the current text color.
   const PATHS = {
+    alert: 'M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0zM8 5v3.5M8 11h.01',
     archive: 'M2.5 3h11v3h-11zM3.5 6v7h9V6M6.5 8.5h3',
     attach:
       'm13.2 7.4-5.1 5.1a3.2 3.2 0 0 1-4.6-4.6l5.4-5.3a2.1 2.1 0 0 1 3 3L6.7 10.9a1 1 0 0 1-1.5-1.5l4.7-4.6',

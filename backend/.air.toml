@@ -10,4 +10,4 @@ tmp_dir = "tmp"
   exclude_regex = ["_test.go"]
   delay = 500
   send_interrupt = true
-  kill_delay = "2s"
+  kill_delay = "6s"

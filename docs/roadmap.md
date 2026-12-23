@@ -8,21 +8,21 @@ Each step ends in something that runs. Write its spec in `scratch/` first. When 
 
 | Step | Contents |
 | --- | --- |
-| 2. Projects and the frame | SQLite, Open Folder and its rules, navbar, new-session screen |
 | 3. Worktree, container, terminal | Session creation with visible stages, a shell in the sidebar, stop, restart, delete. Claude Code works here, signed in through the terminal |
-| 4. Agent pane | The chat view, with status marks in the navbar |
+| 4. Agent pane | What the chat view still lacks: attachments, command output, context usage |
 | 5. Files, Changes, Branch | Commit, fold, squash, undo, force push with a lease |
 | 6. Pull requests | Open, follow, pick feedback, send it to the agent |
 | 7. Settings, errors, release | Popups, signing, updates |
 
-The UI for steps 2 to 6 is built ahead of them, on [sample data](reference/repository.md#frontend): the navbar, the new-session screen, the chat, the sidebar with its windows, and a settings dialog where only Colors works. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below. The same goes for the choice between a container and a VM.
+[Projects and sessions](reference/projects.md) work: open a repository, start a session in it, and talk to Claude Code. Until step 3, every session of a project works in the repository itself, on the branch that is checked out, in a [sandbox that restricts nothing](reference/sandbox.md). Two sessions can therefore change the same files.
 
-Still missing from the UI: errors in the chat and as popups, and the system's folder picker. "Open in" does nothing anywhere, nor does "Copy worktree path" in the session menu. The terminal takes a command but does not run it.
+The UI for the rest of steps 3 to 6 is built ahead of them, on [sample data](reference/repository.md#sample-data): worktrees and branches on the new-session screen, and the sidebar with its windows. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below. The same goes for the choice between a container and a VM. In settings, only Colors works.
+
+Still missing: removing a project, and shortening a conversation that has become too long. In the sample data, "Open in" and "Copy worktree path" do nothing, and the terminal takes a command but does not run it.
 
 Before step 4, test:
 
 - whether a session can move between `claude -p` and the interactive CLI with `--resume`
-- how approvals and Claude's own questions reach a host program in stream-JSON mode
 - whether several containers can share one Claude config volume
 
 ## Undecided
@@ -35,4 +35,4 @@ Callum decides these. The proposals are not decisions; do not build on one witho
 | Container or VM first? | Container | Step 3 |
 | Where does Claude's sign-in live? | One Docker volume shared by all sessions. Code in any session could then read it | Step 3 |
 | Where do worktrees go? | `~/minke/<project>/<name>` | Step 3 |
-| What happens to agents when Minke quits? | Ask if one is working, then stop the containers and keep them | Step 3 |
+| Does Minke ask before it quits while an agent works? Agents [stop with it](reference/agent-runner.md#shutdown) either way | Ask | Step 3 |

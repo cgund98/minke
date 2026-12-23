@@ -3,6 +3,7 @@
   import Icon from '../../components/ui/Icon.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import type { Draft } from '../../state/draft.svelte'
+  import type { Model, ModelChoice } from '../../state/types'
   import { attach } from './attachments'
   import ContextUsage from './ContextUsage.svelte'
   import ModelMenu from './ModelMenu.svelte'
@@ -10,6 +11,13 @@
   interface Props {
     /** Changed in place. */
     draft: Draft
+    /** The models to choose from. Without any, there is no choice. */
+    models: Model[]
+    /** Without it, the choice is the draft's. */
+    choice?: ModelChoice
+    onchoice?: (choice: ModelChoice) => void
+    /** Whether files can be sent. */
+    attachments?: boolean
     /** What the send button does. */
     action?: string
     /** Starts with room for several lines. */
@@ -17,11 +25,25 @@
     /** Thousands of tokens the conversation holds. Without it there is no context usage. */
     tokens?: number
     onsend: () => void
-    /** Sits behind the top edge of the message box. */
+    /** Floats above the message box, tucked behind its top edge. It takes no room of its own. */
     strip?: Snippet
+    /** How much the strip covers of what is above the message box, in pixels. */
+    covered?: number
   }
 
-  let { draft, action = 'Send message', tall = false, tokens, onsend, strip }: Props = $props()
+  let {
+    draft,
+    models,
+    choice = draft.choice,
+    onchoice = (next) => (draft.choice = next),
+    attachments = true,
+    action = 'Send message',
+    tall = false,
+    tokens,
+    onsend,
+    strip,
+    covered = $bindable(0)
+  }: Props = $props()
 
   let box = $state<HTMLTextAreaElement>()
   let picker = $state<HTMLInputElement>()
@@ -52,7 +74,7 @@
 </script>
 
 <div class="dock">
-  {@render strip?.()}
+  {#if strip}<div class="strip" bind:clientHeight={covered}>{@render strip()}</div>{/if}
   <form onsubmit={submit}>
     <textarea
       class={{ tall }}
@@ -68,7 +90,7 @@
       }}
       onpaste={(event) => {
         const files = event.clipboardData?.files
-        if (!files?.length) return
+        if (!files?.length || !attachments) return
         event.preventDefault()
         void add(files)
       }}></textarea>
@@ -107,9 +129,11 @@
         input.value = '' // So that the same file can be picked again.
       }}
     />
-    <IconButton icon="attach" label="Attach files" onclick={() => picker?.click()} />
+    {#if attachments}
+      <IconButton icon="attach" label="Attach files" onclick={() => picker?.click()} />
+    {/if}
     <div class="right">
-      <ModelMenu choice={draft.choice} onchange={(choice) => (draft.choice = choice)} />
+      {#if models.length}<ModelMenu {models} {choice} onchange={onchoice} />{/if}
       {#if tokens !== undefined}<ContextUsage messages={tokens} />{/if}
     </div>
   </div>
@@ -117,9 +141,17 @@
 
 <style>
   .dock {
+    position: relative;
     width: 100%;
     max-width: calc(var(--column) + 2 * var(--pad) + 2px);
     margin: 0 auto;
+  }
+
+  .strip {
+    position: absolute;
+    right: 0;
+    bottom: 100%;
+    left: 0;
   }
 
   form {
@@ -238,5 +270,9 @@
     justify-content: space-between;
     margin-top: 6px;
     padding: 0 10px;
+  }
+
+  .right {
+    margin-left: auto;
   }
 </style>

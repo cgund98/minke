@@ -11,6 +11,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dir="$root/.stack"
 api_bin="$dir/minke-api"
+. "$root/scripts/dev-env.sh"
 vite="$root/frontend/node_modules/vite/bin/vite.js"
 
 fail() { echo "stack: $*" >&2; exit 1; }
@@ -102,6 +103,7 @@ status() {
   echo "UI      $WEB_URL"
   echo "API     http://$API_ADDR (docs at /docs)"
   echo "health  $(healthy || echo 'no answer')"
+  echo "files   $MINKE_APP_PATH"
   echo "logs    ${dir#"$root"/}/api.log  ${dir#"$root"/}/web.log"
 }
 

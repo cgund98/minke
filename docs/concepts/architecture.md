@@ -18,13 +18,25 @@ That last point shapes the project. Because the API runs alone, a browser, a tes
 
 ## Inside the API
 
-Rules sit in the middle, and the outside world at the edges. The domain says what it needs as an interface; an adapter provides it. So a rule can be tested without the real thing, and replacing an adapter does not touch the rules. The HTTP edge and the event bus have code so far. The folders are in [Repository](../reference/repository.md).
+Rules sit in the middle, and the outside world at the edges. The domain says what it needs as an interface; an adapter provides it. So a rule can be tested without the real thing, and replacing an adapter does not touch the rules. The folders are in [Repository](../reference/repository.md).
+
+## Agents
+
+Minke has no agent loop. It runs the CLI that the user already has, and its work is everything around that: starting it, passing messages and approvals, and knowing what is true after something broke.
+
+Two parts share this, and neither knows the other. The [sandbox engine](../reference/sandbox.md) keeps a place to run programs. The [agent runner](../reference/agent-runner.md) keeps a conversation. A thin adapter joins them, so another kind of sandbox or another CLI replaces one side only.
+
+Both work the same way. Something may crash between any two steps, so neither remembers which step comes next. Each compares what was asked for with what it can observe, does one thing, and looks again. Recovery after a crash is then the ordinary path, not a special one.
+
+The CLI's transcript is the only record of a conversation. A copy of our own would be a second truth, and wrong whenever the user continues a session in a terminal.
 
 ## Events
 
 Some things happen without the client asking, so the API needs a way to speak first. Code that changes something publishes an event on a bus in memory, and one HTTP stream carries all of them to each client. The publisher does not know who listens, and never waits for them: a stuck window must not hold up an agent.
 
-The price is that an event can be lost, in a full queue or between two connections. So an event is a hint that something changed, never the only record of it. A client that reconnects reads the state again. The details are in [Events](../reference/events.md).
+The price is that an event can be lost, in a full queue or between two connections. So an event is never the only record of a change. A client that has missed one, or reconnects, reads the state again.
+
+Each client hears of every session, not only of the one it shows. The list of sessions has to show that another one needs an answer, and one connection has to be enough for that. The details are in [Events](../reference/events.md).
 
 ## Rejected alternatives
 
@@ -32,4 +44,6 @@ The price is that an event can be lost, in a full queue or between two connectio
 - **Business logic in Rust,** as robi does. The Go API can run, and be tested, without a window.
 - **Tauri commands and events for product data.** A browser and the tests could not use the same path.
 - **A stream per feature.** Browsers allow only a few connections to one server at a time.
+- **A stream for the chat that is open.** It would send less, but take a second connection, and a third path for the state of the other sessions.
+- **Agents that go on without Minke.** They would need a supervisor of their own, and could act with nobody there to see it.
 - **A queue without a limit for each client.** One that stops reading would use more and more memory.

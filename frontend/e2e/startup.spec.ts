@@ -20,13 +20,18 @@ test('says why the API could not start, and tries again', async ({ page, shell }
   await expect(page.getByRole('navigation', { name: 'Sessions' })).toBeVisible()
 })
 
-test('notices when the API crashes, and starts it again', async ({ page, shell }) => {
-  await page.goto('/')
-  await expect(page.getByRole('navigation', { name: 'Sessions' })).toBeVisible()
+test.describe('after a crash', () => {
+  // The browser logs that the event stream broke off.
+  test.use({ expectedErrors: /Failed to load resource/ })
 
-  await shell.crashApi()
+  test('notices when the API crashes, and starts it again', async ({ page, shell }) => {
+    await page.goto('/')
+    await expect(page.getByRole('navigation', { name: 'Sessions' })).toBeVisible()
 
-  await expect(page.getByRole('alert')).toContainText('The local API stopped.')
-  await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('navigation', { name: 'Sessions' })).toBeVisible()
+    await shell.crashApi()
+
+    await expect(page.getByRole('alert')).toContainText('The local API stopped.')
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('navigation', { name: 'Sessions' })).toBeVisible()
+  })
 })

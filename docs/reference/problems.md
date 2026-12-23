@@ -1,0 +1,130 @@
+# Problems
+
+What the API answers when a request fails. Every error is a problem as [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) defines it, sent as `application/problem+json`.
+
+```json
+{
+  "type": "https://github.com/cgund98/minke/blob/main/docs/reference/problems.md#folder-unusable",
+  "title": "Folder cannot be used",
+  "status": 422,
+  "detail": "/work/notes.txt is not a folder.",
+  "instance": "urn:uuid:5f0c1d9e-6a53-4f0e-9a0b-5b1f1d3f7a11"
+}
+```
+
+## Members
+
+| Member | Holds |
+| --- | --- |
+| `type` | One of the [types](#types) below. Without it the problem is `about:blank`, and the status says it all |
+| `title` | The same for every problem of a type. For `about:blank`, the name of the status |
+| `status` | The same as the response's |
+| `detail` | What went wrong this time. For people: clients decide by `type` and `status` |
+| `instance` | The request. The UUID is its `request_id` in the log |
+| `errors` | An extension: what is wrong with which part of the request, in `message`, `location`, and `value` |
+
+`about:blank` covers a wrong token or origin, an unknown path, a wrong method, a request that does not fit the schema, and everything unforeseen. An unforeseen error has status 500, and only the log says more.
+
+Three things are not problems:
+
+- A sandbox command that failed. The request itself worked, and the sandbox's state says what went wrong.
+- An agent's own errors, which are part of the [chat](agent-runner.md#problems-and-holds).
+- What is not HTTP at all, such as a malformed request line. Go's server refuses it before Minke's code runs.
+
+## Types
+
+A type is an identifier. It does not change, also when this page moves.
+
+### session-not-found
+
+404. No session has this ID.
+
+### row-not-found
+
+404. The chat has no row with this key.
+
+### issue-not-found
+
+404. No such issue is open. It may have solved itself.
+
+### project-not-found
+
+404. No project has this ID.
+
+### session-project-differs
+
+409. The session exists in another project. A session stays in its project.
+
+### session-name-taken
+
+409. Another session in the project has this name, perhaps with other capitals.
+
+### session-name-unusable
+
+422. `detail` says what is wrong with the name.
+
+### folder-unusable
+
+422. There is no folder at the path, or it cannot be a [project](projects.md). `detail` says why.
+
+### repository-elsewhere
+
+422. The folder is inside a repository, or is one of its worktrees. `errors[0].value` holds the folder to open instead.
+
+### message-not-waiting
+
+409. The agent already has the message, so it cannot be taken back.
+
+### message-too-large
+
+413. Send less text, or name a file instead.
+
+### outbox-full
+
+429. Too many messages wait in this session.
+
+### request-already-answered
+
+409. The first answer counts. `errors[0].value` holds its decision.
+
+### request-gone
+
+410. The agent no longer waits for this answer: its turn ended, or it withdrew the request.
+
+### agent-not-idle
+
+409. Only an agent that runs and has no turn can say what fills its context.
+
+### chat-branch-changed
+
+409. The conversation went on from an earlier point, so the cursor leads nowhere. Get the newest page.
+
+### sandbox-deleting
+
+409. The sandbox is being deleted. Try again when it is gone.
+
+### sandbox-command-replaced
+
+409. A later command, such as a stop during a start, took the place of this one.
+
+### sandbox-unavailable
+
+503. What runs the sandboxes does not answer.
+
+### minke-stopping
+
+503. The API is shutting down.
+
+## Add a type
+
+Add one only when a client has to act differently on it. Otherwise the status is enough.
+
+1. Name it in `backend/api/v1/problems/schemas.go`.
+2. Map the domain's error to it in `backend/internal/presentation/httpapi/problems/problems.go`.
+3. Explain it above, under a heading with its name.
+
+## Verification
+
+- `backend/internal/presentation/httpapi/problems/problems_test.go` covers the mapping, that unforeseen errors stay private, and that every type has its heading here.
+- `backend/tests/api/access_test.go` covers errors from outside the routes and the ID in the log. `chat_test.go` beside it covers most types against the real API.
+- Not covered against the real API: `outbox-full`, `chat-branch-changed`, `minke-stopping`, and the three types about sandboxes.

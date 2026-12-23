@@ -1,11 +1,727 @@
 {
   "components": {
     "schemas": {
-      "EnvelopeHealthChecked": {
+      "AgentChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "effort": {
+            "maxLength": 50,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AppIssue": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/ChatProblem"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "since",
+          "problem"
+        ],
+        "type": "object"
+      },
+      "ChatChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "listId": {
+            "type": "string"
+          },
+          "previousRevision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "removed": {
+            "description": "Keys of rows that are gone",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "New and changed rows",
+            "items": {
+              "$ref": "#/components/schemas/ChatRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sessionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "listId",
+          "previousRevision",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "ChatHead": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "type": "string"
+          },
+          "canContinue": {
+            "description": "A turn was cut and can go on",
+            "type": "boolean"
+          },
+          "effort": {
+            "description": "Missing: the agent's own choice",
+            "type": "string"
+          },
+          "hold": {
+            "description": "Why messages are not sent",
+            "enum": [
+              "stopped",
+              "turn_failed",
+              "sandbox_stopped",
+              "setup_failed",
+              "start_failed",
+              "minke_quit",
+              "open_elsewhere"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "description": "Missing: the agent's own choice",
+            "type": "string"
+          },
+          "models": {
+            "description": "Missing until an agent has started",
+            "items": {
+              "$ref": "#/components/schemas/ChatModel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "olderCursor": {
+            "description": "Where the page before the first row ends",
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/ChatProblem"
+          },
+          "requests": {
+            "description": "What the agent waits for a person to answer",
+            "items": {
+              "$ref": "#/components/schemas/ChatRequest"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "retry": {
+            "$ref": "#/components/schemas/ChatRetry",
+            "description": "The agent tries a failed request again by itself"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "needs_you",
+              "working",
+              "setting_up",
+              "idle",
+              "stopped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "since"
+        ],
+        "type": "object"
+      },
+      "ChatItem": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decision": {
+            "description": "How a person approved the tool",
+            "enum": [
+              "deny",
+              "allow_once",
+              "allow_session"
+            ],
+            "type": "string"
+          },
+          "delivery": {
+            "description": "Of a message that the agent does not have yet",
+            "enum": [
+              "waiting",
+              "sending",
+              "held",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "failureReason": {
+            "description": "Why the message was not delivered",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "user",
+              "text",
+              "tool",
+              "error",
+              "interrupted",
+              "continued",
+              "compacted"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "$ref": "#/components/schemas/MessageDraft",
+            "description": "Of a user's message"
+          },
+          "open": {
+            "description": "The text is being written, or the tool runs",
+            "type": "boolean"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/ChatProblem"
+          },
+          "result": {
+            "$ref": "#/components/schemas/ChatResult",
+            "description": "Of a tool that has ended"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/ChatTool"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ChatModel": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ChatPage": {
+        "additionalProperties": false,
+        "properties": {
+          "listId": {
+            "description": "Of the newest page: what the events refer to",
+            "type": "string"
+          },
+          "olderCursor": {
+            "description": "Missing: there is nothing older",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Of the newest page: what the events refer to",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ChatRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "type": "object"
+      },
+      "ChatProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "usage_limit",
+              "signed_out",
+              "offline",
+              "busy",
+              "conversation_too_long",
+              "crashed",
+              "setup",
+              "not_installed",
+              "history_unreadable",
+              "other"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "output": {
+            "description": "What the agent wrote before it crashed",
+            "type": "string"
+          },
+          "resetsAt": {
+            "description": "Of a usage limit, when known",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ChatQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "header": {
+            "type": "string"
+          },
+          "multiSelect": {
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ChatQuestionOption"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "ChatQuestionOption": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
+      "ChatRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "questions": {
+            "description": "Missing for a request for approval",
+            "items": {
+              "$ref": "#/components/schemas/ChatQuestion"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tool": {
+            "$ref": "#/components/schemas/ChatTool"
+          },
+          "toolKey": {
+            "description": "The key of the tool's row",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool",
+          "toolKey"
+        ],
+        "type": "object"
+      },
+      "ChatResult": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "description": "Lines that an edit added",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "string"
+          },
+          "outputTruncated": {
+            "description": "Ask for the row by its key to get all",
+            "type": "boolean"
+          },
+          "removed": {
+            "description": "Lines that an edit removed",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "output"
+        ],
+        "type": "object"
+      },
+      "ChatRetry": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "attempt": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "Why it failed, when known",
+            "enum": [
+              "usage_limit",
+              "signed_out",
+              "offline",
+              "busy",
+              "conversation_too_long",
+              "crashed",
+              "setup",
+              "not_installed",
+              "history_unreadable",
+              "other"
+            ],
+            "type": "string"
+          },
+          "maxAttempts": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt",
+          "maxAttempts",
+          "at"
+        ],
+        "type": "object"
+      },
+      "ChatRow": {
+        "additionalProperties": false,
+        "properties": {
+          "head": {
+            "$ref": "#/components/schemas/ChatHead"
+          },
+          "item": {
+            "$ref": "#/components/schemas/ChatItem"
+          },
+          "key": {
+            "type": "string"
+          },
+          "order": {
+            "description": "Rows are sorted by this",
+            "format": "int64",
+            "type": "integer"
+          },
+          "revision": {
+            "description": "Of the row's last change. Keep the row with the highest one",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "order"
+        ],
+        "type": "object"
+      },
+      "ChatTool": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "command",
+              "edit",
+              "read",
+              "search",
+              "web",
+              "agent",
+              "question",
+              "other"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The CLI's name for the tool",
+            "type": "string"
+          },
+          "title": {
+            "description": "The command, path, or pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ContextUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/ContextUsagePart"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts"
+        ],
+        "type": "object"
+      },
+      "ContextUsagePart": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "description": "used, buffer, or free",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tokens": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tokens",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "EnvelopeChatChangedPayload": {
         "additionalProperties": false,
         "properties": {
           "data": {
-            "$ref": "#/components/schemas/HealthChecked",
+            "$ref": "#/components/schemas/ChatChangedPayload",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeEventsMissedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EventsMissedPayload",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeHealthCheckedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/HealthCheckedPayload",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeOverviewChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/OverviewChangedPayload",
             "description": "The details, which depend on the type"
           },
           "id": {
@@ -120,6 +836,41 @@
         },
         "type": "object"
       },
+      "EventsMissedPayload": {
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "FeedbackDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "comment",
+              "check"
+            ],
+            "type": "string"
+          },
+          "line": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "from",
+          "text"
+        ],
+        "type": "object"
+      },
       "Health": {
         "additionalProperties": false,
         "properties": {
@@ -141,7 +892,7 @@
         ],
         "type": "object"
       },
-      "HealthChecked": {
+      "HealthCheckedPayload": {
         "additionalProperties": false,
         "properties": {
           "version": {
@@ -151,6 +902,483 @@
         },
         "required": [
           "version"
+        ],
+        "type": "object"
+      },
+      "MessageDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "feedback": {
+            "description": "Remarks and failed checks of a pull request",
+            "items": {
+              "$ref": "#/components/schemas/FeedbackDraft"
+            },
+            "maxItems": 200,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "files": {
+            "description": "Paths that the agent can read",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "NewSession": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "A name that a Git branch can have. Used once per project",
+            "type": "string"
+          },
+          "projectId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "Overview": {
+        "additionalProperties": false,
+        "properties": {
+          "listId": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "listId",
+          "revision",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "OverviewChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "listId": {
+            "type": "string"
+          },
+          "previousRevision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "removed": {
+            "description": "Keys of rows that are gone",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "New and changed rows",
+            "items": {
+              "$ref": "#/components/schemas/OverviewRow"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "listId",
+          "previousRevision",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "OverviewRow": {
+        "additionalProperties": false,
+        "properties": {
+          "issue": {
+            "$ref": "#/components/schemas/AppIssue"
+          },
+          "key": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionSummary"
+          }
+        },
+        "required": [
+          "key",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "Project": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "folder": {
+            "description": "Absolute path of the repository",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "description": "When it was opened, or a session in it was added",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "The folder's name. Two projects can have the same",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "folder",
+          "createdAt",
+          "lastUsedAt"
+        ],
+        "type": "object"
+      },
+      "ProjectFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "description": "Full path of the top folder of a Git repository. It may start with ~",
+            "maxLength": 4096,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder"
+        ],
+        "type": "object"
+      },
+      "ProjectList": {
+        "additionalProperties": false,
+        "properties": {
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects"
+        ],
+        "type": "object"
+      },
+      "RequestAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The answer to each question, by the question's text",
+            "type": "object"
+          },
+          "decision": {
+            "enum": [
+              "deny",
+              "allow_once",
+              "allow_session"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "type": "object"
+      },
+      "SandboxFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "log": {
+            "description": "The end of the output",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "message",
+          "at"
+        ],
+        "type": "object"
+      },
+      "SandboxState": {
+        "additionalProperties": false,
+        "properties": {
+          "failure": {
+            "$ref": "#/components/schemas/SandboxFailure"
+          },
+          "isolated": {
+            "description": "False: programs can do all that the user can do",
+            "type": "boolean"
+          },
+          "operation": {
+            "description": "The command under way",
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "unavailable",
+              "working",
+              "setting_up",
+              "setup_failed",
+              "failed",
+              "running",
+              "stopped",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "since": {
+            "description": "Missing when unknown",
+            "format": "date-time",
+            "type": "string"
+          },
+          "stage": {
+            "description": "What the command is at",
+            "type": "string"
+          },
+          "stopCause": {
+            "description": "Why it is not running",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "isolated"
+        ],
+        "type": "object"
+      },
+      "SearchMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "key": {
+            "description": "The key of the row",
+            "type": "string"
+          },
+          "sessionId": {
+            "type": "string"
+          },
+          "text": {
+            "description": "The part around the first word",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sessionId",
+          "key",
+          "text"
+        ],
+        "type": "object"
+      },
+      "SearchResults": {
+        "additionalProperties": false,
+        "properties": {
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SearchMatch"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "matches"
+        ],
+        "type": "object"
+      },
+      "Session": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "folder": {
+            "description": "Absolute path of the folder that the agent works in",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "name",
+          "folder",
+          "archived",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "SessionChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Any text of up to 80 characters. Used once per project",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SessionList": {
+        "additionalProperties": false,
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
+      "SessionSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "activity": {
+            "type": "string"
+          },
+          "hold": {
+            "enum": [
+              "stopped",
+              "turn_failed",
+              "sandbox_stopped",
+              "setup_failed",
+              "start_failed",
+              "minke_quit",
+              "open_elsewhere"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "openRequests": {
+            "description": "How many requests of the agent wait for an answer",
+            "format": "int64",
+            "type": "integer"
+          },
+          "problem": {
+            "description": "Why the last turn failed",
+            "enum": [
+              "usage_limit",
+              "signed_out",
+              "offline",
+              "busy",
+              "conversation_too_long",
+              "crashed",
+              "setup",
+              "not_installed",
+              "history_unreadable",
+              "other"
+            ],
+            "type": "string"
+          },
+          "retrying": {
+            "description": "The agent tries a failed request again by itself",
+            "type": "boolean"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "needs_you",
+              "working",
+              "setting_up",
+              "idle",
+              "stopped"
+            ],
+            "type": "string"
+          },
+          "waitingMessages": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "since"
         ],
         "type": "object"
       }
@@ -176,7 +1404,73 @@
                       {
                         "properties": {
                           "data": {
-                            "$ref": "#/components/schemas/EnvelopeHealthChecked"
+                            "$ref": "#/components/schemas/EnvelopeChatChangedPayload"
+                          },
+                          "event": {
+                            "const": "minke.chat.v1.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.chat.v1.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeEventsMissedPayload"
+                          },
+                          "event": {
+                            "const": "minke.events.v1.missed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.events.v1.missed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeHealthCheckedPayload"
                           },
                           "event": {
                             "const": "minke.health.v1.checked",
@@ -204,6 +1498,39 @@
                           "event"
                         ],
                         "title": "Event minke.health.v1.checked",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeOverviewChangedPayload"
+                          },
+                          "event": {
+                            "const": "minke.overview.v1.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.overview.v1.changed",
                         "type": "object"
                       }
                     ]
@@ -260,6 +1587,932 @@
         "summary": "Check that the API is running",
         "tags": [
           "Health"
+        ]
+      }
+    },
+    "/api/v1/issues/{issueId}/retry": {
+      "post": {
+        "operationId": "retry-issue",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "issueId",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Go on in spite of an issue of the whole app",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/overview": {
+      "get": {
+        "operationId": "get-overview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the state of all sessions. The event stream tells what changes",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/projects": {
+      "get": {
+        "operationId": "list-projects",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the projects, the most recently used first",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "post": {
+        "operationId": "open-project",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Open a Git repository as a project. One that is a project already is returned",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/search": {
+      "get": {
+        "operationId": "search-chats",
+        "parameters": [
+          {
+            "description": "Words that a row has to contain, all of them",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "description": "Words that a row has to contain, all of them",
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Search all chats",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions": {
+      "get": {
+        "operationId": "list-sessions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the sessions",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}": {
+      "delete": {
+        "operationId": "delete-session",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop and forget a session. The project and the agent's own files stay",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "patch": {
+        "operationId": "change-session",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename a session, or move it to or from the archive",
+        "tags": [
+          "Sessions"
+        ]
+      },
+      "put": {
+        "operationId": "add-session",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add a session to a project",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/agent": {
+      "patch": {
+        "operationId": "choose-model",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Choose the model and effort from the next message on",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/chat": {
+      "get": {
+        "operationId": "get-chat-page",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An olderCursor. Empty: the newest page, which ends with the head",
+            "explode": false,
+            "in": "query",
+            "name": "before",
+            "schema": {
+              "description": "An olderCursor. Empty: the newest page, which ends with the head",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a part of a chat. The event stream tells what changes in the newest one",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/chat/{key}": {
+      "get": {
+        "operationId": "get-chat-row",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatRow"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get one row with all of its output",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/context-usage": {
+      "get": {
+        "operationId": "get-context-usage",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextUsage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask an idle agent what fills its context",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/messages/release": {
+      "post": {
+        "operationId": "release-messages",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send all waiting messages now",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/messages/{messageId}": {
+      "delete": {
+        "operationId": "withdraw-message",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chosen by the sender. Sending the same ID again changes nothing",
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by the sender. Sending the same ID again changes nothing",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take back a message that the agent does not have yet",
+        "tags": [
+          "Chat"
+        ]
+      },
+      "put": {
+        "operationId": "send-message",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chosen by the sender. Sending the same ID again changes nothing",
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by the sender. Sending the same ID again changes nothing",
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a message. It is stored before the answer, and interrupts a running turn",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/requests/{requestId}/answer": {
+      "put": {
+        "operationId": "answer-request",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Answer a request for approval, or a question. The first answer counts",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/sandbox": {
+      "get": {
+        "operationId": "get-sandbox",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the state of a sandbox",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/sandbox/{command}": {
+      "post": {
+        "operationId": "control-sandbox",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "command",
+            "required": true,
+            "schema": {
+              "enum": [
+                "start",
+                "stop",
+                "restart",
+                "rebuild",
+                "retry"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start, stop, or renew a sandbox, and wait for the result",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/turn/continue": {
+      "post": {
+        "operationId": "continue-turn",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Ask the agent to go on with a turn that was cut",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/turn/stop": {
+      "post": {
+        "operationId": "stop-turn",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End the turn, and hold waiting messages",
+        "tags": [
+          "Chat"
         ]
       }
     }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import type { Session } from '../state/types'
-import { REPLY_MS, Workspace } from '../state/workspace.svelte'
+import type { SampleSession } from '../state/types'
+import { REPLY_MS, SampleWorkspace } from './workspace.svelte'
 import {
   CHECKS_MS,
   drafted,
@@ -13,24 +13,24 @@ import {
   type Ship
 } from './git'
 
-let workspace: Workspace
-const get = (id: string): Session => workspace.find(id)!
+let workspace: SampleWorkspace
+const get = (id: string): SampleSession => workspace.find(id)!
 
 beforeEach(() => {
   vi.useFakeTimers()
-  workspace = new Workspace()
+  workspace = new SampleWorkspace()
 })
 afterEach(() => void vi.useRealTimers())
 
-async function ship(session: Session, steps: Ship) {
+async function ship(session: SampleSession, steps: Ship) {
   const done = workspace.git.ship(session, steps)
   await vi.advanceTimersByTimeAsync(3 * STEP_MS)
   return done
 }
 /** The first commit has no button at the bottom, only the one under its message. */
-const next = async (session: Session) =>
+const next = async (session: SampleSession) =>
   ship(session, (footOf(session.branch)?.main.step ?? { shape: 'add' }) as Ship)
-const subjects = ({ branch }: Session) => branch.commits.map(({ subject }) => subject)
+const subjects = ({ branch }: SampleSession) => branch.commits.map(({ subject }) => subject)
 
 test('three commits become one, and undo brings them back', async () => {
   const session = get('tidepool-web/TID-57')
@@ -92,7 +92,7 @@ test('a hook stops the commit, until Claude fixes it or it is skipped', async ()
   await vi.advanceTimersByTimeAsync(STEP_MS)
   expect(skipping.branch.commits).toHaveLength(1)
 
-  workspace = new Workspace()
+  workspace = new SampleWorkspace()
   const fixing = get('tidepool-web/TID-55')
   await next(fixing)
   workspace.askToFix(fixing)

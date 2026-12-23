@@ -3,22 +3,36 @@
   import Button from '../components/ui/Button.svelte'
   import Wordmark from '../components/ui/Wordmark.svelte'
   import { Connection } from '../state/connection.svelte'
-  import { Workspace } from '../state/workspace.svelte'
+  import { SampleWorkspace } from '../mock/workspace.svelte'
+  import { LiveWorkspace } from '../state/live-workspace.svelte'
   import Workbench from './Workbench.svelte'
 
   const connection = new Connection()
   // Here, so that sessions outlive a restart of the API.
-  const workspace = new Workspace()
+  // The parts that the API does not have yet can be seen with ?sample in the address.
+  const live = new URLSearchParams(window.location.search).has('sample')
+    ? undefined
+    : new LiveWorkspace()
+  const workspace = live ?? new SampleWorkspace()
   onMount(() => void connection.open())
+
+  $effect(() => {
+    if (connection.status.kind === 'ready') return live?.follow(connection.status.client)
+  })
 </script>
 
-{#if connection.status.kind === 'ready'}
+{#if connection.status.kind === 'ready' && workspace.ready}
   <Workbench {workspace} version={connection.status.version} />
 {:else}
   <div class="titlebar" data-tauri-drag-region></div>
   <main>
     <div class="wordmark"><Wordmark /></div>
-    {#if connection.status.kind === 'starting'}
+    {#if connection.status.kind === 'ready' && live?.problem}
+      <div class="failed" role="alert">
+        <h1>Minke could not load your sessions</h1>
+        <p>{live.problem}</p>
+      </div>
+    {:else if connection.status.kind !== 'failed'}
       <p role="status">Starting…</p>
     {:else}
       <div class="failed" role="alert">

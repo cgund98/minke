@@ -2,10 +2,9 @@
   import { Command, Dialog } from 'bits-ui'
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import { said, searchSessions, terms } from '../../mock/rules'
-  import { age, statusOf } from '../../state/status'
+  import { age, terms } from '../../state/status'
   import type { Session } from '../../state/types'
-  import { NAVBAR_LIMIT, type Workspace } from '../../state/workspace.svelte'
+  import { NAVBAR_LIMIT, type Found, type Workspace } from '../../state/workspace.svelte'
   import { excerpt, highlight } from './highlight'
 
   interface Props {
@@ -23,23 +22,39 @@
   let input = $state<HTMLElement | null>(null)
   const words = $derived(terms(text))
 
+  /** What was found last. It stays until the next answer is there. */
+  let found = $state.raw<{ text: string; project: string; items: Found[] }>()
+  const answered = $derived(found?.text === text && found.project === project)
+
+  $effect(() => {
+    if (!words.length) return
+    const asked = { text, project }
+    const canceled = new AbortController()
+    void Promise.resolve(workspace.search(text, project, canceled.signal)).then((items) => {
+      if (!canceled.signal.aborted) found = { ...asked, items }
+    })
+    return () => canceled.abort()
+  })
+
   const groups = $derived.by(() => {
-    if (words.length)
-      return [{ heading: '', items: searchSessions(workspace.sessions, text, project) }]
+    if (words.length) return [{ heading: '', items: found?.items ?? [] }]
+    const listed = (sessions: Session[]): Found[] =>
+      sessions.map((session) => ({ session, lines: workspace.lines(session) }))
     if (!project) {
       const recent = workspace.recent().filter((session) => session.id !== current?.id)
-      return [{ heading: 'Recent', items: recent.slice(0, NAVBAR_LIMIT) }]
+      return [{ heading: 'Recent', items: listed(recent.slice(0, NAVBAR_LIMIT)) }]
     }
     const archived = workspace.sessions.filter((s) => s.archived && s.project === project)
     return [
-      { heading: 'Older', items: workspace.listed(project, current).older },
-      { heading: 'Archived', items: archived }
+      { heading: 'Older', items: listed(workspace.listed(project, current).older) },
+      { heading: 'Archived', items: listed(archived) }
     ]
   })
   const total = $derived(groups.reduce((sum, { items }) => sum + items.length, 0))
 
   function show(next: boolean) {
     text = '' // The next search starts empty.
+    found = undefined
     open = next
   }
 
@@ -106,11 +121,11 @@
           />
         </div>
         <span class="sr" role="status">
-          {words.length ? `${total} ${total === 1 ? 'session' : 'sessions'}` : ''}
+          {words.length && answered ? `${total} ${total === 1 ? 'session' : 'sessions'}` : ''}
         </span>
         <Command.List>
           <Command.Viewport style="max-height: min(440px, 62vh); padding: 6px; overflow-y: auto">
-            {#if !total}
+            {#if !total && (!words.length || answered)}
               <p>{words.length ? `No sessions match “${text.trim()}”` : 'No sessions yet'}</p>
             {/if}
             {#each groups as { heading, items } (heading)}
@@ -120,8 +135,8 @@
                     <Command.GroupHeading class="group">{heading}</Command.GroupHeading>
                   {/if}
                   <Command.GroupItems>
-                    {#each items as session (session.id)}
-                      {const status = $derived(statusOf(session.state, session.sandbox))}
+                    {#each items as { session, lines } (session.id)}
+                      {const status = $derived(workspace.status(session))}
                       <Command.Item
                         class="item"
                         style="display: block; padding: 6px 10px 7px"
@@ -138,7 +153,7 @@
                           {/if}
                           <small>{facts(session)}</small>
                         </div>
-                        <div class="said">{@render marked(excerpt(said(session), words))}</div>
+                        <div class="said">{@render marked(excerpt(lines, words))}</div>
                       </Command.Item>
                     {/each}
                   </Command.GroupItems>

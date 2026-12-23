@@ -1,0 +1,195 @@
+// Package chat is what people do in the chats with the agents.
+package chat
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/db"
+	"github.com/cgund98/minke/backend/internal/domain/keyedlocks"
+)
+
+// contextUsageTimeout is how long an agent may take to say what fills its context.
+const contextUsageTimeout = 5 * time.Second
+
+// Service is what a person can do in a session's chat: read it, write to the
+// agent, and answer it. What follows from a change is the business of the
+// session's agent.Supervisor.
+type Service struct {
+	supervisors  *agent.SupervisorService
+	runtime      agent.Runtime
+	repository   Repository
+	transactions db.TransactionManager
+	logger       *slog.Logger
+
+	sending keyedlocks.Locks // Keeps the order of messages, and of choices, per session.
+}
+
+// Options is what a Service needs.
+type Options struct {
+	Supervisors  *agent.SupervisorService
+	Runtime      agent.Runtime
+	Repository   Repository
+	Transactions db.TransactionManager
+	Logger       *slog.Logger
+}
+
+// NewService returns a Service. It is usable once its Supervisors started.
+func NewService(opts Options) *Service {
+	return &Service{
+		supervisors: opts.Supervisors, runtime: opts.Runtime, repository: opts.Repository,
+		transactions: opts.Transactions, logger: opts.Logger,
+	}
+}
+
+// Chat returns the newest part of a session's chat. An event tells each change.
+func (s *Service) Chat(ctx context.Context, id string) (agent.ListSnapshot[agent.ChatRow], error) {
+	return s.supervisors.ChatRows(ctx, id)
+}
+
+// OlderItems returns the page of the chat that ends just before a cursor, and
+// where the page before that ends.
+func (s *Service) OlderItems(ctx context.Context, id string, before agent.PageCursor) ([]agent.ChatItem, *agent.PageCursor, error) {
+	history, err := s.historyOf(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return readOlderItems(ctx, history, before)
+}
+
+// FullItem returns one row of the chat with all of its output.
+func (s *Service) FullItem(ctx context.Context, id, key string) (agent.ChatItem, error) {
+	history, err := s.historyOf(ctx, id)
+	if err != nil {
+		return agent.ChatItem{}, err
+	}
+	return readFullItem(ctx, history, key)
+}
+
+func (s *Service) historyOf(ctx context.Context, id string) (history agent.ConversationHistory, err error) {
+	err = s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {
+		history = supervisor.History()
+		return nil
+	})
+	return history, err
+}
+
+// Search looks through every conversation, and starts no agent.
+func (s *Service) Search(ctx context.Context, words []string, limit int) ([]SearchMatch, error) {
+	return searchConversations(ctx, s.repository, s.runtime, s.logger, words, limit)
+}
+
+// Send accepts a message once it is stored. The same ID again changes nothing. A
+// running turn is interrupted for it.
+func (s *Service) Send(ctx context.Context, id string, m agent.Message) error {
+	if err := checkMessageSize(m); err != nil {
+		return err
+	}
+	defer s.sending.Lock(id)()
+	known := false
+	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) (err error) {
+		known, err = supervisor.CheckNewMessage(m.ID)
+		return err
+	})
+	if err != nil || known {
+		return err
+	}
+	if err := storeMessage(ctx, s.transactions, s.repository, id, m, time.Now()); err != nil {
+		return err
+	}
+	// It is stored, so it is accepted, also when the page that sent it is gone.
+	return s.supervisors.Do(context.WithoutCancel(ctx), id, func(supervisor *agent.Supervisor) error {
+		supervisor.Accept(m)
+		return nil
+	})
+}
+
+// Release sends every waiting message, also those that failed.
+func (s *Service) Release(ctx context.Context, id string) error {
+	defer s.sending.Lock(id)()
+	if err := s.supervisors.Do(ctx, id, func(*agent.Supervisor) error { return nil }); err != nil {
+		return err
+	}
+	if err := storeRelease(ctx, s.transactions, s.repository, id); err != nil {
+		return err
+	}
+	return s.supervisors.Do(context.WithoutCancel(ctx), id, func(supervisor *agent.Supervisor) error {
+		supervisor.ReleaseAll()
+		return nil
+	})
+}
+
+// Withdraw takes back a message that was not sent.
+func (s *Service) Withdraw(ctx context.Context, id string, message agent.MessageID) error {
+	defer s.sending.Lock(id)()
+	var withdrawn agent.WithdrawnMessage
+	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) (err error) {
+		withdrawn, err = supervisor.Withdraw(message)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	removeErr := s.repository.RemoveFromOutbox(context.WithoutCancel(ctx), message)
+	if removeErr == nil {
+		return nil
+	}
+	return errors.Join(removeErr, s.supervisors.Do(context.WithoutCancel(ctx), id, func(supervisor *agent.Supervisor) error {
+		supervisor.PutBack(withdrawn)
+		return nil
+	}))
+}
+
+// StopTurn ends the turn and holds waiting messages.
+func (s *Service) StopTurn(ctx context.Context, id string) error {
+	return s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {
+		supervisor.StopTurn(agent.HoldStopped)
+		return nil
+	})
+}
+
+// Answer decides who wins: it runs on the loop, so a second window gets an
+// *agent.AlreadyAnsweredError with what the first one chose.
+func (s *Service) Answer(ctx context.Context, id, requestID string, answer agent.Answer) error {
+	return s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {
+		return supervisor.Answer(requestID, answer)
+	})
+}
+
+// SetModelAndEffort applies from the next message on. A nil field stays as it is.
+func (s *Service) SetModelAndEffort(ctx context.Context, id string, model, effort *string) error {
+	defer s.sending.Lock(id)()
+	var chosen agent.ModelAndEffort
+	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {
+		chosen = supervisor.ModelAndEffort().With(model, effort)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.repository.UpdateModelAndEffort(ctx, id, chosen); err != nil {
+		return err
+	}
+	return s.supervisors.Do(context.WithoutCancel(ctx), id, func(supervisor *agent.Supervisor) error {
+		supervisor.SetModelAndEffort(chosen)
+		return nil
+	})
+}
+
+// ContextUsage asks an idle agent what fills its context.
+func (s *Service) ContextUsage(ctx context.Context, id string) ([]agent.ContextUsagePart, error) {
+	var running agent.RunningAgent
+	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) (err error) {
+		running, err = supervisor.IdleAgent()
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, contextUsageTimeout)
+	defer cancel()
+	return running.ContextUsage(ctx)
+}

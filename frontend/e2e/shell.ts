@@ -6,7 +6,11 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import { API_BINARY } from './build-api'
+
+/** Stands in for Claude's CLI. No test talks to a model. */
+const FAKE_CLAUDE = fileURLToPath(new URL('fake-claude.mjs', import.meta.url))
 
 interface Connection {
   origin: string
@@ -21,6 +25,10 @@ interface Connection {
 export class Shell {
   /** Everything the API wrote to stderr, for the report of a failed test. */
   log = ''
+  /** Name or path of the CLI, for the next start of the API. */
+  claudeCommand = FAKE_CLAUDE
+  /** What the person chooses in the system's folder picker, one after another. Then they cancel. */
+  readonly foldersToChoose: string[] = []
   #process?: ChildProcess
   #connection: Promise<Connection> = Promise.reject(new Error('not started'))
   #failNextStart = false
@@ -89,7 +97,21 @@ export class Shell {
     const log = this.#failNextStart ? '/dev/null/minke/api.log' : join(this.dir, 'api.log')
     this.#failNextStart = false
 
-    const child = spawn(API_BINARY, ['--allow-origin', this.origin, '--log-file', log])
+    const child = spawn(
+      API_BINARY,
+      [
+        '--allow-origin',
+        this.origin,
+        '--log-file',
+        log,
+        '--app-path',
+        this.dir,
+        '--claude-command',
+        this.claudeCommand
+      ],
+      // Never the person's own conversations.
+      { env: { ...process.env, CLAUDE_CONFIG_DIR: join(this.dir, 'claude') } }
+    )
     this.#process = child
     let lastLine = ''
     createInterface(child.stderr).on('line', (line) => {
@@ -133,6 +155,8 @@ export class Shell {
       case 'restart_api':
         if (!this.#process) this.start()
         return {}
+      case 'choose_folder':
+        return { value: this.foldersToChoose.shift() ?? null }
       default:
         return { error: `e2e/shell.ts does not know the command ${command}` }
     }

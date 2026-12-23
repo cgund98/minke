@@ -8,37 +8,58 @@ import (
 )
 
 func TestParse(t *testing.T) {
+	defaults := func(c Config) Config {
+		c.AppPath, c.DBSubpath, c.ClaudeCommand = "/minke", "db", "claude"
+		return c
+	}
 	tests := map[string]struct {
 		args    []string
+		env     map[string]string
 		want    Config
 		wantErr bool
 	}{
 		"sidecar": {
 			args: []string{"--allow-origin", "tauri://localhost", "--log-file", "/tmp/api.log"},
-			want: Config{Addr: "127.0.0.1:0", AllowedOrigins: []string{"tauri://localhost"}, LogFile: "/tmp/api.log"},
+			want: defaults(Config{Addr: "127.0.0.1:0", AllowedOrigins: []string{"tauri://localhost"}, LogFile: "/tmp/api.log"}),
 		},
 		"dev": {
 			args: []string{"--dev"},
-			want: Config{Dev: true, Addr: DevAddr, AllowedOrigins: []string{DevOrigin}},
+			want: defaults(Config{Dev: true, Addr: DevAddr, AllowedOrigins: []string{DevOrigin}}),
 		},
 		"dev elsewhere": {
 			args: []string{"--dev", "--addr", "127.0.0.1:5000", "--allow-origin", "http://127.0.0.1:5001"},
-			want: Config{Dev: true, Addr: "127.0.0.1:5000", AllowedOrigins: []string{"http://127.0.0.1:5001"}},
+			want: defaults(Config{Dev: true, Addr: "127.0.0.1:5000", AllowedOrigins: []string{"http://127.0.0.1:5001"}}),
 		},
 		"any origin":     {args: []string{"--allow-origin", "*"}, wantErr: true},
 		"all interfaces": {args: []string{"--addr", "0.0.0.0:5000"}, wantErr: true},
 		"no host":        {args: []string{"--addr", ":5000"}, wantErr: true},
 		"no port":        {args: []string{"--addr", "127.0.0.1"}, wantErr: true},
+		"paths from the environment": {
+			env:  map[string]string{"MINKE_APP_PATH": "/dev/../app", "MINKE_DB_SUBPATH": "data/db", "MINKE_CLAUDE_COMMAND": "/bin/claude"},
+			want: Config{Addr: "127.0.0.1:0", AppPath: "/app", DBSubpath: "data/db", ClaudeCommand: "/bin/claude"},
+		},
+		"a flag beats the environment": {
+			args: []string{"--app-path", "/flag", "--db-subpath", "store"},
+			env:  map[string]string{"MINKE_APP_PATH": "/env", "MINKE_DB_SUBPATH": "env"},
+			want: Config{Addr: "127.0.0.1:0", AppPath: "/flag", DBSubpath: "store", ClaudeCommand: "claude"},
+		},
+		"no app path":             {env: map[string]string{"MINKE_APP_PATH": ""}, wantErr: true},
+		"database outside of app": {args: []string{"--db-subpath", "../db"}, wantErr: true},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := Parse(tt.args, io.Discard)
+			env := tt.env
+			if env == nil {
+				env = map[string]string{"MINKE_APP_PATH": "/minke"}
+			}
+			got, err := Parse(tt.args, func(name string) string { return env[name] }, io.Discard)
 			if tt.wantErr {
 				require.Error(t, err)
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
+			require.Equal(t, got.AppPath+"/"+got.DBSubpath, got.DBPath())
 		})
 	}
 }

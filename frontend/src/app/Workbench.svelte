@@ -1,13 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import Chat from '../features/chat/Chat.svelte'
+  import SampleChat from '../features/chat/SampleChat.svelte'
+  import IssuePopup from '../features/issues/IssuePopup.svelte'
   import Navbar from '../features/navbar/Navbar.svelte'
   import SearchPalette from '../features/navbar/SearchPalette.svelte'
   import NewSessionPage from '../features/new-session/NewSession.svelte'
   import { focusBranch, focusTab } from '../features/sidebar/focus'
   import Sidebar from '../features/sidebar/Sidebar.svelte'
   import Settings from '../features/settings/Settings.svelte'
+  import { SampleWorkspace } from '../mock/workspace.svelte'
   import { NewSession } from '../state/draft.svelte'
+  import { LiveSession } from '../state/live-session.svelte'
+  import { LiveWorkspace } from '../state/live-workspace.svelte'
   import { Route } from '../state/route.svelte'
   import { NAVBAR_WIDTH, SidebarSize, type WindowId } from '../state/sidebar.svelte'
   import type { Session } from '../state/types'
@@ -30,6 +35,12 @@
     const wanted = route.page.kind === 'session' ? workspace.find(route.page.id) : undefined
     return wanted ?? workspace.recent()[0]
   })
+  // Only sample sessions have a sidebar: the API knows nothing of worktrees and Git yet.
+  const sample = $derived.by(() => {
+    if (!(workspace instanceof SampleWorkspace) || !session) return undefined
+    const found = workspace.find(session.id)
+    return found && { workspace, session: found }
+  })
   const project = $derived.by(() => {
     const wanted = route.page.kind === 'new' ? route.page.project : ''
     return workspace.projects.includes(wanted) ? wanted : ''
@@ -37,22 +48,22 @@
 
   // Lives as long as the new-session screen does. Leaving it discards what was entered.
   const isNew = $derived(!session)
-  const starting = $derived(isNew ? new NewSession() : undefined)
+  const starting = $derived(isNew ? new NewSession(workspace.choice) : undefined)
 
   const size = new SidebarSize()
-  const sidebarOpen = $derived(!!session?.sidebar.open)
+  const sidebarOpen = $derived(!!sample?.session.sidebar.open)
   /** The sidebar covers the chat. */
   const covered = $derived(sidebarOpen && size.fills)
 
   /** Opens a window beside the chat, ready for the keyboard. */
   function show(id: WindowId) {
-    session?.sidebar.show(id)
+    sample?.session.sidebar.show(id)
     void (id === 'branch' ? focusBranch() : focusTab(id))
   }
 
   async function toggleSidebar(on: boolean) {
-    if (!session) return
-    session.sidebar.open = on
+    if (!sample) return
+    sample.session.sidebar.open = on
     if (!on) size.filled = false
     await tick()
     document.querySelector<HTMLElement>(`[aria-label="${on ? 'Hide' : 'Show'} sidebar"]`)?.focus()
@@ -74,14 +85,21 @@
     else route.openNew(from.project)
   }
 
-  function archive(gone: Session) {
-    workspace.archive(gone)
-    leave(gone)
+  async function archive(gone: Session) {
+    if (await workspace.archive(gone)) leave(gone)
   }
 
-  function remove(gone: Session) {
-    workspace.remove(gone)
-    leave(gone)
+  async function remove(gone: Session) {
+    if (await workspace.remove(gone)) leave(gone)
+  }
+
+  /** Starts the session that is being set up, or returns why it cannot start. */
+  async function start(from: NewSession): Promise<string> {
+    const started = await workspace.start(project, from)
+    if (typeof started === 'string') return started
+    // The person may have gone elsewhere meanwhile.
+    if (starting === from) open(started)
+    return ''
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -116,19 +134,27 @@
     <!-- Hidden, not gone, so that it keeps its place. -->
     <div class="page chat" hidden={covered}>
       {#key session.id}
-        <Chat
-          {workspace}
-          {session}
-          onwindow={show}
-          onsidebar={() => toggleSidebar(true)}
-          onarchive={() => archive(session)}
-          ondelete={() => remove(session)}
-        />
+        {#if sample}
+          <SampleChat
+            {...sample}
+            onwindow={show}
+            onsidebar={() => toggleSidebar(true)}
+            onarchive={() => archive(session)}
+            ondelete={() => remove(session)}
+          />
+        {:else if workspace instanceof LiveWorkspace && session instanceof LiveSession}
+          <Chat
+            {workspace}
+            {session}
+            onarchive={() => archive(session)}
+            ondelete={() => remove(session)}
+          />
+        {/if}
       {/key}
     </div>
-    {#if sidebarOpen}
+    {#if sample && sidebarOpen}
       {#key session.id}
-        <Sidebar {workspace} {session} {size} onclose={() => toggleSidebar(false)} />
+        <Sidebar {...sample} {size} onclose={() => toggleSidebar(false)} />
       {/key}
     {/if}
   {:else if starting}
@@ -142,11 +168,13 @@
           route.openNew(next)
         }}
         onopen={open}
-        onstart={() => open(workspace.start(project, starting))}
+        onstart={() => start(starting)}
       />
     </div>
   {/if}
 </div>
+
+{#if workspace instanceof LiveWorkspace}<IssuePopup {workspace} />{/if}
 
 <SearchPalette
   {workspace}

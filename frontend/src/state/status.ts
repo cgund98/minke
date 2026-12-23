@@ -1,4 +1,6 @@
-import type { Changes, Session, SessionState } from './types'
+import type { Schemas } from '../api/events'
+import { shortError } from './session-error'
+import type { Changes, SessionState } from './types'
 
 export type Mark = 'needs' | 'working' | 'done'
 
@@ -52,12 +54,6 @@ export function statusOf(state: SessionState, sandbox: string): Status {
   }
 }
 
-/** Waiting for the person, or running. Such a session is never hidden. */
-export function isPressing(session: Session): boolean {
-  const mark = statusOf(session.state, session.sandbox).mark
-  return mark === 'needs' || mark === 'working'
-}
-
 /** "3 files". The plural adds an s. */
 export const many = (count: number, one: string): string =>
   `${count} ${count === 1 ? one : `${one}s`}`
@@ -87,4 +83,32 @@ export function age(since: number, now = Date.now()): string {
 export function elapsed(since: number, now = Date.now()): string {
   const seconds = Math.max(0, Math.floor((now - since) / 1000))
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+}
+
+/** The words to search for. */
+export const terms = (text: string): string[] => text.toLowerCase().split(/\s+/).filter(Boolean)
+
+/** The same for a session of the API. */
+export function liveStatus(
+  summary?: Schemas['SessionSummary'],
+  issue?: Schemas['AppIssue']
+): Status {
+  if (!summary) return { text: 'Idle' }
+  const needs = (text: string): Status => ({ mark: 'needs', label: 'Needs you', text })
+  if (summary.openRequests) return needs('Waiting for your answer')
+  const error = shortError(summary, issue)
+  if (error) return needs(error)
+  switch (summary.status) {
+    case 'needs_you':
+      return needs('Message not delivered')
+    case 'working':
+      return {
+        mark: 'working',
+        label: 'Working',
+        text: summary.retrying ? 'Trying again' : 'Working'
+      }
+    case 'setting_up':
+      return { mark: 'working', label: 'Starting', text: summary.activity ?? 'Starting' }
+  }
+  return { text: summary.hold ? 'Stopped' : 'Idle' }
 }

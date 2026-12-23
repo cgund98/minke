@@ -1,6 +1,9 @@
 package events
 
-import "sync"
+import (
+	"sync"
+	"sync/atomic"
+)
 
 // queueCapacity is how many events wait for one subscriber before it loses the
 // oldest.
@@ -36,6 +39,7 @@ func (b *Bus) Publish(event Event) {
 		// The reader may empty the queue at any moment, so this must not wait.
 		select {
 		case <-subscription.queue:
+			subscription.missed.Store(true)
 		default:
 		}
 		// There is room now, because only Publish adds events, under the lock.
@@ -55,9 +59,14 @@ func (b *Bus) Subscribe() *Subscription {
 
 // Subscription is one subscriber's own queue of events.
 type Subscription struct {
-	bus   *Bus
-	queue chan Event
+	bus    *Bus
+	queue  chan Event
+	missed atomic.Bool
 }
+
+// Missed reports whether events were dropped since the last call. More events
+// always follow a dropped one, so it is enough to ask after each.
+func (s *Subscription) Missed() bool { return s.missed.Swap(false) }
 
 // Events returns the queue. It is never closed, so a reader needs another
 // reason to stop, such as its context.

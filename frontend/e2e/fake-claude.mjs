@@ -9,9 +9,6 @@
 //   limit  fails because of a usage limit, which ends in an hour
 //   retry  says that it tries a failed request again, and works until it is interrupted
 //   crash  ends in the middle of its turn
-//
-// backend/tests/api/fake_claude_test.go does the same for the API tests, without the failures: change
-// both together.
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'

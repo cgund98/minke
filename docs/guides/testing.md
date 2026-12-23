@@ -89,6 +89,7 @@ func TestHealth(t *testing.T) {
 - `startServer` gives each test a process and files of its own. At the end the process must exit cleanly, and its log is printed if the test failed.
 - `decode` refuses fields that the type in `api/v1` does not have.
 - The binary is built with the race detector. A race makes it exit with an error, which fails the test.
+- Claude is `backend/tests/api/fake_claude_test.go`, which does what the first word of a message says, such as `say`, `ask`, or `crash`. The test binary itself acts as the CLI. It writes a transcript as Claude's CLI does, and continues it when a conversation is resumed.
 - Go caches test results and cannot see that a test depends on a binary it built. `startServer` works around that, so always start the server through it.
 
 ## End-to-end tests

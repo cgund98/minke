@@ -88,5 +88,5 @@ Stopping the API stops its agents: it interrupts each one, closes its input, wai
 - `backend/internal/domain/agent/decide_test.go` covers the rules. `outbox_test.go`, `conversation_reading_test.go`, `chat_items_test.go`, and `chat_rows_test.go` beside it cover the other functions.
 - `supervisor_service_test.go` and `overview_service_test.go` there, and `backend/internal/domain/chat/service_test.go`, cover whole flows, among them the agent's death at every step. They share the scripted agent in `backend/internal/domain/agent/agenttest/`.
 - `backend/internal/adapters/claude/` has tests for the protocol, the transcripts, and the end of the process, with a scripted CLI.
-- `backend/tests/api/chat_test.go` covers the real API with a scripted CLI: chat, approval, stop, shutdown, and `kill -9`.
+- `backend/tests/api/chat_test.go` covers the real API with a scripted CLI: chat, approval, stop, a crash of the CLI, shutdown, a restart, and `kill -9`.
 - Not automated: the real CLI. Not verified at all: what it sends at a real usage limit, and so the time at which one ends.

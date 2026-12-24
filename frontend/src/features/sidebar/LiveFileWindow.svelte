@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
   import FileWindow from './FileWindow.svelte'
   import { MISSING } from './windows'
@@ -8,7 +9,12 @@
 
   const live = $derived(session.file(path))
   // A window behind another one is not on the page, so this ends when it is covered.
-  $effect(() => live.follow())
+  // Before the effects of FileWindow, which may ask to read again. Untracked, or every new version
+  // would start this over, without the wait.
+  $effect.pre(() => {
+    const file = live
+    return untrack(() => file.follow())
+  })
 
   const view = $derived(live.view)
   const file = $derived.by(() => {
@@ -33,4 +39,11 @@
   })
 </script>
 
-<FileWindow sidebar={session.sidebar} branch={session.branch} {path} {file} {instead} />
+<FileWindow
+  sidebar={session.sidebar}
+  branch={session.branch}
+  {path}
+  {file}
+  {instead}
+  refresh={() => live.refresh()}
+/>

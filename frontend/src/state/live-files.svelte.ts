@@ -7,8 +7,8 @@ type FolderContent = Schemas['FolderContent']
 /** The folders of a worktree that were read. The top one has an empty path. */
 export class LiveFiles {
   readonly folders = new SvelteMap<string, FolderContent>()
-  /** Why the last folder could not be read. */
-  problem = $state('')
+  /** Why a folder could not be read the last time. */
+  readonly problems = new SvelteMap<string, string>()
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
   readonly #reads = new Map<string, number>()
   readonly #read: (folder: string) => Promise<Answer<FolderContent>>
@@ -21,9 +21,10 @@ export class LiveFiles {
   async load(folder: string): Promise<void> {
     const read = (this.#reads.get(folder) ?? 0) + 1
     this.#reads.set(folder, read)
-    const { data, problem = '' } = await this.#read(folder)
+    const { data, problem } = await this.#read(folder)
     if (read !== this.#reads.get(folder)) return // Another one has begun since.
-    this.problem = problem
+    if (problem) this.problems.set(folder, problem)
+    else this.problems.delete(folder)
     if (data) this.folders.set(folder, data)
   }
 }

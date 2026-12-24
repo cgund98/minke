@@ -1,6 +1,6 @@
 <script lang="ts">
   import { DropdownMenu, ToggleGroup } from 'bits-ui'
-  import { tick, type Snippet } from 'svelte'
+  import { tick, untrack, type Snippet } from 'svelte'
   import Counts from '../../components/ui/Counts.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import type { Branch } from '../../state/branch.svelte'
@@ -23,11 +23,13 @@
     file?: FileText
     /** Said in place of the file, such as that it is missing. */
     instead?: string
+    /** Reads the file again. Ends once that is on the page. */
+    refresh?: () => Promise<void>
     /** Menu items above the others. */
     actions?: Snippet
   }
 
-  let { sidebar, branch, path, file, instead, actions }: Props = $props()
+  let { sidebar, branch, path, file, instead, refresh, actions }: Props = $props()
 
   const change = $derived(branch.all.find((each) => each.path === path))
   const markdown = $derived(languageOf(path) === 'md' && !!file && !file.excerpt)
@@ -60,11 +62,21 @@
     else body.scrollTop += place.getBoundingClientRect().top - body.getBoundingClientRect().top - 12
   }
 
-  // A link has asked for a line. The file may still be loading.
+  // A link has asked for a line. The file may not be there yet, and what is shown may be older
+  // than the link.
+  const hasFile = $derived(!!file)
   $effect(() => {
-    if (sidebar.place?.path !== path || !file || !body) return
-    scrollTo(sidebar.place.line ?? 1)
-    sidebar.place = undefined
+    const { place } = sidebar
+    if (place?.path !== path || !hasFile || !body) return
+    let isOver = false
+    void (async () => {
+      await untrack(() => refresh?.())
+      await tick()
+      if (isOver) return
+      scrollTo(place.line ?? 1)
+      sidebar.place = undefined
+    })()
+    return () => (isOver = true)
   })
 
   function open(place: FilePlace) {

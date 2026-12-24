@@ -13,6 +13,7 @@ export class LiveFile {
   problem = $state('')
   /** Whether the file was gone the last time, although it is still shown. */
   #missed = false
+  #look?: () => Promise<void>
   readonly #read: (unless?: string) => Promise<Answer<WorktreeFile>>
 
   /** `read` answers with nothing at all while the file still has the version `unless`. */
@@ -20,26 +21,40 @@ export class LiveFile {
     this.#read = read
   }
 
+  /**
+   * Reads the file at once while it is followed, and ends with the answer. A read that has begun
+   * before does not count.
+   */
+  async refresh(): Promise<void> {
+    await this.#look?.()
+  }
+
   /** Reads the file now, and again and again while the page can be seen. Returns what ends it. */
   follow(): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined
+    let last = 0
     let isReading = false
     let isOver = false
     const look = async () => {
       clearTimeout(timer)
-      if (isOver || isReading || document.hidden) return
+      if (isOver || document.hidden) return
+      const read = ++last
       isReading = true
       const answer = await this.#read(this.view?.version)
+      if (isOver || read !== last) return
       isReading = false
-      if (isOver) return
       this.#take(answer)
       timer = setTimeout(look, POLL_MS)
     }
-    const onvisible = () => void look()
+    const onvisible = () => {
+      if (!isReading) void look()
+    }
+    this.#look = look
     document.addEventListener('visibilitychange', onvisible)
     void look()
     return () => {
       isOver = true
+      if (this.#look === look) this.#look = undefined
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onvisible)
     }

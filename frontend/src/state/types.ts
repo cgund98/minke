@@ -99,6 +99,8 @@ export interface TreeEntry {
   entries?: TreeEntry[]
   /** The folder has more than its entries. */
   truncated?: boolean
+  /** Why its entries are not known. */
+  problem?: string
 }
 
 /** How much changed in one file. */

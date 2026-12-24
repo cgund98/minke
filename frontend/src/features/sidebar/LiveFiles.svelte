@@ -19,7 +19,8 @@
       const path = folder ? `${folder}/${name}` : name
       if (!isFolder || !sidebar.toggled.has(folderKey(path))) return { path, name, isFolder }
       const truncated = files.folders.get(path)?.truncated
-      return { path, name, isFolder, truncated, entries: entriesOf(path) }
+      const problem = files.problems.get(path)
+      return { path, name, isFolder, truncated, problem, entries: entriesOf(path) }
     })
   }
 
@@ -52,6 +53,6 @@
   tree={tree ?? []}
   truncated={files.folders.get('')?.truncated}
   {marks}
-  instead={tree ? 'There are no files here.' : files.problem || 'Loading…'}
+  instead={tree ? 'There are no files here.' : files.problems.get('') || 'Loading…'}
   onfolder={load}
 />

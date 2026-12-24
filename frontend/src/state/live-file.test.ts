@@ -99,3 +99,19 @@ test('keeps what it shows when a request fails, and goes on', async () => {
   expect(file.view?.text).toBe('two')
   expect(file.problem).toBe('')
 })
+
+test('a refresh reads at once, and does not count what was asked before', async () => {
+  const answers: ((file: Answer<File>) => void)[] = []
+  read.mockImplementation(() => new Promise((resolve) => answers.push(resolve)))
+  await next()
+  let isDone = false
+  void file.refresh().then(() => (isDone = true))
+  answers[0]!({ data: text('old') })
+  await vi.advanceTimersByTimeAsync(0)
+  expect([file.view?.text, isDone]).toEqual(['one', false])
+  answers[1]!({ data: text('new') })
+  await vi.advanceTimersByTimeAsync(0)
+  expect([file.view?.text, isDone]).toEqual(['new', true])
+  await next()
+  expect(read).toHaveBeenCalledTimes(4)
+})

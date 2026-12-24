@@ -34,6 +34,19 @@ test('code in a link is part of that link', () => {
   expect(screen.getByRole('link').title).toBe('b.md')
 })
 
+test('a picture in a link is part of that link', () => {
+  const onfile = vi.fn()
+  render(Prose, { text: '[![Shot](shot.png)](guide.md)', path: 'a.md', onfile })
+  screen.getByRole('link', { name: 'Shot' }).click()
+  expect(onfile.mock.calls).toEqual([[{ path: 'guide.md', line: undefined }]])
+})
+
+test('shows the deepest text that is read as Markdown', () => {
+  const text = Array.from({ length: 29 }, (_, index) => `${'  '.repeat(index)}- a`).join('\n')
+  render(Prose, { text })
+  expect(screen.getAllByRole('listitem')).toHaveLength(29)
+})
+
 test('in a file, only links are links', () => {
   render(Prose, { text: '[a](b.md) `src/a.ts`', path: 'docs/a.md', onfile: vi.fn() })
   expect(screen.getByRole('link').title).toBe('docs/b.md')

@@ -43,7 +43,7 @@ In what Claude writes, these open a file:
 | Code in a sentence that has a slash and a file extension | `src/a.ts`, `src/a.ts:12` |
 
 - Paths start at the top of the worktree. Full paths count if they are in the worktree of the session.
-- With a line, the window scrolls there.
+- With a line, the file is read again, and then the window scrolls there.
 - A path that leads out of the worktree is no link, and neither is a web address.
 - Nobody checks whether the file exists. If it does not, its window says so, and shows it once it is written.
 
@@ -51,7 +51,9 @@ In a Markdown file, links start in the folder of that file, or at the top with a
 
 ## Markdown
 
-Files that end in `.md` or `.markdown` are rendered, with a switch to their source. Files and chats use the same parser, for Markdown as GitHub writes it. HTML shows as text, comments are left out, and a picture is a link to its file.
+Files that end in `.md` or `.markdown` are rendered, with a switch to their source. Files and chats use the same parser, for Markdown as GitHub writes it. HTML shows as text, comments are left out, and a picture is a link to its file. In a link, everything belongs to that link.
+
+Markdown that would freeze or crash the window shows as plain text: more than about 30 lists in each other, or thousands of `*`, `_`, and `[` in one paragraph.
 
 ## Verification
 

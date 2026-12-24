@@ -18,7 +18,10 @@
 
   let { text, path, chatIn, onfile }: Props = $props()
 
-  const blocks = $derived(parse(text))
+  // A chat makes new messages for every piece that Claude writes. Most have the same text, and
+  // then this stops them from being parsed again.
+  const same = $derived(text)
+  const blocks = $derived(parse(same))
   const source = $derived({ path, folder: chatIn })
   const linked = (to: string) => (onfile ? fileOfLink(to, source) : undefined)
   const named = (code: string) =>
@@ -46,9 +49,10 @@
       </em>{:else if span.kind === 'deleted'}<del>
         {@render marked(span.spans, inLink)}
       </del>{:else if span.kind === 'break'}<br />{:else if span.kind === 'link'}{const place =
-        $derived(linked(span.to))}{#if place}{@render file(place, span.spans)}{:else}<span
-          title={span.to}
-        >
+        $derived(inLink ? undefined : linked(span.to))}{#if place}{@render file(
+          place,
+          span.spans
+        )}{:else}<span title={span.to}>
           {@render marked(span.spans, true)}
         </span>{/if}{/if}{/each}
 {/snippet}

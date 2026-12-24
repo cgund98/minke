@@ -81,3 +81,35 @@ test('a footnote shows its name in both places', () => {
     { spans: [text('[1] '), text('b')] }
   ])
 })
+
+test('only comments are left out, not the text around them', () => {
+  expect(parse('<!-- a --> Hello <!-- b -->')).toMatchObject([paragraph('Hello')])
+  expect(parse('a <!-- b --> c')).toMatchObject([{ spans: [text('a '), text(' c')] }])
+})
+
+test.each([
+  ['many list items in one line', '- '.repeat(2_000) + 'a'],
+  ['many quotes in one line', '>'.repeat(4_000) + 'a'],
+  ['many numbers in one line', '1. '.repeat(2_000) + 'a'],
+  ['lists that go in over many lines', items(40)],
+  ['marks in marks', '*a '.repeat(300) + 'a*'.repeat(300)],
+  ['many marks', '*a_ '.repeat(10_000)],
+  ['many stars', '*'.repeat(100_000)],
+  ['many links', '[a]('.repeat(50_000)]
+])('text with %s is shown as it is', (_, text) => {
+  const start = performance.now()
+  expect(parse(text)).toEqual([{ kind: 'code', line: 1, language: '', lines: text.split('\n') }])
+  // Reading them takes from several seconds to forever.
+  expect(performance.now() - start).toBeLessThan(2_000)
+})
+
+test('long texts and deep lists are still read', () => {
+  expect(parse('Some *text* with [a link](a.md).\n\n'.repeat(1_000))).toHaveLength(1_000)
+  expect(parse(items(25))[0]?.kind).toBe('list')
+  expect(parse(`a\n\n${'- '.repeat(40)}`)[1]?.kind).toBe('rule')
+})
+
+/** Lists in lists, a line for each. */
+function items(depth: number): string {
+  return Array.from({ length: depth }, (_, index) => `${'  '.repeat(index)}- a`).join('\n')
+}

@@ -39,7 +39,7 @@
 </script>
 
 {#snippet list(entries: TreeEntry[], depth: number, truncated = false)}
-  {#each entries as { path, name, isFolder, entries: inside, truncated: more } (path)}
+  {#each entries as { path, name, isFolder, entries: inside, truncated: more, problem } (path)}
     {#if isFolder}
       <Collapsible.Root bind:open={() => isOpen(path), () => toggle(path)}>
         <Collapsible.Trigger>
@@ -53,7 +53,7 @@
           <!-- A closed folder may hold thousands of rows. -->
           {#if isOpen(path)}
             {#if inside?.length}{@render list(inside, depth + 1, more)}
-            {:else}<p style:--depth={depth + 1}>{inside ? 'Empty' : 'Loading…'}</p>{/if}
+            {:else}<p style:--depth={depth + 1}>{inside ? 'Empty' : problem || 'Loading…'}</p>{/if}
           {/if}
         </Collapsible.Content>
       </Collapsible.Root>

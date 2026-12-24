@@ -61,6 +61,13 @@ test('opens a path at its line, and keeps the place when the file changes', asyn
   await write('src/a.ts', lines(400).replace('line301 = 0', 'line301 = 1'))
   await expect(sidebar(page).getByText('const line301 = 1', { exact: true })).toBeInViewport()
   await expect(line(300)).toBeInViewport()
+
+  // The window still has the text from before.
+  await write('src/a.ts', 'short\n')
+  await expect(sidebar(page).getByText('short')).toBeVisible()
+  await write('src/a.ts', lines(400))
+  await chat.getByRole('link', { name: 'src/a.ts:300' }).click()
+  await expect(line(300)).toBeInViewport()
 })
 
 test('reads a file only while its tab is in front', async ({ page, shell, repository }) => {

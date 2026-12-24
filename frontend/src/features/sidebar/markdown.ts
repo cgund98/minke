@@ -32,15 +32,49 @@ export type Block = { line: number } & (
 
 type Definitions = Map<string, Definition>
 
-/** `line` counts from 1, in the source. */
+/**
+ * How deep parts can be inside each other. More overflows the stack, here or on the page. A list
+ * counts twice, because of its items.
+ */
+const MAX_DEPTH = 60
+/** A line that starts with so many quotes and list items that reading it takes seconds. */
+const TOO_DEEP = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))){100}/m
+/** With this many marks in one paragraph, reading takes about a sixth of a second. */
+const MAX_MARKS = 4_000
+
+/**
+ * `line` counts from 1, in the source. Text that would freeze or crash the window is returned as
+ * it is, in one block.
+ */
 export function parse(text: string): Block[] {
+  if (!TOO_DEEP.test(text) && !hasTooManyMarks(text)) {
+    try {
+      return read(text)
+    } catch {
+      // Too deep in a way that does not show in one line.
+    }
+  }
+  return [{ kind: 'code', line: 1, language: '', lines: text.split(/\r?\n/) }]
+}
+
+/** The time for a paragraph grows with the square of its marks, so many small ones are fine. */
+function hasTooManyMarks(text: string): boolean {
+  let total = 0
+  for (const paragraph of text.split(/\n[ \t\r]*\n/)) {
+    const marks = paragraph.match(/[*_[]/g)?.length ?? 0
+    total += marks * marks
+  }
+  return total > MAX_MARKS * MAX_MARKS
+}
+
+function read(text: string): Block[] {
   const { front, rest } = splitFrontMatter(text)
   const tree = fromMarkdown(rest, {
     extensions: [gfm()],
     mdastExtensions: [gfmFromMarkdown()]
   })
   const definitions: Definitions = new Map()
-  collect(tree, definitions)
+  collect(tree, definitions, 0)
   return [...front, ...blocksOf(tree.children, definitions)]
 }
 
@@ -55,10 +89,12 @@ function splitFrontMatter(text: string): { front: Block[]; rest: string } {
   }
 }
 
-function collect(node: Nodes, definitions: Definitions): void {
+/** Finds what links refer to by name. Throws when the parts are too deep. */
+function collect(node: Nodes, definitions: Definitions, depth: number): void {
+  if (depth > MAX_DEPTH) throw new RangeError('too deep')
   if (node.type === 'definition' && !definitions.has(node.identifier))
     definitions.set(node.identifier, node)
-  if ('children' in node) for (const child of node.children) collect(child, definitions)
+  if ('children' in node) for (const child of node.children) collect(child, definitions, depth + 1)
 }
 
 const blocksOf = (nodes: RootContent[], definitions: Definitions): Block[] =>
@@ -86,10 +122,10 @@ function blockOf(node: RootContent, definitions: Definitions): Block[] {
     }
     case 'thematicBreak':
       return [{ kind: 'rule', line }]
-    case 'html':
-      return isComment(node.value)
-        ? []
-        : [{ kind: 'text', line, spans: [{ kind: 'text', text: node.value }] }]
+    case 'html': {
+      const text = withoutComments(node.value).trim()
+      return text ? [{ kind: 'text', line, spans: [{ kind: 'text', text }] }] : []
+    }
     case 'footnoteDefinition': {
       const note: Span = { kind: 'text', text: `[${node.label ?? node.identifier}] ` }
       const [first, ...rest] = blocksOf(node.children, definitions)
@@ -149,8 +185,10 @@ function spanOf(node: PhrasingContent, definitions: Definitions): Span[] {
       return pictureOf(definitions.get(node.identifier)?.url ?? '', node.alt)
     case 'footnoteReference':
       return [{ kind: 'text', text: `[${node.label ?? node.identifier}]` }]
-    case 'html':
-      return isComment(node.value) ? [] : [{ kind: 'text', text: node.value }]
+    case 'html': {
+      const text = withoutComments(node.value)
+      return text ? [{ kind: 'text', text }] : []
+    }
   }
 }
 
@@ -158,4 +196,13 @@ const pictureOf = (to: string, alt?: string | null): Span[] => [
   { kind: 'link', to, spans: [{ kind: 'text', text: alt || to }] }
 ]
 
-const isComment = (html: string) => /^\s*<!--[^]*-->\s*$/.test(html)
+/** Not one regular expression: that would be slow for many comments that never end. */
+const withoutComments = (html: string) =>
+  html
+    .split('<!--')
+    .map((part, index) => {
+      if (!index) return part
+      const end = part.indexOf('-->')
+      return end < 0 ? `<!--${part}` : part.slice(end + 3)
+    })
+    .join('')

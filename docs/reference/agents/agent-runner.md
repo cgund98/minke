@@ -1,6 +1,6 @@
 # Agent runner
 
-How Minke runs an agent CLI for each session, and what it does with messages, approvals, and failures. [Architecture](../concepts/architecture.md#agents) explains why. The routes and types are in `openapi/openapi.json`, under Chat.
+How Minke runs an agent CLI for each session, and what it does with messages, approvals, and failures. [Architecture](../../concepts/architecture.md#agents) explains why. The routes and types are in `openapi/openapi.json`, under Chat.
 
 The only CLI so far is Claude Code. The chat in the UI is built on this.
 
@@ -14,13 +14,13 @@ The only CLI so far is Claude Code. The chat in the UI is built on this.
 
 `chat.Service` stores what people ask for, then tells the session's `Supervisor` through `SupervisorService.Do`. `agent` knows nothing of `chat`. The Supervisors report to `OverviewService`, and each change of a chat to a `ChatPublisher`: `chat.EventPublisher` makes the event of it. The services only say what happens in which order. The rules are functions that get what they need as arguments: `messages.go` and `conversation_reading.go` in `chat/`, and `outbox.go`, `requests.go`, `conversation_reading.go`, `chat_items.go`, `chat_rows.go`, `stored_session.go`, and `decide.go` in `agent/`.
 
-The sessions themselves, each with its [project](projects.md) and sandbox, belong to `backend/internal/domain/session/`.
+The sessions themselves, each with its [project](../projects/projects.md) and sandbox, belong to `backend/internal/domain/session/`.
 
 ## One loop per session
 
 `SupervisorService` has a `Supervisor` for each session that is in use. Its loop holds what people asked for and what is known to be true, and after every change `DecideNextAction` compares the two and names one action. That function has no side effects, so the order of the rules is tested as a table.
 
-A session's agent starts with its first message, not before. The Supervisor starts the [sandbox](sandbox.md), then the CLI, then sends. An agent with nothing to do for 10 minutes is stopped, and the next message resumes its conversation.
+A session's agent starts with its first message, not before. The Supervisor starts the [sandbox](../sandboxes/sandbox.md), then the CLI, then sends. An agent with nothing to do for 10 minutes is stopped, and the next message resumes its conversation.
 
 ## Messages
 
@@ -83,7 +83,7 @@ After a cut turn, `POST .../turn/continue` asks the agent to go on.
 
 ## Approvals
 
-In a [container](sandbox.md), an agent uses its tools without asking: the container is what [protects the computer](../concepts/security.md#what-an-agent-can-do). Only its questions to the person still wait for an answer, and what the CLI itself always asks about.
+In a [container](../sandboxes/sandbox.md), an agent uses its tools without asking: the container is what [protects the computer](../../concepts/security.md#what-an-agent-can-do). Only its questions to the person still wait for an answer, and what the CLI itself always asks about.
 
 On this computer, the CLI asks Minke before a tool runs. The first answer counts, whichever window it came from.
 
@@ -95,7 +95,7 @@ The CLI's transcript is the record of a conversation; Minke stores no copy. The 
 
 - `GET .../chat` without `before` returns the newest page and a head, which holds the status, the open requests, and what waits. With `before`, it returns an older page.
 - `GET /api/v1/overview` returns the state of all sessions.
-- [Events](events.md#keep-a-list-up-to-date) tell what changes in either.
+- [Events](../api/events.md#keep-a-list-up-to-date) tell what changes in either.
 
 ### Tool calls
 
@@ -116,17 +116,17 @@ A row of the chat has the facts of a call that fit on a line, and only the start
 
 ## Claude Code
 
-`backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `bypassPermissions` in a container, and `manual` on this computer. A question outside every chat, such as for a [commit message](branches.md#messages-by-claude), gets a CLI of its own that ends with the answer.
+`backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `bypassPermissions` in a container, and `manual` on this computer. A question outside every chat, such as for a [commit message](../projects/branches.md#messages-by-claude), gets a CLI of its own that ends with the answer.
 
 - The command is `claude` on the `PATH`, unless `--claude-command` or `MINKE_CLAUDE_COMMAND` names another. A packaged app started from Finder has a short `PATH`, and may not find it.
 - It uses the user's own configuration folder and sign-in.
 - It keeps the transcript of a subagent beside the conversation's, in `<conversation>/subagents/`, with a file that names the call that started it.
 - It was tried with version 2.1.357.
-- `--append-system-prompt` tells Claude that it is not in a terminal, and how to [show a picture](files.md#pictures). It is the only thing that Minke adds to the CLI's own instructions.
+- `--append-system-prompt` tells Claude that it is not in a terminal, and how to [show a picture](../projects/files.md#pictures). It is the only thing that Minke adds to the CLI's own instructions.
 
 ## Shutdown
 
-The window [asks first](local-api.md#quitting). Stopping the API stops its agents: it interrupts each one, closes its input, waits up to 1.5 seconds, then ends the process and everything it started. Whatever else Minke was waiting for from the agent is given up. The agents get 3 of the 5 seconds that the API takes to stop, and their sandboxes the rest. After `kill -9`, the next start ends what is left before it opens the session.
+The window [asks first](../api/local-api.md#quitting). Stopping the API stops its agents: it interrupts each one, closes its input, waits up to 1.5 seconds, then ends the process and everything it started. Whatever else Minke was waiting for from the agent is given up. The agents get 3 of the 5 seconds that the API takes to stop, and their sandboxes the rest. After `kill -9`, the next start ends what is left before it opens the session.
 
 ## Verification
 

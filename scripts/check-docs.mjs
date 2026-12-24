@@ -13,21 +13,24 @@ const book = readdirSync(src, { recursive: true })
   .filter((name) => name.endsWith('.md'))
   .map((name) => join(src, name))
 const loose = ['AGENTS.md', 'backend/AGENTS.md', 'frontend/AGENTS.md', 'README.md']
+// In docs/, and not on the site: zensical.toml leaves it out.
+const roadmap = join(src, 'roadmap.md')
 const pages = [...book, ...loose.map((name) => join(root, name))]
 
 const makefile = readFileSync(join(root, 'Makefile'), 'utf8')
 const targets = new Set([...makefile.matchAll(/^([a-z][\w-]*):/gm)].map((match) => match[1]))
 const nav = readFileSync(join(root, 'zensical.toml'), 'utf8')
 const listed = new Set([...nav.matchAll(/"([^"\s]+\.md)"/g)].map((match) => match[1]))
-const place = /^(index|roadmap|(concepts|tutorials|guides|reference)\/[\w-]+)\.md$/
+const place = /^(index|(concepts|tutorials|guides|reference\/[\w-]+)\/[\w-]+)\.md$/
 const rootFolders = /^(\.github|backend|docs|frontend|openapi|scripts)\//
 
 for (const page of pages) {
   const text = readFileSync(page, 'utf8')
-  if (page.startsWith(src)) {
+  const onSite = page.startsWith(src) && page !== roadmap
+  if (onSite) {
     const name = relative(src, page)
     const module = name.split('/')[0]
-    if (!place.test(name)) report(page, 0, 'is not directly in one of the four modules')
+    if (!place.test(name)) report(page, 0, 'is not directly in one of the four modules, or in a group of the reference')
     if (!listed.has(name)) report(page, 0, 'is not in the nav of zensical.toml')
     if (module === 'reference' && !/^## Verification$/m.test(text))
       report(page, 0, 'has no "## Verification" section')
@@ -48,8 +51,8 @@ for (const page of pages) {
     if (/\(planned\)|^Status: (partly|planned)/i.test(line))
       report(page, index, 'describes unbuilt work; its spec belongs in scratch/')
 
-    // Zensical checks the links between the book's pages.
-    const links = page.startsWith(src) ? '' : line
+    // Zensical checks the links between the site's pages.
+    const links = onSite ? '' : line
     for (const [, link] of links.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)\)/g)) {
       const [path] = link.split('#')
       if (!path || /^[a-z]+:/.test(path)) continue

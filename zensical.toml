@@ -1,46 +1,61 @@
-# The book's site. Every page is listed in nav; make lint-docs checks that.
+# The book's site. Every page is listed in nav, except the roadmap, which is only for people and
+# agents with a checkout; make lint-docs checks that.
 [project]
 site_name = "Minke"
+site_url = "https://cgund98.github.io/minke/"
 site_description = "A desktop workbench for agent CLIs."
 site_author = "Callum Gundlach"
 repo_url = "https://github.com/cgund98/minke"
 repo_name = "cgund98/minke"
 edit_uri = "edit/main/docs/"
 extra_css = ["stylesheets/theme.css"]
+exclude_docs = "/roadmap.md"
 nav = [
   "index.md",
-  "roadmap.md",
   { "Concepts" = [
     "concepts/architecture.md",
     "concepts/security.md",
   ] },
   { "Tutorials" = [
+    "tutorials/claude-in-a-container.md",
     "tutorials/first-change.md",
   ] },
   { "Guides" = [
-    "guides/development.md",
+    "guides/build-desktop-app.md",
+    "guides/own-container-image.md",
     "guides/own-vm-image.md",
+    "guides/development.md",
     "guides/testing.md",
     "guides/documentation.md",
   ] },
   { "Reference" = [
-    "reference/repository.md",
-    "reference/design-language.md",
-    "reference/environment.md",
-    "reference/local-api.md",
-    "reference/problems.md",
-    "reference/events.md",
-    "reference/projects.md",
-    "reference/worktrees.md",
-    "reference/branches.md",
-    "reference/files.md",
-    "reference/attachments.md",
-    "reference/code-reviews.md",
-    "reference/agent-runner.md",
-    "reference/sandbox.md",
-    "reference/sandbox-config.md",
-    "reference/terminal.md",
-    "reference/storage.md",
+    { "Codebase" = [
+      "reference/codebase/repository.md",
+      "reference/codebase/design-language.md",
+      "reference/codebase/environment.md",
+    ] },
+    { "API and storage" = [
+      "reference/api/local-api.md",
+      "reference/api/events.md",
+      "reference/api/problems.md",
+      "reference/api/storage.md",
+    ] },
+    { "Projects and branches" = [
+      "reference/projects/projects.md",
+      "reference/projects/worktrees.md",
+      "reference/projects/branches.md",
+      "reference/projects/files.md",
+      "reference/projects/code-reviews.md",
+    ] },
+    { "Agents" = [
+      "reference/agents/agent-runner.md",
+      "reference/agents/attachments.md",
+    ] },
+    { "Sandboxes" = [
+      "reference/sandboxes/sandbox.md",
+      "reference/sandboxes/sandbox-config.md",
+      "reference/sandboxes/terminal.md",
+    ] },
   ] },
 ]
 

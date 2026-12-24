@@ -1,6 +1,6 @@
 # Development environment
 
-The ports, logs, and generated files behind the Make targets. `make help` lists the targets themselves. To use them, see [Run Minke](../guides/development.md).
+The ports, logs, and generated files behind the Make targets. `make help` lists the targets themselves. To use them, see [Run Minke](../../guides/development.md).
 
 ## Ports
 
@@ -16,9 +16,9 @@ The ports, logs, and generated files behind the Make targets. `make help` lists 
 
 ## Files
 
-A local copy stores its [files](storage.md) in `scratch/local/`, so its database is in `scratch/local/db/`. Each worktree has its own. To start afresh, stop the copy and delete the folder.
+A local copy stores its [files](../api/storage.md) in `scratch/local/`, so its database is in `scratch/local/db/`. Each worktree has its own. To start afresh, stop the copy and delete the folder.
 
-`.env.local` in the root, which git ignores, can set any [`MINKE_` variable](local-api.md#files-and-programs) for `make up`, `make dev`, and `make dev-api`. A relative `MINKE_APP_PATH` starts at the root. A variable that is already set wins.
+`.env.local` in the root, which git ignores, can set any [`MINKE_` variable](../api/local-api.md#files-and-programs) for `make up`, `make dev`, and `make dev-api`. A relative `MINKE_APP_PATH` starts at the root. A variable that is already set wins.
 
 ```text
 MINKE_APP_PATH=scratch/other

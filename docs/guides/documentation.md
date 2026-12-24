@@ -18,13 +18,13 @@ When a page wants to be two of these, split it and link the halves. A new area u
 These live elsewhere:
 
 - `AGENTS.md`: what every agent must know before it changes anything. Rules only, short. Rules for one area go in `backend/AGENTS.md` or `frontend/AGENTS.md`, never in both places. Where a `CLAUDE.md` sits beside one, it only imports it.
-- `docs/roadmap.md`: what exists, what is next, and what is undecided.
+- `docs/roadmap.md`: what exists, what is next, and what is undecided. It is not on the site, so pages cannot link to it.
 - A code comment: why this line is not what you would expect.
 - `scratch/`, which git ignores: specs for work in progress, and notes nobody else needs.
 
 ## Add a page
 
-1. Create it in its module's folder. Modules have no subfolders.
+1. Create it in its module's folder. Only the reference has subfolders, one for each [group](#the-groups-of-the-reference).
 2. Add it to `nav` in `zensical.toml`.
 3. Start it in the shape below.
 4. Run `make lint-docs`, and look at it with `make docs-serve`.
@@ -49,6 +49,20 @@ These live elsewhere:
 
 - **Verification** names the tests that hold the page to its word, and what they do not cover.
 
+## The groups of the reference
+
+Pick the group by what the page is about, not by which code it describes.
+
+| Folder in `docs/reference/` | About |
+| --- | --- |
+| `codebase/` | Working on Minke itself: where code goes, how the UI looks, ports and logs |
+| `api/` | What all areas share: how the API is started and called, its events, its errors, what it stores |
+| `projects/` | Projects and their sessions, and what is in the repository: worktrees, branches, files, code reviews |
+| `agents/` | Running an agent, and what people send it |
+| `sandboxes/` | Where agents and shells run, and the settings for it |
+
+Add a group only when at least two pages need it. Groups have no groups inside.
+
 ## From spec to page
 
 The book describes what is built. A spec for work in progress goes in `scratch/specs/`, and is never committed.
@@ -69,14 +83,21 @@ The book describes what is built. A spec for work in progress goes in `scratch/s
 5. **Record what was rejected,** with the reason. It is what stops the next agent from proposing it again.
 6. **Delete a page** with the feature it describes.
 
+Do not write in the first person, as in "I" or "my". Say what Minke does, or address the reader as "you".
+
 Keep pages readable as plain Markdown, because agents read the files and not the site.
+
+## Publish
+
+`.github/workflows/docs.yml` builds the site after each push to `main` and publishes it to [GitHub Pages](https://cgund98.github.io/minke/). It publishes nothing when `make lint-docs` fails. The repository's settings have to name **GitHub Actions** as the source, under **Pages**.
 
 ## Fix a failing check
 
 `make lint-docs` runs in `make lint` and CI. It builds the site with [Zensical](https://zensical.org) and fails when:
 
 - a link names a page or heading that does not exist
-- a page is outside the four modules, or missing from `nav`
+- a page is outside the four modules, or missing from `nav`. The roadmap may be both
+- a reference page is not directly in a [group](#the-groups-of-the-reference)
 - a reference page has no Verification section
 - a page outside the roadmap marks something as *planned* in brackets, or has a planned status
 - a page names a `make` target that does not exist

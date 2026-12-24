@@ -1,6 +1,6 @@
 # Storage
 
-What Minke stores, where, and how code changes several rows at once. The paths of a development copy are in [Development environment](environment.md#files).
+What Minke stores, where, and how code changes several rows at once. The paths of a development copy are in [Development environment](../codebase/environment.md#files).
 
 ## Files
 
@@ -9,20 +9,20 @@ Everything is in one folder, the app path. The shell passes the operating system
 | Path in the app path | Holds |
 | --- | --- |
 | `db/` | The SQLite database. `--db-subpath` or `MINKE_DB_SUBPATH` names another folder inside the app path |
-| `sandbox.toml` | The user's [defaults](sandbox-config.md#the-users-defaults) for the sandboxes of all projects. Missing until there are any |
-| `projects/<id>/claude/` | Claude's settings in the project's [containers](sandbox.md#containers) |
+| `sandbox.toml` | The user's [defaults](../sandboxes/sandbox-config.md#the-users-defaults) for the sandboxes of all projects. Missing until there are any |
+| `projects/<id>/claude/` | Claude's settings in the project's [containers](../sandboxes/sandbox.md#containers) |
 | `sessions/<id>/transcripts/` | The conversations of a session that runs in a container or VM. They stay when the session is deleted |
-| `sessions/<id>/claude/` | Claude's settings of a session that runs in a [VM](sandbox.md#vms). Deleted with the session |
-| `sessions/<id>/uploads/`, `sessions/<id>/attachments/` | Copies of [attached files](attachments.md#where-they-are) |
-| `host-sandboxes/` | A small file for each [host sandbox](sandbox.md#the-host-sandbox) and each program in it |
+| `sessions/<id>/claude/` | Claude's settings of a session that runs in a [VM](../sandboxes/sandbox.md#vms). Deleted with the session |
+| `sessions/<id>/uploads/`, `sessions/<id>/attachments/` | Copies of [attached files](../agents/attachments.md#where-they-are) |
+| `host-sandboxes/` | A small file for each [host sandbox](../sandboxes/sandbox.md#the-host-sandbox) and each program in it |
 
 One API at a time can use a database. A second one refuses to start.
 
-The conversations of other sessions are not here, but in the CLI's own files. Caches of projects are Docker volumes with the label `dev.minke.owner`, which Minke never deletes. VMs, their images, and their disks are in `~/.minke/microsandbox/`, and a session's go with it. Nor is anything of a repository, except its path. While a rebase is paused, uncommitted changes are in the repository itself, under [`refs/minke/`](branches.md#when-commits-conflict). The [worktrees](worktrees.md) are inside the projects.
+The conversations of other sessions are not here, but in the CLI's own files. Caches of projects are Docker volumes with the label `dev.minke.owner`, which Minke never deletes. VMs, their images, and their disks are in `~/.minke/microsandbox/`, and a session's go with it. Nor is anything of a repository, except its path. While a rebase is paused, uncommitted changes are in the repository itself, under [`refs/minke/`](../projects/branches.md#when-commits-conflict). The [worktrees](../projects/worktrees.md) are inside the projects.
 
 ## Database
 
-`backend/internal/adapters/sqlite/` holds the connection, the migrations, and the transaction manager. Migrations run at the start, each once and in a transaction. While nothing is released, there is only one, `0001_initial.sql`. Change it, and [start afresh](environment.md#files) with your copy. From the first release on, add another instead. The driver is `modernc.org/sqlite`, which needs no C compiler.
+`backend/internal/adapters/sqlite/` holds the connection, the migrations, and the transaction manager. Migrations run at the start, each once and in a transaction. While nothing is released, there is only one, `0001_initial.sql`. Change it, and [start afresh](../codebase/environment.md#files) with your copy. From the first release on, add another instead. The driver is `modernc.org/sqlite`, which needs no C compiler.
 
 ## Repositories
 

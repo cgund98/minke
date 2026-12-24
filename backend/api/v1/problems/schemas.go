@@ -5,7 +5,7 @@
 package problems
 
 // documentation is the page that explains each type.
-const documentation = "https://github.com/cgund98/minke/blob/main/docs/reference/problems.md#"
+const documentation = "https://github.com/cgund98/minke/blob/main/docs/reference/api/problems.md#"
 
 // The types of problems. They are identifiers: they never change, also when the
 // page moves.

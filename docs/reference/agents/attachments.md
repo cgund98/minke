@@ -1,6 +1,6 @@
 # Attachments
 
-How files get from a person to an agent with a message, and how the chat shows them. The routes are in `openapi/openapi.json`, and [Security](../concepts/security.md#what-a-person-attaches) says what an attached file can do.
+How files get from a person to an agent with a message, and how the chat shows them. The routes are in `openapi/openapi.json`, and [Security](../../concepts/security.md#what-a-person-attaches) says what an attached file can do.
 
 ## In the window
 
@@ -15,7 +15,7 @@ Files are attached with the paper clip, by pasting, or by dropping them anywhere
 
 In the chat, pictures stand above the text and other files are named. More than six pictures end in a tile that shows the rest. `GET` on the attachment's path with `/picture` returns only images, and each is fetched when it is nearly in sight. A picture that is gone says so.
 
-Each one opens in the sidebar: images as [pictures](files.md#pictures), and text as files of the worktree. `GET` on the attachment's path says what it holds, in the same form as for [those](files.md#reading-a-file). An attachment never changes, so its window reads it once. It opens without the worktree too.
+Each one opens in the sidebar: images as [pictures](../projects/files.md#pictures), and text as files of the worktree. `GET` on the attachment's path says what it holds, in the same form as for [those](../projects/files.md#reading-a-file). An attachment never changes, so its window reads it once. It opens without the worktree too.
 
 The desktop window has `dragDropEnabled` off. Otherwise Tauri takes what is dropped, and the page never hears of it.
 
@@ -28,7 +28,7 @@ The desktop window has `dragDropEnabled` off. Otherwise Tauri takes what is drop
 | Read | Claude gets the paths, and decides itself what to open |
 
 - Copying works whatever the sandbox does, because the copies are on this computer.
-- If one of the IDs is missing, nothing is sent, and the answer is [attachment-not-found](problems.md#attachment-not-found).
+- If one of the IDs is missing, nothing is sent, and the answer is [attachment-not-found](../api/problems.md#attachment-not-found).
 - `DELETE` on the same path deletes a copy that was not sent. One that was sent stays, because its message names it.
 
 | Limit | Value |
@@ -60,7 +60,7 @@ Only the beginning is read, so an image can still be broken. A photo that is sto
 <app path>/sessions/<session>/attachments/<attachment>/<name>   sent
 ```
 
-They are outside the worktree, so they never show among its changes. `attachments/` is [mounted](sandbox.md#containers) read-only in a container, at the same path. On this computer, Claude gets the folder with `--add-dir`. Without that, it would ask before it reads each file.
+They are outside the worktree, so they never show among its changes. `attachments/` is [mounted](../sandboxes/sandbox.md#containers) read-only in a container, at the same path. On this computer, Claude gets the folder with `--add-dir`. Without that, it would ask before it reads each file.
 
 - A copy is written under another name first, so one that was cut off never looks complete.
 - When the API starts, copies that were not sent for 24 hours are deleted.
@@ -93,4 +93,4 @@ The chat reads the files back from there. So it can name a file, and leave room 
 - `frontend/src/state/draft.test.ts` covers the copies of a message box, and `frontend/e2e/attachments.spec.ts` attaching and showing files with the real API.
 - `backend/tests/api/docker_test.go` covers that a container can read them and cannot change them.
 - Not automated: that the real CLI reads them without asking. It was tried with version 2.1.357.
-- Not automated: dropping files on the real window. See [the manual checks](../guides/testing.md#the-tauri-shell).
+- Not automated: dropping files on the real window. See [the manual checks](../../guides/testing.md#the-tauri-shell).

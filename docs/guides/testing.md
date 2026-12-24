@@ -146,7 +146,7 @@ After a failure, `frontend/test-results/` holds a screenshot, a trace, and `mink
 
 No automated test opens the real window. After changing `frontend/src-tauri/`:
 
-1. Run `make dev`. The [log](../reference/environment.md#logs) must show `listening`, then `GET /api/v1/health` with status 200.
+1. Run `make dev`. The [log](../reference/codebase/environment.md#logs) must show `listening`, then `GET /api/v1/health` with status 200.
 2. Quit the app. The log must end with `stopping` and `stopped`, and no `minke-api` may be left running.
 3. Start it again, open a terminal, and run `sleep 100`. Cmd+Q, Quit in the menu, and closing the window must each ask. Choose Cancel, and try the next: it must ask again. Cmd+Q twice in a row must quit at once.
 4. Start it again and kill only `minke-api`. The window must say that the local API stopped, and "Try again" must bring it back.

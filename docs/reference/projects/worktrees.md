@@ -1,6 +1,6 @@
 # Worktrees
 
-Where each session's Git worktree is, how it is made and removed, and what happens when it disappears. [Architecture](../concepts/architecture.md#a-worktree-for-every-session) says why every session has one. What is done with the branch is in [Branches](branches.md).
+Where each session's Git worktree is, how it is made and removed, and what happens when it disappears. [Architecture](../../concepts/architecture.md#a-worktree-for-every-session) says why every session has one. What is done with the branch is in [Branches](branches.md).
 
 ## Where they are
 
@@ -10,7 +10,7 @@ Where each session's Git worktree is, how it is made and removed, and what happe
 | Branch | The session's name, as typed | Not by Minke. Renaming the session leaves it |
 | Source branch | A local branch, chosen on the new-session screen. Its commit is stored | With a [rebase](branches.md#the-source-branch) onto another one |
 
-- `.minke/.gitignore` leaves out everything but the project's [`sandbox.toml`](sandbox-config.md), so Git in the project sees nothing of the worktrees. Minke writes it again when it is missing.
+- `.minke/.gitignore` leaves out everything but the project's [`sandbox.toml`](../sandboxes/sandbox-config.md), so Git in the project sees nothing of the worktrees. Minke writes it again when it is missing.
 - A session is refused when `.minke` or `.minke/worktrees` is a link or a file, or when the repository tracks something else than `sandbox.toml` in `.minke`.
 - Minke does not fetch before it starts a session. The branch suggested as the source is the default branch of `origin`, or else the one that the project has checked out.
 - The worktree is locked. `git worktree prune`, `git gc`, and `git worktree remove --force` leave it alone, and Git does not delete its branch.
@@ -36,7 +36,7 @@ Git is asked before the sandbox starts and before each Git step. In between, Min
 | `unrecognized` | Something else is there, or the `.git` file names another place | Move it away, then Check again |
 | `ready` | The `.git` file names this worktree, and Git can use it | |
 
-It is not enough that Git answers. Without its `.git` file, Git finds the project around the worktree, and `git add -A` would stage files there. And a `.git` file that somebody changed can lead Git to settings that [start a program](../concepts/security.md#what-an-agent-can-do). So for each command in a worktree, Minke:
+It is not enough that Git answers. Without its `.git` file, Git finds the project around the worktree, and `git add -A` would stage files there. And a `.git` file that somebody changed can lead Git to settings that [start a program](../../concepts/security.md#what-an-agent-can-do). So for each command in a worktree, Minke:
 
 1. Reads the `.git` file itself, and refuses when it does not name this worktree as Git would write it. A path through a link does not count, because the link can lead elsewhere later.
 2. Tells Git the worktree's own folder in `GIT_DIR`. Git then does not read the file, also when it changes in between. Hooks see the same `GIT_DIR` as when you commit by hand.
@@ -66,7 +66,7 @@ Commits are always safe. **Changes that were neither committed nor staged are lo
 
 | `worktree=` | Does |
 | --- | --- |
-| `remove`, the default | Refuses with [worktree-has-changes](problems.md#worktree-has-changes) if something would be lost |
+| `remove`, the default | Refuses with [worktree-has-changes](../api/problems.md#worktree-has-changes) if something would be lost |
 | `discard` | Removes it with its changes |
 | `keep` | Leaves the folder. The only way for `unrecognized` and `project_missing` |
 
@@ -76,7 +76,7 @@ Archiving a session leaves its worktree as it is.
 
 ## Open in another app
 
-**Open in** starts another app with the worktree. It is in the session menu and in the [Environment window](sandbox.md#the-environment-window), while the worktree is `ready`. The [menu of a file](files.md#actions) opens that file in an editor, in the window of its worktree. All of them work only in the desktop app: a browser cannot start apps. There, both menus show a grayed-out item instead, and the Environment window shows nothing.
+**Open in** starts another app with the worktree. It is in the session menu and in the [Environment window](../sandboxes/sandbox.md#the-environment-window), while the worktree is `ready`. The [menu of a file](files.md#actions) opens that file in an editor, in the window of its worktree. All of them work only in the desktop app: a browser cannot start apps. There, both menus show a grayed-out item instead, and the Environment window shows nothing.
 
 | App | Found by |
 | --- | --- |
@@ -90,7 +90,7 @@ Archiving a session leaves its worktree as it is.
 - VS Code, its Insiders version, and Cursor do not get a `.code-workspace` file: they would load the folders that it names, which can be outside of the worktree.
 - An editor that stops with an error within 10 seconds could not be opened, and the chat says so. The Environment window shows its own errors.
 - The shell refuses a file that is not in the worktree, or a link that leads out of it.
-- An editor runs outside of the sandbox. [Security](../concepts/security.md#what-an-agent-can-do) says what that means for a worktree that an agent has changed.
+- An editor runs outside of the sandbox. [Security](../../concepts/security.md#what-an-agent-can-do) says what that means for a worktree that an agent has changed.
 
 `frontend/src-tauri/src/open_in.rs` does this.
 
@@ -101,6 +101,6 @@ Archiving a session leaves its worktree as it is.
 - `backend/internal/adapters/git/git_file_test.go` puts another repository in place of the `.git` file, with settings that start a program, and checks that nothing runs.
 - `backend/tests/api/worktrees_test.go` covers the real API: deleted, restored, refused, and removed worktrees.
 - `frontend/e2e/worktrees.spec.ts` covers the screens.
-- `frontend/src-tauri/src/open_in.rs` has tests for finding an editor and for refused paths, and `frontend/e2e/open-in.spec.ts` covers the menus. That an editor really opens is a [check by hand](../guides/testing.md#the-tauri-shell).
+- `frontend/src-tauri/src/open_in.rs` has tests for finding an editor and for refused paths, and `frontend/e2e/open-in.spec.ts` covers the menus. That an editor really opens is a [check by hand](../../guides/testing.md#the-tauri-shell).
 - Tried by hand with Claude Code: a conversation goes on after its worktree was moved away and restored.
 - Not covered: submodules except in a deletion and [in commits](branches.md#submodules), Git LFS, the Trash of the Finder itself, and a project that is moved for good.

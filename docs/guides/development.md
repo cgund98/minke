@@ -2,7 +2,7 @@
 
 You need Go, Rust, Node.js 24, and pnpm. `make lint` needs [golangci-lint](https://golangci-lint.run), `make dev-api` needs [air](https://github.com/air-verse/air), and the docs need [uv](https://docs.astral.sh/uv/). Then run `make setup` once per checkout.
 
-Ports and log files are in [Development environment](../reference/environment.md).
+Ports and log files are in [Development environment](../reference/codebase/environment.md).
 
 ## Look at a change while you work
 
@@ -15,13 +15,13 @@ Each worktree can run its own copy in the background.
 
 `make status` shows the URLs, health, and log files again.
 
-This runs in a browser, without the Tauri shell, and [without a token](../reference/local-api.md#development-mode).
+This runs in a browser, without the Tauri shell, and [without a token](../reference/api/local-api.md#development-mode).
 
 ## Run the desktop app
 
 `make dev` opens the window with the real sidecar and rebuilds on a Rust or UI change. It rebuilds the API only when you start it again. Only one checkout can run it at a time.
 
-`make build` makes the packaged app.
+`make build` makes the packaged app. [Build the desktop app](build-desktop-app.md) has the steps from a fresh Mac.
 
 ## Run one half in the foreground
 

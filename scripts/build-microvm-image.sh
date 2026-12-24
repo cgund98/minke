@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the default image for VMs with Docker, and loads it into microsandbox, which has a
-# store of its own and does not see Docker's images. For work on the image, and for as long as
-# it is in no registry.
+# store of its own and does not see Docker's images. For work on the image: without this, Minke
+# pulls it from its registry.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

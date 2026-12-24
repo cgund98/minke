@@ -1,6 +1,6 @@
 # Branches
 
-How Minke reads a session's branch, and what it does with it: commit, push, change the commits, rebase, undo. The windows are described in [Design language](design-language.md), the routes in `openapi/openapi.json`. What comes after a push is in [Code reviews](code-reviews.md).
+How Minke reads a session's branch, and what it does with it: commit, push, change the commits, rebase, undo. The windows are described in [Design language](../codebase/design-language.md), the routes in `openapi/openapi.json`. What comes after a push is in [Code reviews](code-reviews.md).
 
 ## Reading
 
@@ -25,7 +25,7 @@ What a session's row in the navbar needs comes with the session, and with the ev
 | `fold` | Puts all changes into the last commit, which keeps its message |
 | `squash` | Makes everything one commit, with a new message |
 
-- **`expected` holds the commits that were on the screen.** If the branch or origin is elsewhere by now, the answer is [branch-changed](problems.md#branch-changed), and nothing was done.
+- **`expected` holds the commits that were on the screen.** If the branch or origin is elsewhere by now, the answer is [branch-changed](../api/problems.md#branch-changed), and nothing was done.
 - Fold and squash are impossible with a merge or somebody else's commit.
 - A step goes on when the client leaves. It gets 10 minutes, hooks included.
 - What a hook adds to a message is kept. Commit hooks do not run for a squash when there are no changes to commit.
@@ -87,11 +87,11 @@ Somebody may end the rebase in a terminal. If the branch still has its old commi
 
 **Write with Claude**, under a commit's message, calls `POST .../branch/message` for a `commit`, `squash`, `reword`, or `code_review`. It only fills in the text. The person can change it, or put the old one back.
 
-Each press is one call to Claude, with the model that the CLI uses by default. It is separate from the session's chat: it has no tools, saves no transcript, and loads none of the person's hooks, plugins, or `CLAUDE.md` files. It runs in the session's [sandbox](sandbox.md), and starts that if it is stopped.
+Each press is one call to Claude, with the model that the CLI uses by default. It is separate from the session's chat: it has no tools, saves no transcript, and loads none of the person's hooks, plugins, or `CLAUDE.md` files. It runs in the session's [sandbox](../sandboxes/sandbox.md), and starts that if it is stopped.
 
 - Claude gets the changes that the commit will hold, the messages that the new one replaces, and the subjects of up to 15 commits from before the branch, whose style it follows. It sees up to 16 KB of each file and about 100 KB of everything, and is told where something is left out.
 - The fields are locked meanwhile. **Stop writing**, a Git step, a turn of the agent, or leaving the form ends the call, and the text stays as it was.
-- When Claude is not installed, not signed in, at a limit, or silent for a minute, the answer is [agent-gave-no-answer](problems.md#agent-gave-no-answer).
+- When Claude is not installed, not signed in, at a limit, or silent for a minute, the answer is [agent-gave-no-answer](../api/problems.md#agent-gave-no-answer).
 
 ## Push
 
@@ -125,14 +125,14 @@ Minke does nothing to a branch while another one is checked out, or a merge, reb
 
 A commit takes in which commit a submodule is at, and not what has changed in it.
 
-Git usually starts itself inside of each submodule to look for changes. Minke's Git never does, because [an agent may have made what is there](../concepts/security.md#what-an-agent-can-do), and its settings can name programs. Instead, it takes the submodules out of the index and adds them again, for which Git only reads the commit. `backend/internal/adapters/git/nested.go` does this. A new call of Git has to be safe in the same way: add it to `TestNothingOfAPlantedRepositoryRuns`.
+Git usually starts itself inside of each submodule to look for changes. Minke's Git never does, because [an agent may have made what is there](../../concepts/security.md#what-an-agent-can-do), and its settings can name programs. Instead, it takes the submodules out of the index and adds them again, for which Git only reads the commit. `backend/internal/adapters/git/nested.go` does this. A new call of Git has to be safe in the same way: add it to `TestNothingOfAPlantedRepositoryRuns`.
 
 - `fetch` and `push` leave submodules alone, whatever the user's settings say.
 - With submodules, bringing in commits by cherry-pick needs Git 2.45 or newer.
 
 ## Taking turns
 
-The agent and Git steps never work in a worktree at the same time, or a commit could catch half an edit. A message waits for the step to end. A step during the agent's turn, or while its background tasks run, is refused with [worktree-in-use](problems.md#worktree-in-use), and so are deleting and restoring during a step. The person's editor is not covered.
+The agent and Git steps never work in a worktree at the same time, or a commit could catch half an edit. A message waits for the step to end. A step during the agent's turn, or while its background tasks run, is refused with [worktree-in-use](../api/problems.md#worktree-in-use), and so are deleting and restoring during a step. The person's editor is not covered.
 
 Deleting and restoring keep new turns from beginning until they are done.
 

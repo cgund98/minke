@@ -1,6 +1,6 @@
 # Code reviews
 
-How Minke opens a code review for a session's branch, follows it, and sends its feedback to the agent. "Code review" is a pull request, a merge request, or whatever the host calls it. [Architecture](../concepts/architecture.md#code-reviews) says why it works this way. What happens to the commits is in [Branches](branches.md), the routes are in `openapi/openapi.json`.
+How Minke opens a code review for a session's branch, follows it, and sends its feedback to the agent. "Code review" is a pull request, a merge request, or whatever the host calls it. [Architecture](../../concepts/architecture.md#code-reviews) says why it works this way. What happens to the commits is in [Branches](branches.md), the routes are in `openapi/openapi.json`.
 
 **Minke does not merge.** It leads to the host's page, and notices what happened there.
 
@@ -9,7 +9,7 @@ How Minke opens a code review for a session's branch, follows it, and sends its 
 GitHub is the only host. `backend/internal/adapters/github/` knows it; the domain, the API, and the UI only know "the host" and its name.
 
 - Every call is `gh api`, on this computer, with the sign-in that the person's `gh` has. Minke stores no token and never asks for one.
-- [`--gh-command`](local-api.md#files-and-programs) names the program. If it is not on the `PATH`, Minke also looks in `/opt/homebrew/bin` and `/usr/local/bin`, as an app opened from the Finder gets a short `PATH`.
+- [`--gh-command`](../api/local-api.md#files-and-programs) names the program. If it is not on the `PATH`, Minke also looks in `/opt/homebrew/bin` and `/usr/local/bin`, as an app opened from the Finder gets a short `PATH`.
 - The repository comes from the address of `origin`. An SSH alias is resolved with `ssh -G`.
 - What people write goes over stdin, never in an argument.
 
@@ -51,7 +51,7 @@ No host can call a desktop app, so Minke asks. One question covers all sessions 
 | After an error, or with fewer than 500 calls left in the hour | 5 minutes |
 | Merged or closed, or no window is open | Not at all |
 
-It also asks when the window opens, after a push, and when Minke gets the focus, at most every 10 seconds. A change is sent as [`minke.code_review.v1.changed`](events.md#event-types).
+It also asks when the window opens, after a push, and when Minke gets the focus, at most every 10 seconds. A change is sent as [`minke.code_review.v1.changed`](../api/events.md#event-types).
 
 **Somebody else's push shows early.** When the host has a commit that the branch has never held, Minke fetches that one branch, once for each such commit. The commits then count as [somebody else's](branches.md#reading). This changes no file, and does not weaken the lease of a force push. The host's answer also says when the source branch has moved, and Minke fetches that too.
 

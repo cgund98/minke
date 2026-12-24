@@ -4,7 +4,7 @@ What the API answers when a request fails. Every error is a problem as [RFC 9457
 
 ```json
 {
-  "type": "https://github.com/cgund98/minke/blob/main/docs/reference/problems.md#folder-unusable",
+  "type": "https://github.com/cgund98/minke/blob/main/docs/reference/api/problems.md#folder-unusable",
   "title": "Folder cannot be used",
   "status": 422,
   "detail": "/work/notes.txt is not a folder.",
@@ -28,7 +28,7 @@ What the API answers when a request fails. Every error is a problem as [RFC 9457
 Three things are not problems:
 
 - A sandbox command that failed. The request itself worked, and the sandbox's state says what went wrong.
-- An agent's own errors, which are part of the [chat](agent-runner.md#problems-and-holds).
+- An agent's own errors, which are part of the [chat](../agents/agent-runner.md#problems-and-holds).
 - What is not HTTP at all, such as a malformed request line. Go's server refuses it before Minke's code runs.
 
 ## Types
@@ -77,7 +77,7 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### worktree-not-ready
 
-409. The [worktree](worktrees.md#conditions) was deleted, replaced, or not created yet. `detail` says which.
+409. The [worktree](../projects/worktrees.md#conditions) was deleted, replaced, or not created yet. `detail` says which.
 
 ### worktree-in-use
 
@@ -89,11 +89,11 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### branch-step-impossible
 
-409. The step does not fit the [branch](branches.md), such as a squash of somebody else's commits. `detail` says why. Nothing was done.
+409. The step does not fit the [branch](../projects/branches.md), such as a squash of somebody else's commits. `detail` says why. Nothing was done.
 
 ### code-review-changed
 
-409. The [code review](code-reviews.md) is not as it was shown: an item of feedback is gone or was sent already, or there is no open one. Nothing was sent. Get it again.
+409. The [code review](../projects/code-reviews.md) is not as it was shown: an item of feedback is gone or was sent already, or there is no open one. Nothing was sent. Get it again.
 
 ### review-host-refused
 
@@ -101,7 +101,7 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### review-host-unavailable
 
-503. The review host cannot be asked: its CLI is missing or not signed in, or it did not answer. `detail` says what to do. Only actions get this. Reading a code review says it in [`availability`](code-reviews.md#availability).
+503. The review host cannot be asked: its CLI is missing or not signed in, or it did not answer. `detail` says what to do. Only actions get this. Reading a code review says it in [`availability`](../projects/code-reviews.md#availability).
 
 ### commit-not-found
 
@@ -113,7 +113,7 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### folder-unusable
 
-422. There is no folder at the path, or it cannot be a [project](projects.md) or hold a [worktree](worktrees.md#where-they-are). `detail` says why.
+422. There is no folder at the path, or it cannot be a [project](../projects/projects.md) or hold a [worktree](../projects/worktrees.md#where-they-are). `detail` says why.
 
 ### repository-elsewhere
 
@@ -133,7 +133,7 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### picture-not-found
 
-404. A path in the worktree has no picture that Minke can [show](files.md#pictures).
+404. A path in the worktree has no picture that Minke can [show](../projects/files.md#pictures).
 
 ### attachment-too-large
 
@@ -193,11 +193,11 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### sandbox-config-invalid
 
-422. The project's [sandbox settings](sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value.
+422. The project's [sandbox settings](../sandboxes/sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value.
 
 ### sandbox-config-not-approved
 
-409. The project's `.minke/sandbox.toml` is new, or somebody edited it. Show what it runs, and [approve](sandbox-config.md#approval) it.
+409. The project's `.minke/sandbox.toml` is new, or somebody edited it. Show what it runs, and [approve](../sandboxes/sandbox-config.md#approval) it.
 
 ### sandbox-config-changed
 

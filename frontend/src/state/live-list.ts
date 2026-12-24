@@ -1,4 +1,4 @@
-// Lists that the API keeps up to date with events. The protocol is in docs/reference/events.md.
+// Lists that the API keeps up to date with events. The protocol is in docs/reference/api/events.md.
 
 interface Row {
   key: string

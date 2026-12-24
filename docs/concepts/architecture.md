@@ -18,13 +18,13 @@ That last point shapes the project. Because the API runs alone, a browser, a tes
 
 ## Inside the API
 
-Rules sit in the middle, and the outside world at the edges. The domain says what it needs as an interface; an adapter provides it. So a rule can be tested without the real thing, and replacing an adapter does not touch the rules. The folders are in [Repository](../reference/repository.md).
+Rules sit in the middle, and the outside world at the edges. The domain says what it needs as an interface; an adapter provides it. So a rule can be tested without the real thing, and replacing an adapter does not touch the rules. The folders are in [Repository](../reference/codebase/repository.md).
 
 ## Agents
 
 Minke has no agent loop. It runs the CLI that the user already has, and its work is everything around that: starting it, passing messages and approvals, and knowing what is true after something broke.
 
-Two parts share this, and neither knows the other. The [sandbox engine](../reference/sandbox.md) keeps a place to run programs. The [agent runner](../reference/agent-runner.md) keeps a conversation. A thin adapter joins them, so another kind of sandbox or another CLI replaces one side only.
+Two parts share this, and neither knows the other. The [sandbox engine](../reference/sandboxes/sandbox.md) keeps a place to run programs. The [agent runner](../reference/agents/agent-runner.md) keeps a conversation. A thin adapter joins them, so another kind of sandbox or another CLI replaces one side only.
 
 Both work the same way. Something may crash between any two steps, so neither remembers which step comes next. Each compares what was asked for with what it can observe, does one thing, and looks again. Recovery after a crash is then the ordinary path, not a special one.
 
@@ -34,9 +34,9 @@ The CLI's transcript is the only record of a conversation. A copy of our own wou
 
 Every session works in a Git worktree and on a branch of its own. Nothing else is offered, so nobody has to choose, and two agents never change the same files. The branch is also what is left when a session is deleted.
 
-A worktree is an ordinary folder, and people delete folders. So Minke does not trust its own record of one: it looks, stops the agent when the worktree is gone, and says what is lost. It brings nothing back by itself. The person may want the Trash first, and Claude remembers edits that no longer exist. What happens in each case is in [Worktrees](../reference/worktrees.md#conditions).
+A worktree is an ordinary folder, and people delete folders. So Minke does not trust its own record of one: it looks, stops the agent when the worktree is gone, and says what is lost. It brings nothing back by itself. The person may want the Trash first, and Claude remembers edits that no longer exist. What happens in each case is in [Worktrees](../reference/projects/worktrees.md#conditions).
 
-Git is also the only record of a branch. Minke reads it each time and stores no copy, so a commit from a terminal is as good as one from a button. Every step says what it expects to find, and does nothing if that has changed. The person decides on each one: nothing is committed or pushed without a button that says so. [Branches](../reference/branches.md) has the details.
+Git is also the only record of a branch. Minke reads it each time and stores no copy, so a commit from a terminal is as good as one from a button. Every step says what it expects to find, and does nothing if that has changed. The person decides on each one: nothing is committed or pushed without a button that says so. [Branches](../reference/projects/branches.md) has the details.
 
 ## Changing history
 
@@ -48,7 +48,7 @@ A conflict needs somebody to edit files. For that Minke starts an ordinary `git 
 
 A code review belongs to the host, and people act on it there. Minke creates it, brings its feedback to the agent, and says what has become of it. Merging stays on the host, where the project's rules for it are.
 
-A host cannot call a desktop app, so Minke asks again and again, and only while a window is open. The domain knows a host only as an interface. [Code reviews](../reference/code-reviews.md) has the details.
+A host cannot call a desktop app, so Minke asks again and again, and only while a window is open. The domain knows a host only as an interface. [Code reviews](../reference/projects/code-reviews.md) has the details.
 
 ## Events
 
@@ -56,9 +56,9 @@ Some things happen without the client asking, so the API needs a way to speak fi
 
 The price is that an event can be lost, in a full queue or between two connections. So an event is never the only record of a change. A client that has missed one, or reconnects, reads the state again.
 
-Each client hears of every session, not only of the one it shows. The list of sessions has to show that another one needs an answer, and one connection has to be enough for that. The details are in [Events](../reference/events.md).
+Each client hears of every session, not only of the one it shows. The list of sessions has to show that another one needs an answer, and one connection has to be enough for that. The details are in [Events](../reference/api/events.md).
 
-**A terminal on screen is the exception, with a stream of its own.** Its output is a lot, concerns one window, and has to wait for that window instead of being dropped. At most two are on screen, so the browser's few connections suffice. The details are in [Terminal](../reference/terminal.md).
+**A terminal on screen is the exception, with a stream of its own.** Its output is a lot, concerns one window, and has to wait for that window instead of being dropped. At most two are on screen, so the browser's few connections suffice. The details are in [Terminal](../reference/sandboxes/terminal.md).
 
 ## Rejected alternatives
 

@@ -1,6 +1,6 @@
 # Repository
 
-Where code goes, and what may depend on what. [Architecture](../concepts/architecture.md) explains why.
+Where code goes, and what may depend on what. [Architecture](../../concepts/architecture.md) explains why.
 
 ## Top level
 
@@ -11,7 +11,7 @@ Where code goes, and what may depend on what. [Architecture](../concepts/archite
 | `frontend/src-tauri/` | The Tauri shell |
 | `openapi/` | The generated API description |
 | `scripts/` | What the Make targets run |
-| `resources/docker/` | The images for agents, in [containers](sandbox.md#the-image) and [VMs](sandbox.md#the-image-for-vms), and the Compose file that builds and pushes them |
+| `resources/docker/` | The images for agents, in [containers](../sandboxes/sandbox.md#the-image) and [VMs](../sandboxes/sandbox.md#the-image-for-vms), and the Compose file that builds and pushes them |
 | `docs/` | This book |
 
 ## Backend
@@ -22,45 +22,45 @@ Where code goes, and what may depend on what. [Architecture](../concepts/archite
 | Domain | `internal/domain/` | Rules, and the interfaces they need. No I/O |
 | Adapters | `internal/adapters/` | Databases, programs, and services behind those interfaces |
 
-The domain has a folder per area, which also defines that area's events, and `events/` for the [bus](events.md) that carries them. Dependencies point at the domain. `backend/internal/bootstrap/` builds everything. `backend/api/v1/` holds the public types, one folder per area.
+The domain has a folder per area, which also defines that area's events, and `events/` for the [bus](../api/events.md) that carries them. Dependencies point at the domain. `backend/internal/bootstrap/` builds everything. `backend/api/v1/` holds the public types, one folder per area.
 
 | Area in `backend/internal/domain/` | Holds |
 | --- | --- |
-| `project/` | [Projects](projects.md): Git repositories |
+| `project/` | [Projects](../projects/projects.md): Git repositories |
 | `session/` | Sessions: work in a project, with a sandbox and an agent |
-| `worktree/` | The sessions' [worktrees](worktrees.md), and who may work in one |
-| `branch/` | What is on their [branches](branches.md), and the steps on them |
-| `worktreefiles/` | The [files](files.md) in them, to look at |
-| `attachment/` | Copies of the files that people [attach](attachments.md) to messages |
-| `filecontent/` | What a [file](files.md#reading-a-file) holds, as far as a window can show it |
-| `picture/` | Which files are [pictures](attachments.md#images), and how large |
-| `sandbox/` | The [sandbox engine](sandbox.md) |
-| `sandbox/config/` | How each project [wants its sandboxes](sandbox-config.md) |
-| `terminal/` | The shells in the [terminals](terminal.md) |
-| `chat/` | What people do in the chats with the [agents](agent-runner.md) |
-| `agent/` | The [agent runner](agent-runner.md) |
-| `db/` | [Transactions](storage.md#transactions), for services that change several things at once |
+| `worktree/` | The sessions' [worktrees](../projects/worktrees.md), and who may work in one |
+| `branch/` | What is on their [branches](../projects/branches.md), and the steps on them |
+| `worktreefiles/` | The [files](../projects/files.md) in them, to look at |
+| `attachment/` | Copies of the files that people [attach](../agents/attachments.md) to messages |
+| `filecontent/` | What a [file](../projects/files.md#reading-a-file) holds, as far as a window can show it |
+| `picture/` | Which files are [pictures](../agents/attachments.md#images), and how large |
+| `sandbox/` | The [sandbox engine](../sandboxes/sandbox.md) |
+| `sandbox/config/` | How each project [wants its sandboxes](../sandboxes/sandbox-config.md) |
+| `terminal/` | The shells in the [terminals](../sandboxes/terminal.md) |
+| `chat/` | What people do in the chats with the [agents](../agents/agent-runner.md) |
+| `agent/` | The [agent runner](../agents/agent-runner.md) |
+| `db/` | [Transactions](../api/storage.md#transactions), for services that change several things at once |
 | `keyedlocks/` | A lock per session, for the areas above |
 | `health/` | The health check |
 
 | Adapter in `backend/internal/adapters/` | Provides |
 | --- | --- |
 | `claude/` | Claude Code as an agent |
-| `fakeagent/` | The agent of the [end-to-end tests](../guides/testing.md#end-to-end-tests). Only in a build with the tag `fakeagent` |
-| `docker/` | [Containers](sandbox.md#containers) |
-| `microsandbox/` | [VMs](sandbox.md#vms) |
-| `guest/` | [`minke-guest`](sandbox.md#in-the-sandbox), the helper that runs inside |
-| `runtimecontract/` | No adapter: the [tests](../guides/testing.md#tests-with-docker) that each runtime that isolates has to pass |
-| `hostports/` | Ports on this computer that lead to [servers in sandboxes](sandbox.md#servers) |
+| `fakeagent/` | The agent of the [end-to-end tests](../../guides/testing.md#end-to-end-tests). Only in a build with the tag `fakeagent` |
+| `docker/` | [Containers](../sandboxes/sandbox.md#containers) |
+| `microsandbox/` | [VMs](../sandboxes/sandbox.md#vms) |
+| `guest/` | [`minke-guest`](../sandboxes/sandbox.md#in-the-sandbox), the helper that runs inside |
+| `runtimecontract/` | No adapter: the [tests](../../guides/testing.md#tests-with-docker) that each runtime that isolates has to pass |
+| `hostports/` | Ports on this computer that lead to [servers in sandboxes](../sandboxes/sandbox.md#servers) |
 | `hostsandbox/` | The sandbox that restricts nothing |
-| `programterminal/` | [Terminals](sandbox.md#programs-with-a-terminal) for programs on this computer and, through `minke-guest`, in VMs |
-| `imagearchive/` | `.tar` files with [images for VMs](sandbox-config.md#an-image-from-a-file) |
+| `programterminal/` | [Terminals](../sandboxes/sandbox.md#programs-with-a-terminal) for programs on this computer and, through `minke-guest`, in VMs |
+| `imagearchive/` | `.tar` files with [images for VMs](../sandboxes/sandbox-config.md#an-image-from-a-file) |
 | `sandboxfile/` | The projects' `.minke/sandbox.toml` |
 | `agentprocess/` | Agent CLIs inside sandboxes. The only package that knows both engines |
-| `sqlite/` | The [database](storage.md), with the repositories in `repo/` |
+| `sqlite/` | The [database](../api/storage.md), with the repositories in `repo/` |
 | `folders/` | The user's folders: checks, and the files in worktrees. Copies of attached files |
 | `git/` | Git: folders, worktrees, branches, and ignore rules |
-| `github/` | GitHub as the host of [code reviews](code-reviews.md), through `gh` |
+| `github/` | GitHub as the host of [code reviews](../projects/code-reviews.md), through `gh` |
 
 ## Frontend
 
@@ -79,7 +79,7 @@ Screens get their projects and sessions from a `Workspace`, an abstract class in
 
 | Workspace | Shows |
 | --- | --- |
-| `LiveWorkspace` in `state/live-workspace.svelte.ts` | What the API has, kept up to date by its [events](events.md). Each session is a `LiveSession`, which holds the chat while it is on the screen |
+| `LiveWorkspace` in `state/live-workspace.svelte.ts` | What the API has, kept up to date by its [events](../api/events.md). Each session is a `LiveSession`, which holds the chat while it is on the screen |
 | `SampleWorkspace` in `mock/workspace.svelte.ts` | The sample data |
 
 ## Sample data
@@ -92,7 +92,7 @@ Each sample session holds its own `branch`, `environment`, and `sidebar`, all in
 | --- | --- |
 | `git.ts` | Git on the sample sessions, and code reviews with their checks. What the buttons say comes from `state/branch-steps.ts`, for live sessions too |
 | `sandbox.ts` | Starting and stopping a container or VM, and its facts |
-| `files.ts` | The files of the sample worktrees. Live sessions have [real ones](files.md) |
+| `files.ts` | The files of the sample worktrees. Live sessions have [real ones](../projects/files.md) |
 
 ## Addresses
 

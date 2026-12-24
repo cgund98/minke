@@ -17,7 +17,7 @@ A shell needs a sandbox that runs, or whose setup has failed. Opening a tab does
 | The sandbox is stopped, restarted, or rebuilt, also to apply [changed settings](sandbox-config.md#when-it-is-read) | The same |
 | Nothing uses a VM for [30 minutes](sandbox.md#idle-vms) | The same, unless it runs a command. One in the background, such as with `&` or `nohup`, does not count |
 | The session is deleted | Ends |
-| Minke quits | Ends. While it runs a command, Minke [asks first](local-api.md#quitting) |
+| Minke quits | Ends. While it runs a command, Minke [asks first](../api/local-api.md#quitting) |
 
 - **A new shell starts in the folder of the last one,** and nothing else is kept. The folder is looked up one second after Enter was pressed, so a `cd` just before the end is lost. If the folder is gone, the shell starts in the worktree.
 - After a reload, a tab whose shell had ended has a new shell. Which pane a tab was in is forgotten.
@@ -62,7 +62,7 @@ The window chooses a terminal's ID. Each shell in it has one too, and every requ
 
 ### Output
 
-Each terminal on screen has a [stream of its own](../concepts/architecture.md#events), two at most. Leaving the tab closes it. A window that comes back, or whose connection was lost, clears its screen and gets everything again:
+Each terminal on screen has a [stream of its own](../../concepts/architecture.md#events), two at most. Leaving the tab closes it. A window that comes back, or whose connection was lost, clears its screen and gets everything again:
 
 | Event | Holds |
 | --- | --- |
@@ -85,13 +85,13 @@ Each terminal on screen has a [stream of its own](../concepts/architecture.md#ev
 
 - The window sends one request at a time, and gathers what is typed meanwhile. A request that failed is not sent again, because a command could run twice.
 - **Nothing is sent before `replayed` is drawn.** Programs ask a terminal questions, and xterm.js answers by typing. An old question would get a second answer, which the shell would take for a command.
-- **On this computer, input that nobody reads for 2 seconds is dropped,** such as a large paste while a server runs, and the window says so. Ctrl+C gets past any input that is not read: Minke drops that input and sends the signal itself, so no `^C` shows. A program that takes Ctrl+C as a key, such as `vim`, gets the key. In a container, such a paste waits inside Docker, and Ctrl+C behind it. Closing the tab works. In a VM, `minke-guest` does the same as on this computer, and the window says it [with the next key](problems.md#earlier-input-not-read), which arrives.
+- **On this computer, input that nobody reads for 2 seconds is dropped,** such as a large paste while a server runs, and the window says so. Ctrl+C gets past any input that is not read: Minke drops that input and sends the signal itself, so no `^C` shows. A program that takes Ctrl+C as a key, such as `vim`, gets the key. In a container, such a paste waits inside Docker, and Ctrl+C behind it. Closing the tab works. In a VM, `minke-guest` does the same as on this computer, and the window says it [with the next key](../api/problems.md#earlier-input-not-read), which arrives.
 - Input and output are never logged. The requests that come with each key are at the debug level.
 
 ## Verification
 
 - `backend/internal/domain/terminal/` has tests for starting, numbers, attaching, slow windows, folders, and trimmed output, on a fake clock.
-- `backend/tests/api/terminals_test.go` runs real shells through the real API, and measures how soon a key comes back. `isolated_terminals_test.go` beside it does so in containers and VMs, with the same port in two sessions. It needs [Docker](../guides/testing.md#tests-with-docker) or [`msb`](../guides/testing.md#tests-with-vms).
+- `backend/tests/api/terminals_test.go` runs real shells through the real API, and measures how soon a key comes back. `isolated_terminals_test.go` beside it does so in containers and VMs, with the same port in two sessions. It needs [Docker](../../guides/testing.md#tests-with-docker) or [`msb`](../../guides/testing.md#tests-with-vms).
 - `frontend/src/state/live-terminal.test.ts` covers input, drawing, and lost connections, and `frontend/src/features/sidebar/LiveTerminal.test.ts` what the window says in each state.
 - `frontend/e2e/terminal.spec.ts` runs servers in two tabs, reloads, restarts the sandbox, and leaves by keyboard.
 - Not covered: copying, an input method such as Japanese, a real screen reader, and shells on Linux without a container or VM.

@@ -62,7 +62,7 @@ func TestFromHidesWhatNobodyForesaw(t *testing.T) {
 
 // Each type leads to its section on the page.
 func TestEveryTypeIsExplained(t *testing.T) {
-	page, err := os.ReadFile("../../../../../docs/reference/problems.md")
+	page, err := os.ReadFile("../../../../../docs/reference/api/problems.md")
 	require.NoError(t, err)
 	for _, k := range known {
 		_, section, _ := strings.Cut(k.typ, "#")

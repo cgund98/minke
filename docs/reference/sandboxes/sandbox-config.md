@@ -22,7 +22,7 @@ SHOP_MODE = "dev"
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `image` | Minke's own, for [containers](sandbox.md#the-image) or [VMs](sandbox.md#the-image-for-vms) | A Linux image with `/bin/sh`, `git`, and `claude` on its `PATH`. It is pulled when it is missing |
-| `image_archive` | None | A `.tar` file with an [image that you built](../guides/own-vm-image.md), for VMs, where it wins over `image`. A path that starts at the project, or a full one |
+| `image_archive` | None | A `.tar` file with an [image that you built](../../guides/own-vm-image.md), for VMs, where it wins over `image`. A path that starts at the project, or a full one |
 | `runtime` | `"docker"` | Where new sessions work. `"microvm"` is a [VM](sandbox.md#vms), which can run Docker and does not reach servers on this computer. `"host"` is this computer, in the [host sandbox](sandbox.md#the-host-sandbox), which **restricts nothing** |
 | `memory_mb` | 4096 | From 512 to 65536. There is no swap on top |
 | `cpus` | 2 | From 1 to as many as this computer has |
@@ -35,7 +35,7 @@ The defaults are `GlobalDefaults` in `backend/internal/domain/sandbox/config/set
 
 ## The user's defaults
 
-`sandbox.toml` in the [app path](storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, and `cpus`. The other settings belong to one project, and are an error here.
+`sandbox.toml` in the [app path](../api/storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, and `cpus`. The other settings belong to one project, and are an error here.
 
 Each setting is looked up on its own: first in the project's file, then in the user's, and then in Minke's own defaults. So a project that only names an `image` still gets the user's `memory_mb`.
 
@@ -59,8 +59,8 @@ The file names an image and commands that run with the user's token of Claude in
 - That goes for `runtime = "host"` too, so a `git pull` cannot take the sandbox away unseen.
 - An approval counts for one content in one project. Any edit, also to a comment, needs a new one. Going back to an approved content does not.
 - A change through the API, which Settings uses, is approved at once, since the user made it.
-- An approval names the `revision` that the user has seen. If the file is another by then, the answer is [`sandbox-config-changed`](problems.md#sandbox-config-changed).
-- Until then, sessions cannot be created, and messages in existing ones are [held](agent-runner.md#problems-and-holds).
+- An approval names the `revision` that the user has seen. If the file is another by then, the answer is [`sandbox-config-changed`](../api/problems.md#sandbox-config-changed).
+- Until then, sessions cannot be created, and messages in existing ones are [held](../agents/agent-runner.md#problems-and-holds).
 
 An image is approved by its name. When somebody pushes another image under the same tag, Minke does not notice. A digest, `name@sha256:…`, rules that out.
 
@@ -68,7 +68,7 @@ An `image_archive` is approved by its path, not by what is in it, so a new build
 
 ## An image from a file
 
-`image_archive` names a file that `docker save` or `docker buildx build` wrote. [The guide](../guides/own-vm-image.md) shows how to use one.
+`image_archive` names a file that `docker save` or `docker buildx build` wrote. [The guide](../../guides/own-vm-image.md) shows how to use one.
 
 - Each time the settings are read, Minke looks which image is in the file. Its name is then `minke-local/<project>:<start of the image's ID>`. So a build that changed the image makes a new VM at the next start, and one that changed nothing does not, though the file differs.
 - The ID is the digest of the image's configuration, as in `docker images`.
@@ -109,7 +109,7 @@ Settings edits the files through these routes: the user's defaults under **Sandb
 
 - `backend/internal/domain/sandbox/config/` has tests for the rules, defaults, approvals, and what a sandbox is made of.
 - `backend/internal/adapters/sandboxfile/` has tests with real files: links that lead out of the project, comments, and copies.
-- `backend/internal/adapters/imagearchive/` has tests for each way in which Docker writes an image, and for files that cannot be used. An import into a real VM is among the [tests with VMs](../guides/testing.md#tests-with-vms).
+- `backend/internal/adapters/imagearchive/` has tests for each way in which Docker writes an image, and for files that cannot be used. An import into a real VM is among the [tests with VMs](../../guides/testing.md#tests-with-vms).
 - `backend/tests/api/sandbox_config_test.go` covers the routes. `docker_test.go` beside it changes the settings of a running container and VM.
 - `frontend/e2e/projects.spec.ts` covers a broken file and its approval on the new-session screen.
 - `frontend/src/features/settings/sandbox-form.test.ts` and `frontend/e2e/settings.spec.ts` cover Settings, down to the file on the disk.

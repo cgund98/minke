@@ -1,6 +1,6 @@
 # Events
 
-How the API tells its clients that something happened. [Architecture](../concepts/architecture.md#events) explains why it works this way. The route and the shape of each event are in `openapi/openapi.json`.
+How the API tells its clients that something happened. [Architecture](../../concepts/architecture.md#events) explains why it works this way. The route and the shape of each event are in `openapi/openapi.json`.
 
 ## The stream
 
@@ -26,10 +26,10 @@ The browser's `EventSource` cannot send the [token](local-api.md#who-may-call-it
 | --- | --- | --- | --- |
 | `minke.health.v1.checked` | `minke/health` | `api` | At every `GET /api/v1/health` |
 | `minke.overview.v1.changed` | `minke/agent` | `sessions` | When the state of any session changes, or an issue of the whole app |
-| `minke.chat.v1.changed` | `minke/chat` | The session's ID | When a session's [chat](agent-runner.md#the-chat) changes, whether or not a window shows it |
-| `minke.worktree.v1.changed` | `minke/worktree` | The session's ID | When the [condition](worktrees.md#conditions) of a worktree or the summary of its [branch](branches.md) changes |
-| `minke.sandbox.v1.changed` | `minke/sandbox` | The session's ID | When the state of a session's [sandbox](sandbox.md) changes. Several changes in quick succession become one, with the last state |
-| `minke.code_review.v1.changed` | `minke/codereview` | The session's ID | When the summary of its [code review](code-reviews.md) changes, or there is none any more |
+| `minke.chat.v1.changed` | `minke/chat` | The session's ID | When a session's [chat](../agents/agent-runner.md#the-chat) changes, whether or not a window shows it |
+| `minke.worktree.v1.changed` | `minke/worktree` | The session's ID | When the [condition](../projects/worktrees.md#conditions) of a worktree or the summary of its [branch](../projects/branches.md) changes |
+| `minke.sandbox.v1.changed` | `minke/sandbox` | The session's ID | When the state of a session's [sandbox](../sandboxes/sandbox.md) changes. Several changes in quick succession become one, with the last state |
+| `minke.code_review.v1.changed` | `minke/codereview` | The session's ID | When the summary of its [code review](../projects/code-reviews.md) changes, or there is none any more |
 | `minke.events.v1.missed` | `minke/events` | `stream` | To one client that read too slowly, before the events that are left |
 
 The UI reads the stream in `frontend/src/state/live-workspace.svelte.ts`, on one connection for all sessions.

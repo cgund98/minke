@@ -1,6 +1,6 @@
 # Sandbox
 
-What a sandbox is to Minke, and how it is started, stopped, and repaired. [Security](../concepts/security.md#what-an-agent-can-do) says what each kind protects from.
+What a sandbox is to Minke, and how it is started, stopped, and repaired. [Security](../../concepts/security.md#what-an-agent-can-do) says what each kind protects from.
 
 There are three kinds, behind the interface `sandbox.Runtime`. A session gets one when it is created, and keeps it:
 
@@ -20,11 +20,11 @@ What it sees of this computer is under the same path as outside, so that paths i
 
 | Folder | Access |
 | --- | --- |
-| The session's [worktree](worktrees.md) | Write |
-| The worktree's `.git` file, and the repository's `.git` | Read. Minke commits, from [outside](branches.md) |
-| Claude's settings for the project, in Minke's [own files](storage.md#files), at `/minke/claude` | Write |
+| The session's [worktree](../projects/worktrees.md) | Write |
+| The worktree's `.git` file, and the repository's `.git` | Read. Minke commits, from [outside](../projects/branches.md) |
+| Claude's settings for the project, in Minke's [own files](../api/storage.md#files), at `/minke/claude` | Write |
 | The session's conversations | Write |
-| The files [attached](attachments.md) to its messages | Read |
+| The files [attached](../agents/attachments.md) to its messages | Read |
 | `skills`, `agents`, `commands`, `rules`, and `output-styles` of the user's `~/.claude` | Read |
 | The file with [Claude's token](#signing-in), at `/minke/claude-token` | Read |
 
@@ -43,13 +43,13 @@ Claude's sign-in on this computer is not visible in a container or VM. Instead:
 1. Run `claude setup-token`.
 2. Save the token in `~/.minke/secrets/claude-token`. `chmod 600` keeps other users out.
 
-The next sandbox that starts Claude has it, without a restart of Minke. All copies of Minke on this computer use this file. For another one, outside of any project, start Minke with its path in [`MINKE_CLAUDE_TOKEN_FILE`](local-api.md#files-and-programs). That one has to exist.
+The next sandbox that starts Claude has it, without a restart of Minke. All copies of Minke on this computer use this file. For another one, outside of any project, start Minke with its path in [`MINKE_CLAUDE_TOKEN_FILE`](../api/local-api.md#files-and-programs). That one has to exist.
 
 **Minke stores only the path, and never opens the file.** `minke-guest` reads it, inside, when Claude starts. To renew the token, change or replace the file. A sandbox that runs may keep a replaced one, so Minke restarts it the next time Claude starts.
 
 ### The image
 
-`cgundlach13/minke-docker-agent` is the default: Debian with `git`, `curl`, Python, and Claude Code, for `arm64` and `amd64`. It is made from `resources/docker/agent.Dockerfile`, and holds no compilers or other languages. Python can make virtual environments, which bring `pip`. A project that needs more builds its own image `FROM` it, and names it as its [`image`](sandbox-config.md#the-file).
+`cgundlach13/minke-docker-agent` is the default: Debian with `git`, `curl`, Python, and Claude Code, for `arm64` and `amd64`. It is made from `resources/docker/agent.Dockerfile`, and holds no compilers or other languages. Python can make virtual environments, which bring `pip`. A project that needs more [builds its own image](../../guides/own-container-image.md) `FROM` it, and names it as its [`image`](sandbox-config.md#the-file).
 
 To release a new one, change `CLAUDE_VERSION` in the Dockerfile to a version from Anthropic's stable channel, raise the tag in `resources/docker/compose.yaml` and in `GlobalDefaults`, and run:
 
@@ -68,7 +68,7 @@ Minke pulls an image that is missing, without credentials. An image from a priva
 
 `backend/internal/adapters/microsandbox/` runs each session in a small VM of its own, with [microsandbox](https://github.com/superradcompany/microsandbox) and its program `msb`. Choose them when an agent needs Docker, for example for dev containers: it gets a daemon of its own, which leads nowhere else. They need a Mac with Apple silicon.
 
-**To set them up,** run `make microvm-image`. It fetches `msb` in the one version that Minke accepts, and loads the [image](#the-image-for-vms). Both go to `~/.minke/microsandbox/`, which all copies of Minke on this computer use. Then choose "A VM" in [Settings](sandbox-config.md#in-settings), or set `runtime = "microvm"`. The packaged app does not bring `msb` yet.
+**To set them up,** run `make microvm-runtime`. It fetches `msb` in the one version that Minke accepts, to `~/.minke/microsandbox/`, which all copies of Minke on this computer use. The first VM downloads the [image](#the-image-for-vms) to there too. Then choose "A VM" in [Settings](sandbox-config.md#in-settings), or set `runtime = "microvm"`. The packaged app does not bring `msb` yet.
 
 When VMs cannot run, `GET /api/v1/sandbox-runtimes` says why, and so do Settings and the session. Minke never takes a container instead.
 
@@ -100,7 +100,7 @@ If Docker does not start, the session still does. `dockerProblem` and the Enviro
 
 ### The locked `.git` file
 
-While a VM starts or runs, the `.git` file of the session's worktree is locked on this computer, with `chflags uchg`. An agent with Docker is as good as root in its VM, where a read-only file can be uncovered and changed. That file decides [which programs Git starts](../concepts/security.md#what-an-agent-can-do) on this computer.
+While a VM starts or runs, the `.git` file of the session's worktree is locked on this computer, with `chflags uchg`. An agent with Docker is as good as root in its VM, where a read-only file can be uncovered and changed. That file decides [which programs Git starts](../../concepts/security.md#what-an-agent-can-do) on this computer.
 
 Minke takes the lock off when the VM has stopped. When a stop was cut off, such as by a message, or somebody else has started the VM, its state is `must_stop`: programs may still run in it. Then the lock stays, and Minke stops the VM before it touches the file and starts it again. If it is still there after a crash, and you want to delete the worktree yourself, run `chflags nouchg` on the file.
 
@@ -110,9 +110,9 @@ A VM keeps the memory that it once used. So Minke stops one that nothing has use
 
 ### The image for VMs
 
-`cgundlach13/minke-vm-agent` is the default: [the image for containers](#the-image), with Docker Engine, Compose, and buildx. It is made from `resources/docker/vm-agent.Dockerfile`. A project's own image for VMs starts `FROM` it. Any image that works in a container also works in a VM, but without Docker unless it has one.
+`cgundlach13/minke-vm-agent` is the default: [the image for containers](#the-image), with Docker Engine, Compose, and buildx. It is made from `resources/docker/vm-agent.Dockerfile`. A project's [own image for VMs](../../guides/own-vm-image.md) starts `FROM` it. Any image that works in a container also works in a VM, but without Docker unless it has one.
 
-The default is in no registry yet, so each computer builds it, with `make microvm-image`. Releasing it works as for [the other image](#the-image).
+Minke pulls it when it is missing. `make microvm-image` builds it from the Dockerfile instead and loads it for VMs, for work on the image. Releasing it works as for [the other image](#the-image).
 
 ## The host sandbox
 
@@ -120,7 +120,7 @@ This is `backend/internal/adapters/hostsandbox/`. **It restricts nothing.** Prog
 
 It gives a session the same life cycle as the others. What it does do:
 
-- Programs start in the session's [worktree](worktrees.md).
+- Programs start in the session's [worktree](../projects/worktrees.md).
 - `MINKE_` variables are taken out of their environment.
 - Stopping the sandbox ends every program in it, with what those started.
 
@@ -157,13 +157,13 @@ Every start goes through these, and the state names the one at work: the worktre
 | --- | --- |
 | `start` | Makes it run, from wherever it is |
 | `retry` | The same, and tries a failed setup again |
-| `stop` | Ends its programs and stops it. Waiting messages are [held](agent-runner.md#problems-and-holds) first |
+| `stop` | Ends its programs and stops it. Waiting messages are [held](../agents/agent-runner.md#problems-and-holds) first |
 | `restart` | Stop, then start |
 | `rebuild` | Deletes the sandbox and makes a new one. The folder stays |
 
 If several Dockers are on this computer, Minke uses the one that has its containers. When another one answers, or Docker was reset, a session's container is out of reach, and the state says so with `elsewhere`. `rebuild` then makes a new one where Docker answers, and deleting the session works too. If the old Docker comes back, Minke removes what is left there.
 
-The folder is the session's [worktree](worktrees.md). Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session deletes its sandbox.
+The folder is the session's [worktree](../projects/worktrees.md). Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session deletes its sandbox.
 
 ## What is measured
 
@@ -185,7 +185,7 @@ A program that listens in a container or VM, such as a development server, is re
 
 It is in the sidebar, and the button in the top bar that names the sandbox opens it. It shows the state, the [commands](#commands), a failed setup with the end of its output, servers as links, and what is measured. Settings that were edited can be [approved](sandbox-config.md#approval) there too. For a session on this computer, it says that every file of the user is within reach. Stop and Restart ask first while Claude works, and Rebuild always does.
 
-The state follows the event [`minke.sandbox.v1.changed`](events.md#event-types). The rest is read every 3 seconds while the window is open. "Open in" [starts an editor or Finder](worktrees.md#open-in-another-app) with the worktree.
+The state follows the event [`minke.sandbox.v1.changed`](../api/events.md#event-types). The rest is read every 3 seconds while the window is open. "Open in" [starts an editor or Finder](../projects/worktrees.md#open-in-another-app) with the worktree.
 
 ## How it recovers
 
@@ -201,7 +201,7 @@ At the start of the API, and after an outage of the runtime, each sandbox is loo
 - `LiveEnvironment.test.ts` in `frontend/src/features/sidebar/` covers what the window says in each state, and `frontend/e2e/environment.spec.ts` uses it with a host sandbox.
 - `backend/internal/adapters/agentprocess/` has tests for the engine, the runtime, and the database together.
 - `backend/internal/adapters/runtimecontract/` has the tests that describe any runtime that isolates: its life, what programs can reach, how they run and end, its shells, and its servers. An adapter runs them with the real thing.
-- `backend/internal/adapters/docker/`, which runs those, and `backend/tests/api/docker_test.go` have tests with real containers. They [need Docker and an image](../guides/testing.md#tests-with-docker), so CI does not run them.
-- `backend/internal/adapters/microsandbox/` has tests with a stand-in for `msb`, for its failures and leftovers. Those with real VMs, there and in `backend/tests/api/`, [need `msb` and an image](../guides/testing.md#tests-with-vms). They cover Docker inside, and what root in a VM tries against this computer.
+- `backend/internal/adapters/docker/`, which runs those, and `backend/tests/api/docker_test.go` have tests with real containers. They [need Docker and an image](../../guides/testing.md#tests-with-docker), so CI does not run them.
+- `backend/internal/adapters/microsandbox/` has tests with a stand-in for `msb`, for its failures and leftovers. Those with real VMs, there and in `backend/tests/api/`, [need `msb` and an image](../../guides/testing.md#tests-with-vms). They cover Docker inside, and what root in a VM tries against this computer.
 - `backend/cmd/minke-guest/` has tests for what runs in the sandbox, as far as it works outside of one.
 - Not covered: Docker that quits and comes back while an agent works, pulling an image, a real token, and an idle VM after the real 30 minutes.

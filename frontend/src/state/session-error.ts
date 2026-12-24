@@ -1,5 +1,5 @@
 // The words for what goes wrong. Which of them a chat shows, and what its button does.
-// The design is in docs/reference/design-language.md, under Errors.
+// The design is in docs/reference/codebase/design-language.md, under Errors.
 import type { Schemas } from '../api/events'
 
 type Kind = Schemas['ChatProblem']['kind']

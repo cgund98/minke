@@ -198,4 +198,4 @@ rm backend/tests/api/greeting_test.go frontend/e2e/greeting.spec.ts
 
 - [Architecture](../concepts/architecture.md) explains the parts you just touched.
 - [Test a change](../guides/testing.md) covers which test to write when.
-- [Roadmap](../roadmap.md) shows what to build next.
+- `docs/roadmap.md` in the repository shows what to build next.

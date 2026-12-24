@@ -1,6 +1,6 @@
 # Local API
 
-How the shell starts and stops `minke-api`, and what a request must carry. [Security](../concepts/security.md) explains why. The routes are in `openapi/openapi.json`, and at `/docs` on a running copy.
+How the shell starts and stops `minke-api`, and what a request must carry. [Security](../../concepts/security.md) explains why. The routes are in `openapi/openapi.json`, and at `/docs` on a running copy.
 
 ## Starting and stopping
 
@@ -21,7 +21,7 @@ The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar
 
 ## Quitting
 
-Quitting [stops the agents](agent-runner.md#shutdown) and ends the [shells](terminal.md). So the window asks first when that would cut something off, and names the sessions.
+Quitting [stops the agents](../agents/agent-runner.md#shutdown) and ends the [shells](../sandboxes/terminal.md). So the window asks first when that would cut something off, and names the sessions.
 
 1. Closing the window or choosing Quit makes the shell emit `quit-requested`. Nothing closes yet.
 2. The UI asks `GET /api/v1/running`. If nothing runs, it calls the command `quit`.
@@ -49,9 +49,9 @@ Jobs in the background are left out because some setups of `zsh` always have one
 | `--app-path` | `MINKE_APP_PATH` | The folder for everything Minke [stores](storage.md). Required |
 | `--db-subpath` | `MINKE_DB_SUBPATH` | The database's folder inside it. `db` by default |
 | `--claude-command` | `MINKE_CLAUDE_COMMAND` | Name or path of Claude's CLI. `claude` by default |
-| `--claude-token-file` | `MINKE_CLAUDE_TOKEN_FILE` | Full path of your file with a token of Claude, for [containers and VMs](sandbox.md#signing-in). `~/.minke/secrets/claude-token` by default, which may be missing |
-| `--microsandbox-home` | `MINKE_MICROSANDBOX_HOME` | Full path of the folder with the program that runs [VMs](sandbox.md#vms), their images, and their disks. `~/.minke/microsandbox` by default, which may be missing |
-| `--gh-command` | `MINKE_GH_COMMAND` | Name or path of GitHub's CLI, for [code reviews](code-reviews.md#the-host). `gh` by default |
+| `--claude-token-file` | `MINKE_CLAUDE_TOKEN_FILE` | Full path of your file with a token of Claude, for [containers and VMs](../sandboxes/sandbox.md#signing-in). `~/.minke/secrets/claude-token` by default, which may be missing |
+| `--microsandbox-home` | `MINKE_MICROSANDBOX_HOME` | Full path of the folder with the program that runs [VMs](../sandboxes/sandbox.md#vms), their images, and their disks. `~/.minke/microsandbox` by default, which may be missing |
+| `--gh-command` | `MINKE_GH_COMMAND` | Name or path of GitHub's CLI, for [code reviews](../projects/code-reviews.md#the-host). `gh` by default |
 
 A flag wins over its variable. The shell passes `--app-path`.
 
@@ -75,4 +75,4 @@ The token is never logged or stored. A refusal is a [problem](problems.md), like
 - `backend/internal/presentation/httpapi/guard_test.go` covers every rule. `backend/tests/api/access_test.go` shows the guard is in front of the real routes, and `lifecycle_test.go` beside it covers stopping.
 - `backend/tests/api/running_test.go` covers what counts as running, and `frontend/e2e/quit.spec.ts` the question.
 - `frontend/e2e/startup.spec.ts` covers what the user sees when the API starts, fails, and crashes.
-- Not automated: the real shell and API together. See [the manual checks](../guides/testing.md#the-tauri-shell).
+- Not automated: the real shell and API together. See [the manual checks](../../guides/testing.md#the-tauri-shell).

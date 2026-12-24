@@ -6,10 +6,10 @@ The Go API. The [root instructions](../AGENTS.md) apply too. Paths here start at
 
 - `internal/presentation/httpapi` → `internal/domain` ← `internal/adapters`. The domain does no I/O and declares the interfaces it needs. [bootstrap](internal/bootstrap/bootstrap.go) wires them. `make lint-go` checks the imports; do not add a library to the domain's allowlist without asking.
 - Public types live in `api/v1/<area>/schemas.go`. Name a body after what it holds, never `Response`: names must be unique across the API, or it panics at startup.
-- End the name of every event payload, the `Data` of an event, in `Payload`: `chat.ChangedPayload` in the domain, `ChatChangedPayload` in `api/v1/`. Constructors (`NewChanged`) and type names (`TypeChanged`) go without. See [Add an event](../docs/reference/events.md#add-an-event).
+- End the name of every event payload, the `Data` of an event, in `Payload`: `chat.ChangedPayload` in the domain, `ChatChangedPayload` in `api/v1/`. Constructors (`NewChanged`) and type names (`TypeChanged`) go without. See [Add an event](../docs/reference/api/events.md#add-an-event).
 - Never hold a database transaction across git, Docker, or network calls.
 
-More: [Repository](../docs/reference/repository.md#backend).
+More: [Repository](../docs/reference/codebase/repository.md#backend).
 
 ## Adding a route
 
@@ -18,7 +18,7 @@ Types, domain, adapter, controller, `bootstrap`, an API test, then `make generat
 ## Security and output
 
 - Every route sits behind [Guard](internal/presentation/httpapi/guard.go). Never log or store the token.
-- Stdout belongs to the [handshake](../docs/reference/local-api.md#starting-and-stopping). Log with `slog`.
+- Stdout belongs to the [handshake](../docs/reference/api/local-api.md#starting-and-stopping). Log with `slog`.
 - When you change the handshake, change [sidecar.rs](../frontend/src-tauri/src/sidecar.rs) and [shell.ts](../frontend/e2e/shell.ts) with it.
 
 ## Tests

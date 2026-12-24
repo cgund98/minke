@@ -8,6 +8,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/project"
+	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi"
@@ -25,9 +26,11 @@ type Services struct {
 	Chats    *chat.Service
 	Overview *agent.OverviewService
 	Projects *project.Service
-	Sessions *session.Service
-	Branches *branch.Service
-	Files    *worktreefiles.Service
+	// SandboxConfigs are how the projects want their sandboxes.
+	SandboxConfigs *sandboxconfig.Service
+	Sessions       *session.Service
+	Branches       *branch.Service
+	Files          *worktreefiles.Service
 	// Events carries what happens to every open window.
 	Events *events.Bus
 }
@@ -38,7 +41,7 @@ func NewRouter(opts httpapi.Options, services Services) *httpapi.Router {
 	bus := services.Events
 	eventsapi.NewController(bus).RegisterRoutes(router.API())
 	health.NewController(opts.Version, bus).RegisterRoutes(router.API())
-	projects.NewController(services.Projects, services.Sessions).RegisterRoutes(router.API())
+	projects.NewController(services.Projects, services.Sessions, services.SandboxConfigs).RegisterRoutes(router.API())
 	sessions.NewController(services.Sessions).RegisterRoutes(router.API())
 	branches.NewController(services.Branches).RegisterRoutes(router.API())
 	files.NewController(services.Files).RegisterRoutes(router.API())

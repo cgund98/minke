@@ -38,7 +38,7 @@ func (s *oneAnswer) Start(_ context.Context, _, _ string, command agentprocess.C
 }
 
 func ask(ctx context.Context, starter agentprocess.Starter) (string, error) {
-	runtime := New("claude", "", starter, slog.New(slog.DiscardHandler))
+	runtime := New(claudeWith(""), starter, slog.New(slog.DiscardHandler))
 	return runtime.Ask(ctx, agent.OneOffQuestion{SessionID: "s1", Instructions: "Be short.", Text: "What?"})
 }
 

@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/svelte'
 import { expect, test } from 'vitest'
 import type { Condition } from '../../state/environment.svelte'
 import { SampleWorkspace } from '../../mock/workspace.svelte'
-import Environment from './Environment.svelte'
+import SampleEnvironment from './SampleEnvironment.svelte'
 
 test.each<[Condition, string, string | undefined]>([
   ['running', 'Running in a container', 'Restart'],
@@ -16,7 +16,7 @@ test.each<[Condition, string, string | undefined]>([
   const workspace = new SampleWorkspace()
   const session = workspace.find('harbor-api/HAR-142')!
   session.environment.condition = condition
-  render(Environment, { workspace, session })
+  render(SampleEnvironment, { workspace, session })
 
   expect(screen.getByRole('status').textContent).toContain(words)
   const buttons = ['Restart', 'Start', 'Try again', 'Start again', 'Check again']

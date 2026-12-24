@@ -151,6 +151,18 @@ A type is an identifier. It does not change, also when this page moves.
 
 503. What runs the sandboxes does not answer.
 
+### sandbox-config-invalid
+
+422. The project's [sandbox settings](sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value.
+
+### sandbox-config-not-approved
+
+409. The project's `.minke/sandbox.toml` is new, or somebody edited it. Show what it runs, and [approve](sandbox-config.md#approval) it.
+
+### sandbox-config-changed
+
+409. The file does not have the revision that the request names. Get it again.
+
 ### minke-stopping
 
 503. The API is shutting down.
@@ -167,4 +179,4 @@ Add one only when a client has to act differently on it. Otherwise the status is
 
 - `backend/internal/presentation/httpapi/problems/problems_test.go` covers the mapping, that unforeseen errors stay private, and that every type has its heading here.
 - `backend/tests/api/access_test.go` covers errors from outside the routes and the ID in the log. `chat_test.go` beside it covers most types against the real API.
-- Not covered against the real API: `outbox-full`, `chat-branch-changed`, `minke-stopping`, and the three types about sandboxes.
+- Not covered against the real API: `outbox-full`, `chat-branch-changed`, `minke-stopping`, `sandbox-deleting`, and `sandbox-command-replaced`.

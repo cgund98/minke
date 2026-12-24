@@ -34,6 +34,8 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 	huma.Register(api, operation("restore-worktree", http.MethodPost, "/{sessionId}/worktree/restore",
 		"Look at a worktree again, and bring it back if it was deleted. Overwrites nothing"), c.Restore)
 	huma.Register(api, operation("get-sandbox", http.MethodGet, "/{sessionId}/sandbox", "Get the state of a sandbox"), c.Sandbox)
+	huma.Register(api, operation("get-sandbox-details", http.MethodGet, "/{sessionId}/sandbox/details",
+		"Measure a sandbox, and open its servers on this computer"), c.SandboxDetails)
 	huma.Register(api, operation("control-sandbox", http.MethodPost, "/{sessionId}/sandbox/{command}",
 		"Start, stop, or renew a sandbox, and wait for the result"), c.Control)
 }
@@ -90,7 +92,16 @@ func (c *Controller) Sandbox(ctx context.Context, in *apiv1.SessionInput) (*apiv
 	if err != nil {
 		return nil, problems.From(ctx, err)
 	}
-	return &apiv1.SandboxOutput{Body: toSandbox(status)}, nil
+	return &apiv1.SandboxOutput{Body: ToSandboxState(status)}, nil
+}
+
+// SandboxDetails handles GET /api/v1/sessions/{sessionId}/sandbox/details.
+func (c *Controller) SandboxDetails(ctx context.Context, in *apiv1.SessionInput) (*apiv1.SandboxDetailsOutput, error) {
+	details, err := c.sessions.SandboxDetails(ctx, in.SessionID)
+	if err != nil {
+		return nil, problems.From(ctx, err)
+	}
+	return &apiv1.SandboxDetailsOutput{Body: toSandboxDetails(details)}, nil
 }
 
 // Control handles POST /api/v1/sessions/{sessionId}/sandbox/{command}. A command
@@ -108,6 +119,7 @@ func toSession(s session.Listed) apiv1.Session {
 	return apiv1.Session{
 		ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Folder: s.Folder(), Archived: s.Archived, CreatedAt: s.CreatedAt,
 		Branch: s.Worktree.Branch, BaseBranch: s.Worktree.BaseBranch, Worktree: ToWorktreeStatus(s.Overview),
+		Isolated: s.Isolated,
 	}
 }
 
@@ -121,10 +133,44 @@ func ToWorktreeStatus(o worktree.Overview) apiv1.WorktreeStatus {
 	return status
 }
 
-func toSandbox(s sandbox.Status) apiv1.SandboxState {
+func toSandboxDetails(d session.SandboxDetails) apiv1.SandboxDetails {
+	details := apiv1.SandboxDetails{
+		RuntimeName: d.RuntimeName, Name: d.Name, Image: d.Spec.Image,
+		MemoryLimitMB: d.Spec.MemoryMB, CPUs: d.Spec.CPUs,
+		Ports: []apiv1.SandboxPort{}, Mounts: []apiv1.SandboxMount{}, Setup: []apiv1.SetupCommand{},
+		Settings: string(d.Settings), SettingsProblem: d.SettingsProblem,
+	}
+	if d.Name != "" { // Otherwise it is Minke's own, and nobody can look for it.
+		details.ID = d.ID
+	}
+	if d.MemoryUsed > 0 {
+		details.MemoryUsedMB = new(int(d.MemoryUsed >> 20))
+	}
+	for _, p := range d.Ports {
+		details.Ports = append(details.Ports, apiv1.SandboxPort(p))
+	}
+	for _, m := range d.Spec.Mounts {
+		mount := apiv1.SandboxMount{Purpose: m.Purpose, Path: m.Source, Access: "write"}
+		if m.ReadOnly {
+			mount.Access = "read"
+		}
+		if m.Volume {
+			mount.Path = m.Target
+		}
+		details.Mounts = append(details.Mounts, mount)
+	}
+	for i, command := range d.Setup {
+		details.Setup = append(details.Setup, apiv1.SetupCommand{Command: command, Done: i < d.SetupDone})
+	}
+	return details
+}
+
+// ToSandboxState returns the public form of a sandbox's status.
+func ToSandboxState(s sandbox.Status) apiv1.SandboxState {
 	state := apiv1.SandboxState{
-		Phase: string(s.Phase), Operation: string(s.Operation), Stage: string(s.Stage),
-		StopCause: string(s.StopCause), Isolated: s.Isolated,
+		Elsewhere: s.Elsewhere,
+		Phase:     string(s.Phase), Operation: string(s.Operation), Stage: string(s.Stage),
+		StopCause: string(s.StopCause), Runtime: string(s.Runtime), Isolated: s.Runtime.Isolated(),
 	}
 	if !s.Since.IsZero() {
 		state.Since = &s.Since

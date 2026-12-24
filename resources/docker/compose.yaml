@@ -1,0 +1,18 @@
+# Builds and pushes the image for agents. It runs nothing. From the root of the repository:
+#
+#   docker compose -f resources/docker/compose.yaml build
+#   docker compose -f resources/docker/compose.yaml push    (after docker login)
+name: minke-images
+
+services:
+  agent:
+    # Also the default of every project: GlobalDefaults in
+    # backend/internal/domain/sandbox/config/settings.go has the same tag.
+    image: cgundlach13/minke-docker-agent:0.1.0
+    build:
+      context: .
+      dockerfile: agent.Dockerfile
+      # Macs with Apple's processors, and PCs.
+      platforms:
+        - linux/arm64
+        - linux/amd64

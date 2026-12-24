@@ -2,23 +2,26 @@
   import { untrack } from 'svelte'
   import { sum } from '../../state/branch.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
+  import type { LiveWorkspace } from '../../state/live-workspace.svelte'
   import { isFile, pathOf, type SidebarSize } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
   import Blank from './Blank.svelte'
   import Branch from './Branch.svelte'
   import LiveChanges from './LiveChanges.svelte'
+  import LiveEnvironment from './LiveEnvironment.svelte'
   import LiveFiles from './LiveFiles.svelte'
   import LiveFileWindow from './LiveFileWindow.svelte'
   import Sidebar from './Sidebar.svelte'
   import type { Offer } from './windows'
 
   interface Props {
+    workspace: LiveWorkspace
     session: LiveSession
     size: SidebarSize
     onclose: () => void
   }
 
-  let { session, size, onclose }: Props = $props()
+  let { workspace, session, size, onclose }: Props = $props()
 
   const branch = $derived(session.branch)
 
@@ -34,13 +37,15 @@
   const offers = $derived.by((): Offer[] => [
     { id: 'changes', about: branch.all.length ? sum(branch.all) : 'none yet' },
     { id: 'files', about: '' },
-    { id: 'branch', about: branch.commits.length ? many(branch.commits.length, 'commit') : '' }
+    { id: 'branch', about: branch.commits.length ? many(branch.commits.length, 'commit') : '' },
+    { id: 'environment', about: session.environment.short }
   ])
 </script>
 
 <Sidebar sidebar={session.sidebar} {offers} {size} {onclose}>
   {#snippet view(id)}
-    {#if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
+    {#if id === 'environment'}<LiveEnvironment {workspace} {session} />
+    {:else if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
     {:else if isGone}<Blank>The worktree cannot be used. The chat says why.</Blank>
     {:else if isFile(id)}<LiveFileWindow {session} path={pathOf(id)} />
     {:else if id === 'files'}<LiveFiles {session} />

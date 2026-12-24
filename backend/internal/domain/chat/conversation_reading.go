@@ -59,7 +59,7 @@ func searchConversations(ctx context.Context, repository Repository, runtime age
 		if err != nil {
 			return nil, err
 		}
-		entries, err := runtime.NewHistory(stored.ConversationID).Search(ctx, words, limit)
+		entries, err := runtime.NewHistory(id, stored.ConversationID).Search(ctx, words, limit)
 		if err != nil {
 			logger.Warn("could not search a conversation", "session", id, "error", err)
 			continue

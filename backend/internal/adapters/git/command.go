@@ -43,10 +43,10 @@ func run(ctx context.Context, folder string, args ...string) (string, error) {
 	return call{folder: folder, args: args}.run(ctx)
 }
 
-// run ends Git and the hooks it started when ctx ends. Git gets a moment to remove what
+// run starts Git, which never goes into submodules by itself: see nested.go. It ends Git and the hooks it started when ctx ends. Git gets a moment to remove what
 // it has half made.
 func (c call) run(ctx context.Context) (string, error) {
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", c.folder}, c.args...)...)
+	command := exec.CommandContext(ctx, "git", append([]string{"-C", c.folder, "-c", "submodule.recurse=false"}, c.args...)...)
 	// Variables such as GIT_DIR would name another repository.
 	for _, variable := range os.Environ() {
 		if !strings.HasPrefix(variable, "GIT_") {

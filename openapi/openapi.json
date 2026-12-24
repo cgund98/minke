@@ -986,6 +986,60 @@
         ],
         "type": "object"
       },
+      "EffectiveSandboxSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "caches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "copy": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cpus": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memoryMb": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "runtime": {
+            "type": "string"
+          },
+          "setup": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "image",
+          "runtime",
+          "memoryMb",
+          "cpus",
+          "setup",
+          "copy",
+          "caches",
+          "env"
+        ],
+        "type": "object"
+      },
       "EnvelopeChatChangedPayload": {
         "additionalProperties": false,
         "properties": {
@@ -1132,6 +1186,53 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/OverviewChangedPayload",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeSandboxChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SandboxChangedPayload",
             "description": "The details, which depend on the type"
           },
           "id": {
@@ -1672,6 +1773,323 @@
         ],
         "type": "object"
       },
+      "SandboxChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "elsewhere": {
+            "description": "It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there",
+            "type": "boolean"
+          },
+          "failure": {
+            "$ref": "#/components/schemas/SandboxFailure"
+          },
+          "isolated": {
+            "description": "False: programs can do all that the user can do",
+            "type": "boolean"
+          },
+          "operation": {
+            "description": "The command under way",
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "unavailable",
+              "working",
+              "setting_up",
+              "setup_failed",
+              "failed",
+              "running",
+              "stopped",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "runtime": {
+            "description": "What runs it: host, which is this computer itself, or docker",
+            "type": "string"
+          },
+          "since": {
+            "description": "Missing when unknown",
+            "format": "date-time",
+            "type": "string"
+          },
+          "stage": {
+            "description": "What the command is at",
+            "type": "string"
+          },
+          "stopCause": {
+            "description": "Why it is not running",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase",
+          "runtime",
+          "isolated"
+        ],
+        "type": "object"
+      },
+      "SandboxConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "description": "False: the file is new or somebody edited it, and no sandbox starts until its content is approved",
+            "type": "boolean"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/SandboxDefaults",
+            "description": "What counts for a setting that is missing"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/EffectiveSandboxSettings",
+            "description": "What new sessions get. Missing when the file cannot be used"
+          },
+          "exists": {
+            "description": "False: every setting has its default",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Absolute path of the file, also when there is none",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why the file cannot be used",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Stands for the exact content. Empty without a file",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SandboxSettings",
+            "description": "What the file says. Empty when it cannot be read"
+          }
+        },
+        "required": [
+          "path",
+          "exists",
+          "revision",
+          "approved",
+          "settings",
+          "defaults"
+        ],
+        "type": "object"
+      },
+      "SandboxConfigApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "description": "The revision that the user has seen",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "type": "object"
+      },
+      "SandboxConfigChange": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "description": "The revision that the change is based on. Empty when there was no file",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SandboxSettings",
+            "description": "All settings. One that is missing is taken out of the file, and gets the default"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "SandboxDefaultSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "cpus": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memoryMb": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "runtime": {
+            "description": "docker or host",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SandboxDefaults": {
+        "additionalProperties": false,
+        "properties": {
+          "cpus": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memoryMb": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "runtime": {
+            "enum": [
+              "docker",
+              "host"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "image",
+          "runtime",
+          "memoryMb",
+          "cpus"
+        ],
+        "type": "object"
+      },
+      "SandboxDefaultsChange": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedRevision": {
+            "description": "The revision that the change is based on. Empty when there was no file",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SandboxDefaultSettings",
+            "description": "All of them. One that is missing is taken out of the file"
+          }
+        },
+        "required": [
+          "expectedRevision",
+          "settings"
+        ],
+        "type": "object"
+      },
+      "SandboxDefaultsFile": {
+        "additionalProperties": false,
+        "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/SandboxDefaults",
+            "description": "Minke's own, for a setting that is missing"
+          },
+          "exists": {
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Absolute path of the file, also when there is none",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why the file cannot be used. No project can start a sandbox until it is repaired",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Stands for the exact content. Empty without a file",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SandboxDefaultSettings",
+            "description": "What the file says. Empty when it cannot be read"
+          }
+        },
+        "required": [
+          "path",
+          "exists",
+          "revision",
+          "settings",
+          "defaults"
+        ],
+        "type": "object"
+      },
+      "SandboxDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "cpus": {
+            "description": "Missing: no limit",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Its ID in the runtime",
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memoryLimitMb": {
+            "description": "Missing: no limit",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryUsedMb": {
+            "description": "Missing when it does not run",
+            "format": "int64",
+            "type": "integer"
+          },
+          "mounts": {
+            "description": "What it sees of this computer. For one that isolates, there is nothing else",
+            "items": {
+              "$ref": "#/components/schemas/SandboxMount"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Its name in the runtime. Missing without one of its own",
+            "type": "string"
+          },
+          "ports": {
+            "description": "The servers in it",
+            "items": {
+              "$ref": "#/components/schemas/SandboxPort"
+            },
+            "type": "array"
+          },
+          "runtimeName": {
+            "description": "What runs it, for people",
+            "type": "string"
+          },
+          "settings": {
+            "description": "The project's settings as they are now, compared with what it was made of. Changed ones apply when it is made again",
+            "enum": [
+              "current",
+              "changed",
+              "not_approved",
+              "invalid"
+            ],
+            "type": "string"
+          },
+          "settingsProblem": {
+            "description": "Why the settings cannot be used",
+            "type": "string"
+          },
+          "setup": {
+            "description": "The project's commands, in order",
+            "items": {
+              "$ref": "#/components/schemas/SetupCommand"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runtimeName",
+          "ports",
+          "mounts",
+          "setup",
+          "settings"
+        ],
+        "type": "object"
+      },
       "SandboxFailure": {
         "additionalProperties": false,
         "properties": {
@@ -1697,9 +2115,119 @@
         ],
         "type": "object"
       },
+      "SandboxMount": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "Where it is on this computer, or in the sandbox for a cache",
+            "type": "string"
+          },
+          "purpose": {
+            "description": "What it is, for people",
+            "type": "string"
+          }
+        },
+        "required": [
+          "purpose",
+          "path",
+          "access"
+        ],
+        "type": "object"
+      },
+      "SandboxPort": {
+        "additionalProperties": false,
+        "properties": {
+          "inside": {
+            "description": "The port in the sandbox",
+            "format": "int64",
+            "type": "integer"
+          },
+          "outside": {
+            "description": "The port of localhost on this computer that leads to it",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "inside",
+          "outside"
+        ],
+        "type": "object"
+      },
+      "SandboxSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "caches": {
+            "description": "Folders such as ~/.cache/app that the project's sandboxes share and keep",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "copy": {
+            "description": "Files that Git ignores, copied from the project into each new worktree",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cpus": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Variables. Not for secrets: the file is often committed",
+            "type": "object"
+          },
+          "image": {
+            "description": "An image with git and claude in it. By default, a small one of Minke's own",
+            "type": "string"
+          },
+          "memoryMb": {
+            "description": "The most memory it can use",
+            "format": "int64",
+            "type": "integer"
+          },
+          "runtime": {
+            "description": "docker, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is",
+            "type": "string"
+          },
+          "setup": {
+            "description": "Shell commands that run once in each new sandbox, in order",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "SandboxState": {
         "additionalProperties": false,
         "properties": {
+          "elsewhere": {
+            "description": "It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there",
+            "type": "boolean"
+          },
           "failure": {
             "$ref": "#/components/schemas/SandboxFailure"
           },
@@ -1724,6 +2252,10 @@
             ],
             "type": "string"
           },
+          "runtime": {
+            "description": "What runs it: host, which is this computer itself, or docker",
+            "type": "string"
+          },
           "since": {
             "description": "Missing when unknown",
             "format": "date-time",
@@ -1740,6 +2272,7 @@
         },
         "required": [
           "phase",
+          "runtime",
           "isolated"
         ],
         "type": "object"
@@ -1810,6 +2343,10 @@
           "id": {
             "type": "string"
           },
+          "isolated": {
+            "description": "False: the agent works on this computer itself, and can do all that the user can do",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -1829,7 +2366,8 @@
           "createdAt",
           "branch",
           "baseBranch",
-          "worktree"
+          "worktree",
+          "isolated"
         ],
         "type": "object"
       },
@@ -1930,6 +2468,23 @@
           "id",
           "status",
           "since"
+        ],
+        "type": "object"
+      },
+      "SetupCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "done": {
+            "description": "It has succeeded in this sandbox",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "command",
+          "done"
         ],
         "type": "object"
       },
@@ -2180,6 +2735,39 @@
                           "event"
                         ],
                         "title": "Event minke.overview.v1.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeSandboxChangedPayload"
+                          },
+                          "event": {
+                            "const": "minke.sandbox.v1.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.sandbox.v1.changed",
                         "type": "object"
                       },
                       {
@@ -2446,6 +3034,224 @@
           }
         },
         "summary": "List the local branches of a project, the one with the newest commit first",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/sandbox-config": {
+      "get": {
+        "operationId": "get-sandbox-config",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxConfig"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read how a project wants its sandboxes, from its .minke/sandbox.toml and the defaults",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "put": {
+        "description": "Values that stay the same keep their lines and comments. Sandboxes get the change when they next start an agent.",
+        "operationId": "change-sandbox-config",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxConfigChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxConfig"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Write a project's .minke/sandbox.toml",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/sandbox-config/approve": {
+      "post": {
+        "operationId": "approve-sandbox-config",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxConfigApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxConfig"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Agree to what a project's .minke/sandbox.toml runs",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/sandbox-defaults": {
+      "get": {
+        "operationId": "get-sandbox-defaults",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxDefaultsFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the user's own defaults for the sandboxes of all projects",
+        "tags": [
+          "Projects"
+        ]
+      },
+      "put": {
+        "operationId": "change-sandbox-defaults",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxDefaultsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxDefaultsFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Write the user's own defaults for the sandboxes of all projects",
         "tags": [
           "Projects"
         ]
@@ -3583,6 +4389,50 @@
           }
         },
         "summary": "Get the state of a sandbox",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/sandbox/details": {
+      "get": {
+        "operationId": "get-sandbox-details",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxDetails"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Measure a sandbox, and open its servers on this computer",
         "tags": [
           "Sessions"
         ]

@@ -35,8 +35,10 @@ export class FakeApi {
     return Response.json({ detail: `the fake API has no ${name}`, status: 404 }, { status: 404 })
   }
 
-  send(type: ApiEvent['type'], data: unknown): void {
-    this.write(`: a comment\n\nid: 1\nevent: ${type}\ndata: ${JSON.stringify({ type, data })}\n\n`)
+  send(type: ApiEvent['type'], data: unknown, subject?: string): void {
+    this.write(
+      `: a comment\n\nid: 1\nevent: ${type}\ndata: ${JSON.stringify({ type, data, subject })}\n\n`
+    )
   }
 
   write(text: string): void {

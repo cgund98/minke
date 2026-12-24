@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -25,6 +25,12 @@ export class Shell {
   agentInstalled = true
   /** What the person chooses in the system's folder picker, one after another. Then they cancel. */
   readonly foldersToChoose: string[] = []
+  /** The file with the person's defaults for sandboxes: without Docker, tests use this computer. */
+  readonly sandboxDefaults: string
+  /** In place of the person's own, which is used when none is named. */
+  readonly claudeToken: string
+  /** What was opened in other apps: the arguments of the commands. */
+  readonly opened: unknown[] = []
   #process?: ChildProcess
   #connection: Promise<Connection> = Promise.reject(new Error('not started'))
   #failNextStart = false
@@ -35,11 +41,17 @@ export class Shell {
     private readonly dir: string
   ) {
     this.#connection.catch(() => {})
+    this.sandboxDefaults = join(dir, 'sandbox.toml')
+    this.claudeToken = join(dir, 'claude-token')
   }
 
   static async open(page: Page, origin: string): Promise<Shell> {
     const shell = new Shell(page, origin, await mkdtemp(join(tmpdir(), 'minke-e2e-')))
-    await page.exposeFunction('__minkeShell', (command: string) => shell.#invoke(command))
+    await writeFile(shell.sandboxDefaults, 'runtime = "host"\n')
+    await writeFile(shell.claudeToken, 'made-up')
+    await page.exposeFunction('__minkeShell', (command: string, args: unknown) =>
+      shell.#invoke(command, args)
+    )
     await page.addInitScript(installTauri)
     return shell
   }
@@ -99,7 +111,14 @@ export class Shell {
     const child = spawn(
       API_BINARY,
       ['--allow-origin', this.origin, '--log-file', log, '--app-path', this.dir],
-      { env: { ...process.env, MINKE_FAKE_AGENT: this.agentInstalled ? '' : 'not_installed' } }
+      {
+        env: {
+          ...process.env,
+          MINKE_CLAUDE_TOKEN_FILE: this.claudeToken,
+          MINKE_FAKE_AGENT: this.agentInstalled ? '' : 'not_installed',
+          DOCKER_HOST: 'unix:///minke-test/none.sock' // No test touches the person's containers.
+        }
+      }
     )
     this.#process = child
     let lastLine = ''
@@ -134,7 +153,7 @@ export class Shell {
     return Promise.race([line, closed])
   }
 
-  async #invoke(command: string): Promise<{ value?: unknown; error?: string }> {
+  async #invoke(command: string, args: unknown): Promise<{ value?: unknown; error?: string }> {
     switch (command) {
       case 'api_connection':
         return this.#connection.then(
@@ -146,6 +165,10 @@ export class Shell {
         return {}
       case 'choose_folder':
         return { value: this.foldersToChoose.shift() ?? null }
+      case 'open_folder':
+      case 'open_server':
+        this.opened.push(args)
+        return {}
       default:
         return { error: `e2e/shell.ts does not know the command ${command}` }
     }
@@ -160,7 +183,7 @@ export class Shell {
 
 declare global {
   interface Window {
-    __minkeShell(command: string): Promise<{ value?: unknown; error?: string }>
+    __minkeShell(command: string, args: unknown): Promise<{ value?: unknown; error?: string }>
     __minkeEmit?(event: string, payload: unknown): void
   }
 }
@@ -180,7 +203,7 @@ function installTauri(): void {
       },
       async invoke(command: string, args: { event: string; handler: number }) {
         if (command === 'plugin:event|listen') return listeners.push(args)
-        const { value, error } = await window.__minkeShell(command)
+        const { value, error } = await window.__minkeShell(command, args)
         // Tauri rejects with the command's error itself, not with an Error.
         if (error !== undefined) throw error
         return value

@@ -43,6 +43,19 @@ func TestParse(t *testing.T) {
 			env:  map[string]string{"MINKE_APP_PATH": "/env", "MINKE_DB_SUBPATH": "env"},
 			want: Config{Addr: "127.0.0.1:0", AppPath: "/flag", DBSubpath: "store", ClaudeCommand: "claude"},
 		},
+		"a file with Claude's token": {
+			env:  map[string]string{"MINKE_APP_PATH": "/minke", "MINKE_CLAUDE_TOKEN_FILE": "/home/claude-token"},
+			want: defaults(Config{Addr: "127.0.0.1:0", ClaudeTokenFile: "/home/claude-token"}),
+		},
+		"the usual file with Claude's token": {
+			env:  map[string]string{"MINKE_APP_PATH": "/minke", "HOME": "/home/me"},
+			want: defaults(Config{Addr: "127.0.0.1:0", ClaudeTokenFile: "/home/me/.minke/secrets/claude-token", ClaudeTokenIsDefault: true}),
+		},
+		"another one than usual": {
+			env:  map[string]string{"MINKE_APP_PATH": "/minke", "HOME": "/home/me", "MINKE_CLAUDE_TOKEN_FILE": "/other"},
+			want: defaults(Config{Addr: "127.0.0.1:0", ClaudeTokenFile: "/other"}),
+		},
+		"the token itself":        {args: []string{"--claude-token-file", "sk-ant-made-up"}, wantErr: true},
 		"no app path":             {env: map[string]string{"MINKE_APP_PATH": ""}, wantErr: true},
 		"database outside of app": {args: []string{"--db-subpath", "../db"}, wantErr: true},
 	}

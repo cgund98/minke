@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,26 +23,33 @@ const startTimeout = 45 * time.Second
 
 // Runtime is the agent.Runtime for Claude Code.
 type Runtime struct {
-	command   string // Name or path of the CLI.
-	projects  string
+	installed func(sessionID string) Installation
 	processes agentprocess.Starter
 	logger    *slog.Logger
 }
 
 var _ agent.Runtime = (*Runtime)(nil)
 
-// New returns a Runtime. projects is the folder in which the CLI keeps its
-// transcripts, as this program sees it.
-func New(command, projects string, processes agentprocess.Starter, logger *slog.Logger) *Runtime {
-	return &Runtime{command: command, projects: projects, processes: processes, logger: logger}
+// Installation is the CLI that a session uses. It depends on the session's sandbox.
+type Installation struct {
+	Command     []string // The CLI, and what comes before its arguments.
+	Transcripts string   // The CLI's folder of transcripts, as this program sees it.
+	// Isolated means that it runs where it cannot harm the computer. Then it asks nobody
+	// before it uses a tool.
+	Isolated bool
+}
+
+// New returns a Runtime. installed must not wait.
+func New(installed func(sessionID string) Installation, processes agentprocess.Starter, logger *slog.Logger) *Runtime {
+	return &Runtime{installed: installed, processes: processes, logger: logger}
 }
 
 // Name returns the name that is stored with a session.
 func (r *Runtime) Name() string { return "claude" }
 
 // NewHistory returns a reader of the conversation's transcript.
-func (r *Runtime) NewHistory(id agent.ConversationID) agent.ConversationHistory {
-	return newHistory(r.projects, id)
+func (r *Runtime) NewHistory(sessionID string, id agent.ConversationID) agent.ConversationHistory {
+	return newHistory(r.installed(sessionID).Transcripts, id)
 }
 
 // StopLeftoverProcesses ends what an earlier Minke left in the session.
@@ -56,7 +64,7 @@ var errNoConversation = errors.New("the CLI does not know the conversation")
 func (r *Runtime) Start(ctx context.Context, options agent.StartOptions) (agent.RunningAgent, error) {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
-	if r.hasTranscript(options.ConversationID) {
+	if hasTranscript(r.installed(options.SessionID).Transcripts, options.ConversationID) {
 		running, err := r.start(ctx, options, options.ConversationID, "--resume")
 		if !errors.Is(err, errNoConversation) {
 			return running, err
@@ -65,8 +73,8 @@ func (r *Runtime) Start(ctx context.Context, options agent.StartOptions) (agent.
 	return r.start(ctx, options, agent.ConversationID(uuid.NewString()), "--session-id")
 }
 
-func (r *Runtime) hasTranscript(id agent.ConversationID) bool {
-	file, err := newHistory(r.projects, id).open()
+func hasTranscript(folder string, id agent.ConversationID) bool {
+	file, err := newHistory(folder, id).open()
 	if err != nil {
 		// Also when it cannot be read: then the CLI decides.
 		return !errors.Is(err, errNoTranscript)
@@ -76,17 +84,23 @@ func (r *Runtime) hasTranscript(id agent.ConversationID) bool {
 }
 
 func (r *Runtime) start(ctx context.Context, options agent.StartOptions, id agent.ConversationID, flag string) (agent.RunningAgent, error) {
+	installed := r.installed(options.SessionID)
+	command, permissions := installed.Command, "manual"
+	if installed.Isolated {
+		permissions = "bypassPermissions"
+	}
 	process, err := r.processes.Start(ctx, options.SessionID, options.RunID, agentprocess.Command{
-		Args: []string{
-			r.command, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		Args: append(slices.Clip(command),
+			"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 			"--include-partial-messages", "--replay-user-messages",
-			"--permission-prompt-tool", "stdio", "--permission-mode", "manual", flag, string(id),
-		},
+			// Questions of the agent come this way too, in both modes.
+			"--permission-prompt-tool", "stdio", "--permission-mode", permissions, flag, string(id),
+		),
 		// Undocumented: a message is saved at once. Without it, 100 ms later.
 		Env: []string{"CLAUDE_CODE_EAGER_FLUSH=1"},
 	})
 	if errors.Is(err, exec.ErrNotFound) {
-		return nil, fmt.Errorf("%w: there is no program %q on the PATH", agent.ErrNotInstalled, r.command)
+		return nil, fmt.Errorf("%w: there is no program %q on the PATH", agent.ErrNotInstalled, command[0])
 	}
 	if err != nil {
 		return nil, err

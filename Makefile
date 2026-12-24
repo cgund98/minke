@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup dev dev-api dev-web build sidecar generate lint lint-go lint-web lint-rust lint-docs fix test test-go test-api test-web test-rust test-e2e up down status shot docs docs-serve
+.PHONY: help setup dev dev-api dev-web build sidecar guest generate lint lint-go lint-web lint-rust lint-docs fix test test-go test-api test-docker test-web test-rust test-e2e up down status shot docs docs-serve
 
 TAURI := frontend/src-tauri
 ZENSICAL := uvx zensical@0.1.7
@@ -14,7 +14,7 @@ setup: ## Install the frontend's dependencies and the test browser
 dev: sidecar ## Run the desktop app
 	$(DEV_ENV) && cd frontend && pnpm tauri dev
 
-dev-api: ## Run the API alone with reload, on 127.0.0.1:1441 (needs air)
+dev-api: guest ## Run the API alone with reload, on 127.0.0.1:1441 (needs air)
 	$(DEV_ENV) && cd backend && air
 
 dev-web: ## Run the UI in a browser, on localhost:1440 (needs dev-api)
@@ -37,6 +37,9 @@ build: ## Build the packaged app
 
 sidecar: ## Build the API where Tauri looks for it
 	scripts/build-sidecar.sh
+
+guest: ## Build the helper that runs inside containers, which the API embeds
+	scripts/build-guest.sh
 
 generate: ## Write openapi.json and the TypeScript types from the Go API
 	cd backend && go run ./cmd/export-openapi > ../openapi/openapi.json
@@ -69,6 +72,10 @@ test-go:
 
 test-api: ## Run only the API tests
 	cd backend && go test ./tests/api
+
+test-docker: guest ## Run the tests that need Docker (IMAGE=one that you have, with git)
+	cd backend && MINKE_TEST_DOCKER_IMAGE="$(or $(IMAGE),$(error set IMAGE to an image with git))" \
+		go test -count=1 ./internal/adapters/docker ./tests/api -run Docker\|AgentInAContainer
 
 test-web:
 	cd frontend && pnpm test

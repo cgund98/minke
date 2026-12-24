@@ -45,7 +45,7 @@ func New(folder string, installed bool) *Runtime {
 func (r *Runtime) Name() string { return "fake" }
 
 // NewHistory returns a reader of the conversation's file.
-func (r *Runtime) NewHistory(id agent.ConversationID) agent.ConversationHistory {
+func (r *Runtime) NewHistory(_ string, id agent.ConversationID) agent.ConversationHistory {
 	return &history{path: r.path(id)}
 }
 

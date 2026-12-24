@@ -6,7 +6,7 @@ What protects the local API, and from whom.
 
 The API acts for the user. It listens on a loopback port, and "only on this computer" is weaker than it sounds: any web page the user visits can send requests to such a port.
 
-So the API trusts nothing about where a request came from. It must be addressed to this computer, come from Minke's own window, and carry a secret that is new at every start. Each check covers a case the others miss. The exact rules are in [Local API](../reference/local-api.md#who-may-call-it).
+So the API trusts nothing about where a request came from. It must be addressed to this computer, come from Minke's own window, and carry a secret that is new at every start. A development copy, started with `--dev`, asks for no secret: programs on this computer can use it, and so can those in a container. Each check covers a case the others miss. The exact rules are in [Local API](../reference/local-api.md#who-may-call-it).
 
 ## Why it never outlives the window
 
@@ -14,13 +14,31 @@ An API left running after a crash is something the user does not know is there. 
 
 ## What an agent can do
 
-**Agents are not isolated yet.** The only [sandbox](../reference/sandbox.md) runs programs as the user, on the user's computer. An agent can read and change all that the user can, and reach the network.
+That depends on the session's [sandbox](../reference/sandbox.md).
 
-What stands between an agent and the computer is the CLI's own rules and the user's approval of each call. That protects from mistakes one can see, not from a program that hides what it does. An approval for the session therefore covers only exactly the same call: a pattern that is a little too wide would approve what nobody has read.
+**In a container,** an agent can change its worktree, and read the repository's history and what the project's [settings](../reference/sandbox-config.md) give it. It also sees the user's additions to Claude: skills, agents, commands, rules, output styles, and a copy of `CLAUDE.md`. It cannot see the user's other files. So it runs commands without asking for approval, and nobody looks at them first. It can still:
 
-**Git hooks run on the computer too.** Minke commits and pushes with the project's hooks, and an agent can change those. That adds nothing now, but it would be a way out of a sandbox that isolates.
+- use the network, including servers on this computer
+- read the token that signs Claude in, and send it away. So it is a token of its own, which can be revoked, and not the user's sign-in
+- write to the project's caches and Claude settings, which the project's other sessions use too
 
-The API's token does not reach agents. But they run as the same user, so nothing keeps them from looking for it.
+Servers in a container are [opened on this computer](../reference/sandbox.md#servers), for this computer only. As with any development server, every program here can reach them, and a page that one of them serves comes from the agent's code.
+
+A container shares the kernel of Docker's virtual machine with the user's other containers. It is a good fence, and not a perfect one.
+
+**On this computer,** which the user or a project has to [choose](../reference/sandbox-config.md#the-file), nothing is isolated. An agent runs as the user. It can read and change all that the user can, and reach the network.
+
+There, what stands between an agent and the computer is the CLI's own rules and the user's approval of each call. That protects from mistakes one can see, not from a program that hides what it does. An approval for the session therefore covers only exactly the same call: a pattern that is a little too wide would approve what nobody has read.
+
+**Git hooks run on the computer too.** Minke commits and pushes with the project's hooks, and an agent can change those. `.git/hooks` is read-only in a container. But a project can keep its hooks in the worktree, as Husky does, and an agent can edit those. **That is a way out of the container** which is still open. Look at changes to hooks before you commit.
+
+**So does Git itself.** The settings of a repository can name programs, and an agent can make a repository inside of its worktree, or in place of a submodule. Git would start those programs when it looks for changes there. Minke's own Git [never enters such a repository](../reference/branches.md#submodules). Yours does: `git status` in a terminal, an editor that shows changes, and a hook that calls Git. Look for a `.git` that you do not know before you use other tools in a worktree.
+
+The API's token does not reach agents. But on this computer they run as the same user, so nothing keeps them from looking for it.
+
+## What a repository can do
+
+A project's `.minke/sandbox.toml` comes with the repository, and names an image and commands. It can also ask to work without a container. Either counts only after the user has [approved](../reference/sandbox-config.md#approval) that exact content.
 
 ## What a path can reach
 
@@ -32,6 +50,9 @@ Text of a file never becomes markup. The Markdown parser returns data, and the p
 
 ## Rejected alternatives
 
+- **Approvals in a container.** The container already keeps an agent from the computer. Who is asked about everything soon approves without reading. What an agent may do there, it could also do from inside a program that was approved.
+- **Storing Claude's token.** Minke would have to protect it. The user keeps the file, and Minke knows its path.
+- **The user's `~/.claude` in the container.** An agent could plant a hook there, which then runs outside.
 - **The token in an environment variable or argument.** Other processes can read arguments, and the API's child processes would inherit the environment.
 - **Markdown as HTML, with a sanitizer.** One mistake in it would let a file run code in Minke's window.
 - **A fixed port.** It can be taken, and two copies could not run.

@@ -19,6 +19,7 @@ case "$triple" in
   *) echo "build-sidecar: unsupported target $triple" >&2; exit 1 ;;
 esac
 
+"$root/scripts/build-guest.sh"
 mkdir -p "$tauri/binaries"
 cd "$root/backend"
 CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \

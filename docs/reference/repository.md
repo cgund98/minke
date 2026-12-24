@@ -11,6 +11,7 @@ Where code goes, and what may depend on what. [Architecture](../concepts/archite
 | `frontend/src-tauri/` | The Tauri shell |
 | `openapi/` | The generated API description |
 | `scripts/` | What the Make targets run |
+| `resources/docker/` | The [image for agents](sandbox.md#the-image), and the Compose file that builds and pushes it |
 | `docs/` | This book |
 
 ## Backend
@@ -31,6 +32,7 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `branch/` | What is on their [branches](branches.md), and the steps on them |
 | `worktreefiles/` | The [files](files.md) in them, to look at |
 | `sandbox/` | The [sandbox engine](sandbox.md) |
+| `sandbox/config/` | How each project [wants its sandboxes](sandbox-config.md) |
 | `chat/` | What people do in the chats with the [agents](agent-runner.md) |
 | `agent/` | The [agent runner](agent-runner.md) |
 | `db/` | [Transactions](storage.md#transactions), for services that change several things at once |
@@ -41,7 +43,10 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | --- | --- |
 | `claude/` | Claude Code as an agent |
 | `fakeagent/` | The agent of the [end-to-end tests](../guides/testing.md#end-to-end-tests). Only in a build with the tag `fakeagent` |
+| `docker/` | [Containers](sandbox.md#containers), with the `minke-guest` that runs inside |
+| `hostports/` | Ports on this computer that lead to [servers in containers](sandbox.md#servers) |
 | `hostsandbox/` | The sandbox that restricts nothing |
+| `sandboxfile/` | The projects' `.minke/sandbox.toml` |
 | `agentprocess/` | Agent CLIs inside sandboxes. The only package that knows both engines |
 | `sqlite/` | The [database](storage.md), with the repositories in `repo/` |
 | `folders/` | The user's folders: checks, and the files in worktrees |
@@ -69,7 +74,7 @@ Screens get their projects and sessions from a `Workspace`, an abstract class in
 
 ## Sample data
 
-With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: pull requests, terminals, and sandboxes that isolate. It plays out replies with timers, and forgets everything on a reload.
+With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: pull requests, terminals, and the choice of a sandbox. It plays out replies with timers, and forgets everything on a reload.
 
 Each sample session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace. When the API gets an area, its part of `mock/` goes.
 

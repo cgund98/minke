@@ -10,8 +10,8 @@ Where each session's Git worktree is, how it is made and removed, and what happe
 | Branch | The session's name, as typed | Not by Minke. Renaming the session leaves it |
 | Source branch | A local branch, chosen on the new-session screen. Its commit is stored | No |
 
-- `.minke/.gitignore` holds `*`, so Git in the project sees nothing of all this. Minke writes it again when it is missing.
-- A session is refused when `.minke` or `.minke/worktrees` is a link or a file, or when the repository tracks something in `.minke`.
+- `.minke/.gitignore` leaves out everything but the project's [`sandbox.toml`](sandbox-config.md), so Git in the project sees nothing of the worktrees. Minke writes it again when it is missing.
+- A session is refused when `.minke` or `.minke/worktrees` is a link or a file, or when the repository tracks something else than `sandbox.toml` in `.minke`.
 - Minke does not fetch before it starts a session. The branch suggested as the source is the default branch of `origin`, or else the one that the project has checked out.
 - The worktree is locked. `git worktree prune`, `git gc`, and `git worktree remove --force` leave it alone, and Git does not delete its branch.
 - **`git clean -ffdx` in the project deletes all worktrees,** with everything that is not committed. `git clean -fdx` does not.
@@ -65,7 +65,7 @@ Commits are always safe. **Changes that were neither committed nor staged are lo
 | `discard` | Removes it with its changes |
 | `keep` | Leaves the folder. The only way for `unrecognized` and `project_missing` |
 
-The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. Ignored files do not count, but are deleted. If Git refuses in the last moment, such as for a new file, the folder stays, and only the log says so. The folder is removed in the background; the next start goes on with what was cut off.
+The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. So do changes in a submodule, which count as one file. A repository that Git did not make itself for a submodule [is not entered](branches.md#submodules), and counts as a change. Ignored files do not count, but are deleted. If Git refuses in the last moment, such as for a new file, the folder stays, and only the log says so. The folder is removed in the background; the next start goes on with what was cut off.
 
 Archiving a session leaves its worktree as it is.
 
@@ -76,4 +76,4 @@ Archiving a session leaves its worktree as it is.
 - `backend/tests/api/worktrees_test.go` covers the real API: deleted, restored, refused, and removed worktrees.
 - `frontend/e2e/worktrees.spec.ts` covers the screens.
 - Tried by hand with Claude Code: a conversation goes on after its worktree was moved away and restored.
-- Not covered: submodules except in a deletion, Git LFS, the Trash of the Finder itself, and a project that is moved for good.
+- Not covered: submodules except in a deletion and [in commits](branches.md#submodules), Git LFS, the Trash of the Finder itself, and a project that is moved for good.

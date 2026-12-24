@@ -79,6 +79,8 @@ func TestDeriveStatus(t *testing.T) {
 		"setup failed":        {Record{Seen: running, Setup: []string{"a"}, Failure: &Failure{Stage: StageSetup}}, up, PhaseSetupFailed},
 		"stopped after setup": {Record{Seen: stopped, Setup: []string{"a"}, Failure: &Failure{Stage: StageSetup}}, up, PhaseStopped},
 		"setup of old files":  {Record{Seen: running, Setup: []string{"a"}, SetupDone: 1, SetupLayer: "x"}, up, PhaseSetupFailed},
+		"image not checked":   {Record{Seen: running, Spec: Spec{Checks: []Check{{}}}}, up, PhaseSetupFailed},
+		"image checked":       {Record{Seen: running, Spec: Spec{Checks: []Check{{}}}, CheckedLayer: "l"}, up, PhaseRunning},
 		"could not start":     {Record{Failure: &Failure{Stage: StageSandbox}}, up, PhaseFailed},
 		"being deleted":       {Record{Seen: running, DeletedAt: &at}, up, PhaseDeleting},
 	} {
@@ -89,7 +91,7 @@ func TestDeriveStatus(t *testing.T) {
 }
 
 func TestStartingIsRefusedOnceClosed(t *testing.T) {
-	processes := newProcesses(newFakeRuntime())
+	processes := newProcesses(t.Context(), newFakeRuntime(), nil)
 	ref := Ref{ID: "s"}
 	_, err := processes.start(t.Context(), ref, "p", Command{Args: []string{"x"}})
 	require.ErrorIs(t, err, ErrNotOpen)

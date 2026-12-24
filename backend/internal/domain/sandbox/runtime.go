@@ -33,7 +33,8 @@ type Runtime interface {
 	// succeeds.
 	Remove(ctx context.Context, ref Ref) error
 	Inspect(ctx context.Context, ref Ref) (Facts, error)
-	// List returns every sandbox of this owner, of any generation.
+	// List returns every sandbox of this owner, of any generation. Its facts may lack
+	// what only Inspect finds out.
 	List(ctx context.Context, owner string) ([]Facts, error)
 	// Watch calls look when a sandbox may have changed, until ctx ends or the
 	// connection breaks. It is a hint: the caller always inspects.
@@ -45,6 +46,12 @@ type Runtime interface {
 	// is empty, with all they started: by force after grace. It returns when they
 	// are gone.
 	KillProcesses(ctx context.Context, ref Ref, id ProcessID, grace time.Duration) error
+	// Sample measures a sandbox that runs. One that shares this computer's memory and
+	// network has an empty Sample.
+	Sample(ctx context.Context, ref Ref) (Sample, error)
+	// Dial connects to a port that a program in the sandbox listens on. ctx covers the
+	// connecting only. When nobody listens, the connection may just end.
+	Dial(ctx context.Context, ref Ref, port int) (Connection, error)
 }
 
 // Errors of a Runtime.
@@ -52,6 +59,7 @@ var (
 	ErrUnavailable = errors.New("sandbox: runtime not available")
 	ErrNotFound    = errors.New("sandbox: not found")
 	ErrNotRunning  = errors.New("sandbox: not running")
+	ErrNoNetwork   = errors.New("sandbox: it has no network of its own")
 )
 
 // Ref names one sandbox.
@@ -65,14 +73,58 @@ type Ref struct {
 type Info struct {
 	Name     string // For people, such as "This computer".
 	Instance string // This daemon or host. Another one's "not found" means nothing.
-	// Isolated is false when programs can do whatever the user can.
-	Isolated bool
 }
 
-// Spec is fixed when a sandbox is created. A change takes a rebuild.
+// RuntimeName names a Runtime. A sandbox keeps the one it was created with.
+type RuntimeName string
+
+// The runtimes.
+const (
+	RuntimeHost   RuntimeName = "host" // Restricts nothing.
+	RuntimeDocker RuntimeName = "docker"
+)
+
+// Isolated is false when programs can do whatever the user can.
+func (n RuntimeName) Isolated() bool { return n == RuntimeDocker }
+
+// Spec is fixed when a sandbox is created. A change takes a new sandbox.
 type Spec struct {
-	Dir string // Where programs start: the session's folder.
-	Env []string
+	Runtime RuntimeName
+	Dir     string // Where programs start: the session's folder.
+	Env     []string
+
+	// The rest is for runtimes that isolate.
+
+	Image    string
+	User     User   // Who programs run as, so that new files belong to the person.
+	Home     string // The user's home, in the sandbox's own files.
+	MemoryMB int
+	CPUs     int
+	Mounts   []Mount
+	Checks   []Check // Run once in new files, before setup.
+}
+
+// User is a user of the host, by number.
+type User struct{ UID, GID int }
+
+// Mount shows a folder or file of the host in the sandbox.
+type Mount struct {
+	Purpose  string // For people, such as "Conversations".
+	Source   string // Absolute, or the name of a volume.
+	Target   string
+	ReadOnly bool
+	// File says which file is at Source, when replacing it matters: a running sandbox keeps
+	// the old one. It is not what the file holds.
+	File string
+	// Volume means that the runtime keeps the files, and that they outlive the
+	// sandbox. It belongs to the user.
+	Volume bool
+}
+
+// Check is a program that has to succeed in every usable image.
+type Check struct {
+	Args    []string
+	Missing string // What is wrong otherwise, in a sentence for people.
 }
 
 // Facts is one look, read back from the runtime and not from the Spec.
@@ -81,9 +133,24 @@ type Facts struct {
 	State State
 	Boot  string // One run of the sandbox.
 	Layer string // The files that setup wrote to.
+	Name  string // What people find it by in the runtime. May be empty.
 
 	StartedAt time.Time
 	EndedAt   time.Time
+	// OutOfMemory means that it ended because it reached its limit.
+	OutOfMemory bool
+}
+
+// Sample is one measurement.
+type Sample struct {
+	MemoryUsed int64 // In bytes.
+	Listening  []int // Ports that Dial can reach.
+}
+
+// Connection is a connection to a server in a sandbox.
+type Connection interface {
+	io.ReadWriteCloser
+	CloseWrite() error // Says that nothing more comes. Answers still do.
 }
 
 // State is what the runtime says about a sandbox.

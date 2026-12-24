@@ -23,9 +23,14 @@ const (
 	appPathVariable       = "MINKE_APP_PATH"
 	dbSubpathVariable     = "MINKE_DB_SUBPATH"
 	claudeCommandVariable = "MINKE_CLAUDE_COMMAND"
+	claudeTokenVariable   = "MINKE_CLAUDE_TOKEN_FILE"
 
 	defaultDBSubpath     = "db"
 	defaultClaudeCommand = "claude"
+	// sandboxDefaultsName is in the app path, where the user can find it.
+	sandboxDefaultsName = "sandbox.toml"
+	// defaultClaudeToken is in the user's home. All copies of Minke share it.
+	defaultClaudeToken = ".minke/secrets/claude-token"
 )
 
 // Config holds the settings the process starts with.
@@ -44,10 +49,19 @@ type Config struct {
 	DBSubpath string
 	// ClaudeCommand is the name or path of Claude's CLI.
 	ClaudeCommand string
+	// ClaudeTokenFile is the path of the file in which the user keeps a token of Claude
+	// for the sandboxes. Minke never opens it.
+	ClaudeTokenFile string
+	// ClaudeTokenIsDefault means that nobody has named the file, so it may be missing.
+	ClaudeTokenIsDefault bool
 }
 
 // DBPath returns the folder that holds the database.
 func (c Config) DBPath() string { return filepath.Join(c.AppPath, c.DBSubpath) }
+
+// SandboxDefaultsFile returns the file with the user's own defaults for the sandboxes of
+// all projects.
+func (c Config) SandboxDefaultsFile() string { return filepath.Join(c.AppPath, sandboxDefaultsName) }
 
 // Parse reads the flags in args, without the program name. getenv supplies the
 // environment, usually os.Getenv.
@@ -65,6 +79,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"the database's folder inside --app-path (or "+dbSubpathVariable+")")
 	flags.StringVar(&cfg.ClaudeCommand, "claude-command", cmp.Or(getenv(claudeCommandVariable), defaultClaudeCommand),
 		"name or path of Claude's CLI (or "+claudeCommandVariable+")")
+	flags.StringVar(&cfg.ClaudeTokenFile, "claude-token-file", getenv(claudeTokenVariable),
+		"absolute path of your file with a token from claude setup-token, for sandboxes (or "+claudeTokenVariable+"; ~/"+defaultClaudeToken+" by default)")
 	flags.Func("allow-origin", "page origin that may call the API (repeatable)", func(origin string) error {
 		if origin == "" || origin == "*" {
 			return errors.New("must be one exact origin")
@@ -94,6 +110,13 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	}
 	if !filepath.IsLocal(cfg.DBSubpath) {
 		return Config{}, fmt.Errorf("--db-subpath %q: must stay inside --app-path", cfg.DBSubpath)
+	}
+	if home := getenv("HOME"); cfg.ClaudeTokenFile == "" && home != "" {
+		cfg.ClaudeTokenFile, cfg.ClaudeTokenIsDefault = filepath.Join(home, defaultClaudeToken), true
+	}
+	if cfg.ClaudeTokenFile != "" && !filepath.IsAbs(cfg.ClaudeTokenFile) {
+		// Without the value: somebody may have put the token itself here.
+		return Config{}, errors.New("--claude-token-file: must be the absolute path of a file")
 	}
 	if cfg.Dev && len(cfg.AllowedOrigins) == 0 {
 		cfg.AllowedOrigins = []string{DevOrigin}

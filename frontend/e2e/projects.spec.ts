@@ -1,3 +1,4 @@
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Locator } from '@playwright/test'
 import {
@@ -262,4 +263,36 @@ test.describe('after a crash', () => {
       await expect(chat(page).getByText(text, { exact: true })).toBeVisible()
     }
   })
+})
+
+test('asks before it runs a sandbox that the repository brings', async ({
+  page,
+  shell,
+  repository
+}) => {
+  const file = join(repository, '.minke', 'sandbox.toml')
+  await rm(shell.sandboxDefaults) // Minke's own are a container.
+  await mkdir(join(repository, '.minke'))
+  await writeFile(file, 'image = "acme/app:3"\nsetup = ["make deps"]\nmemory = 1\n')
+  await page.goto('/')
+  await openProject(page, shell, repository)
+  await expect(page.getByText('there is no setting "memory"')).toBeVisible()
+
+  await writeFile(file, 'setup = ["make deps"]\n')
+  await page.getByRole('button', { name: 'Check again' }).click()
+  const question = page.getByRole('region', { name: "Run this project's sandbox?" })
+  await expect(question).toContainText('minke-docker-agent') // The default.
+  await expect(question).toContainText('make deps')
+  await question.getByRole('button', { name: 'Approve' }).click()
+  await expect(question).toBeHidden()
+  await expect(page.getByText('Claude works in a container.')).toBeVisible()
+
+  // Taking the sandbox away is asked about too.
+  await writeFile(file, 'runtime = "host"\n')
+  await page.reload()
+  await openProject(page, shell, repository)
+  const without = page.getByRole('region', { name: 'Work without a sandbox?' })
+  await expect(without).toContainText('all of your files')
+  await without.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Claude works on this computer, without a sandbox.')).toBeVisible()
 })

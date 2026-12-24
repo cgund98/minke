@@ -8,7 +8,14 @@ import { LiveSession } from './live-session.svelte'
 import { projectNames } from './project-names'
 import { liveStatus, terms, type Status } from './status'
 import type { Model, ModelChoice } from './types'
-import { Workspace, type BranchChoice, type FolderAnswer, type Found } from './workspace.svelte'
+import {
+  Workspace,
+  type BranchChoice,
+  type FolderAnswer,
+  type Found,
+  type SandboxConfig,
+  type SandboxSettings
+} from './workspace.svelte'
 
 /** How long to wait before the next try after the connection was lost. */
 const RETRY_MS = 1_000
@@ -101,6 +108,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     for (const session of this.sessions) if (session !== this.#shown) session.unload()
     void this.#shown?.load()
     this.#shown?.readBranch()
+    void this.#shown?.environment.load()
     this.problem = ''
     this.ready = true
   }
@@ -158,6 +166,10 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       session.info = { ...session.info, worktree: event.data as Schemas['WorktreeChangedPayload'] }
       if (session === this.#shown) session.readBranch()
     }
+    if (event.type === 'minke.sandbox.v1.changed')
+      this.#sessions
+        .get(event.subject ?? '')
+        ?.environment.apply(event.data as Schemas['SandboxChangedPayload'])
     if (event.type === 'minke.overview.v1.changed') {
       const change = event.data as Schemas['OverviewChangedPayload']
       const next = this.#overview && applyChange(this.#overview, change)
@@ -175,6 +187,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
   show(session: LiveSession): () => void {
     this.#shown = session
     session.readBranch()
+    void session.environment.load()
     void session.load().then(() => {
       if (session.models.length) this.models = session.models
     })
@@ -223,6 +236,64 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       this.client.GET('/api/v1/projects/{projectId}/branches', { params: { path: { projectId } } })
     )
     return { names: data?.branches ?? [], byDefault: data?.default ?? '' }
+  }
+
+  async sandboxConfig(project: string): Promise<SandboxConfig | undefined> {
+    const projectId = this.#idOf(project)
+    if (!projectId) return undefined
+    const { data } = await answerOf(
+      this.client.GET('/api/v1/projects/{projectId}/sandbox-config', {
+        params: { path: { projectId } }
+      })
+    )
+    return data
+  }
+
+  async approveSandboxConfig(
+    project: string,
+    { revision }: SandboxConfig
+  ): Promise<SandboxConfig | string> {
+    const { data, problem } = await answerOf(
+      this.client.POST('/api/v1/projects/{projectId}/sandbox-config/approve', {
+        params: { path: { projectId: this.#idOf(project) ?? '' } },
+        body: { revision }
+      })
+    )
+    if (data) this.sandboxChanges++
+    return data ?? problem ?? ''
+  }
+
+  async changeSandboxConfig(
+    project: string,
+    { revision }: SandboxConfig,
+    settings: SandboxSettings
+  ): Promise<SandboxConfig | string> {
+    const { data, problem } = await answerOf(
+      this.client.PUT('/api/v1/projects/{projectId}/sandbox-config', {
+        params: { path: { projectId: this.#idOf(project) ?? '' } },
+        body: { expectedRevision: revision, settings }
+      })
+    )
+    if (data) this.sandboxChanges++
+    return data ?? problem ?? ''
+  }
+
+  async sandboxDefaults(): Promise<SandboxConfig | undefined> {
+    const { data } = await answerOf(this.client.GET('/api/v1/sandbox-defaults'))
+    return data && { ...data, approved: true }
+  }
+
+  async changeSandboxDefaults(
+    { revision }: SandboxConfig,
+    { image, runtime, memoryMb, cpus }: SandboxSettings
+  ): Promise<SandboxConfig | string> {
+    const { data, problem } = await answerOf(
+      this.client.PUT('/api/v1/sandbox-defaults', {
+        body: { expectedRevision: revision, settings: { image, runtime, memoryMb, cpus } }
+      })
+    )
+    if (data) this.sandboxChanges++
+    return data ? { ...data, approved: true } : (problem ?? '')
   }
 
   async start(project: string, { name, base, draft }: NewSession): Promise<LiveSession | string> {

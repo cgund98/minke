@@ -196,6 +196,26 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     return ''
   }
 
+  sandboxConfig(): undefined {
+    return undefined // The sample lets the person choose instead.
+  }
+
+  approveSandboxConfig(): string {
+    return ''
+  }
+
+  changeSandboxConfig(): string {
+    return ''
+  }
+
+  sandboxDefaults(): undefined {
+    return undefined
+  }
+
+  changeSandboxDefaults(): string {
+    return ''
+  }
+
   branches(project: string): BranchChoice {
     return { names: branches(this.sessions, project), byDefault: 'main' }
   }

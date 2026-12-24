@@ -37,8 +37,10 @@ func (s *Sandboxes) Status(sessionID string) agent.SandboxStatus {
 		return agent.SandboxStatus{} // Deleted.
 	}
 	return agent.SandboxStatus{
-		Available:  status.Phase != sandbox.PhaseUnavailable,
-		Running:    status.Phase == sandbox.PhaseRunning,
+		Available: status.Phase != sandbox.PhaseUnavailable,
+		// With a failure, the settings could not be applied. Taken for ready, it would be
+		// tried again without end.
+		Running:    status.Phase == sandbox.PhaseRunning && status.Failure == nil,
 		Restarting: status.Operation == sandbox.CommandRestart || status.Operation == sandbox.CommandRebuild,
 		Stage:      stageText[status.Stage],
 	}
@@ -47,6 +49,7 @@ func (s *Sandboxes) Status(sessionID string) agent.SandboxStatus {
 var stageText = map[sandbox.Stage]string{
 	sandbox.StageFolder:  "Creating the worktree",
 	sandbox.StageSandbox: "Starting the sandbox",
+	sandbox.StageCheck:   "Checking the image",
 	sandbox.StageSetup:   "Running the setup",
 }
 

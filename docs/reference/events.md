@@ -28,6 +28,7 @@ The browser's `EventSource` cannot send the [token](local-api.md#who-may-call-it
 | `minke.overview.v1.changed` | `minke/agent` | `sessions` | When the state of any session changes, or an issue of the whole app |
 | `minke.chat.v1.changed` | `minke/chat` | The session's ID | When a session's [chat](agent-runner.md#the-chat) changes, whether or not a window shows it |
 | `minke.worktree.v1.changed` | `minke/worktree` | The session's ID | When the [condition](worktrees.md#conditions) of a worktree or the summary of its [branch](branches.md) changes |
+| `minke.sandbox.v1.changed` | `minke/sandbox` | The session's ID | When the state of a session's [sandbox](sandbox.md) changes. Several changes in quick succession become one, with the last state |
 | `minke.events.v1.missed` | `minke/events` | `stream` | To one client that read too slowly, before the events that are left |
 
 The UI reads the stream in `frontend/src/state/live-workspace.svelte.ts`, on one connection for all sessions.
@@ -61,5 +62,6 @@ The chat and the overview are lists with a `listId` and a `revision`. Their even
 - `backend/internal/presentation/httpapi/events/controller_test.go` covers the envelope, the comments, and a client that has missed events.
 - `backend/internal/domain/agent/overview_service_test.go` covers that each change follows the one before, for every session.
 - `backend/tests/api/chat_test.go` keeps a chat up to date as described above. `live-list.test.ts` and `live-workspace.test.ts` in `frontend/src/state/` cover the same in the UI, with changes that come during a load, are missed, or follow a lost connection.
+- `backend/internal/domain/sandbox/details_test.go` covers that a change of a sandbox is published.
 - `backend/tests/api/events_test.go` covers the real stream: two clients, the token, and stopping while one is open.
 - Not covered: a client that stays connected but stops reading.

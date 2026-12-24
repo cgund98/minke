@@ -110,6 +110,59 @@ func TestCreatedWorktreeIsOnItsBranchAndHiddenFromTheProject(t *testing.T) {
 	assert.DirExists(t, w.Registration)
 }
 
+func TestTheSandboxSettingsBelongToTheRepository(t *testing.T) {
+	t.Parallel()
+	repository := newRepository(t)
+	write(t, repository, ".minke/sandbox.toml", "image = \"a\"\n")
+	created(t, repository, "before")
+	assert.Equal(t, "?? .minke/", ask(t, repository, "status", "--porcelain"))
+	git(t, repository, "add", ".minke")
+	assert.Equal(t, "A  .minke/sandbox.toml", ask(t, repository, "status", "--porcelain"), "and nothing else")
+	git(t, repository, "commit", "-qm", "settings")
+	w := created(t, repository, "after")
+	assert.FileExists(t, filepath.Join(w.Folder, ".minke/sandbox.toml"))
+}
+
+func TestCheckNoSecrets(t *testing.T) {
+	t.Parallel()
+	for _, setting := range [][2]string{
+		{"remote.up.url", "https://user:hunter2@example.com/r.git"},
+		{"remote.up.pushurl", "https://ghp_hunter2hunter2@github.com/r.git"},
+		{"http.https://example.com/.extraheader", "Authorization: Bearer hunter2"},
+		{"url.https://user:hunter2@example.com/.insteadof", "https://example.com/"},
+		{"submodule.lib.url", "https://oauth2:hunter2@example.com/r.git"},
+		{"branch.main.pushremote", "https://user:hunter2@example.com/r.git"},
+		{"http.proxy", "http://user:hunter2@proxy:80"},
+		{"lfs.url", "https://user:hunter2@example.com/lfs"},
+		{"github.token", "hunter2"},
+		{"credential.https://user:hunter2@example.com.helper", "store"},
+		{"credential.helper", "!f() { echo username=me; echo password=hunter2; }; f"},
+	} {
+		repository := newRepository(t)
+		for _, harmless := range []string{"https://alice@bitbucket.org/r.git", "git@github.com:a/r.git", "ssh://git@example.com:22/r.git", "../r"} {
+			git(t, repository, "config", "remote.fine.url", harmless)
+			require.NoError(t, g.CheckNoSecrets(t.Context(), repository), harmless)
+		}
+		for _, helper := range []string{"osxkeychain", "!/opt/homebrew/bin/gh auth git-credential", `!f() { echo "password=$TOKEN"; }; f`} {
+			git(t, repository, "config", "credential.helper", helper)
+			require.NoError(t, g.CheckNoSecrets(t.Context(), repository), helper)
+		}
+		// Everywhere that a sandbox sees.
+		for _, file := range []string{"config", "worktrees/one/config.worktree", "modules/a/modules/b/config", "more/included"} {
+			path := filepath.Join(repository, ".git", file)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+			git(t, repository, "config", "include.path", "more/included")
+			git(t, repository, "config", "--file", path, setting[0], setting[1])
+			err := g.CheckNoSecrets(t.Context(), repository)
+			require.Error(t, err, "%s in %s", setting[0], file)
+			assert.NotContains(t, err.Error(), "hunter2")
+			assert.Contains(t, err.Error(), file)
+			git(t, repository, "config", "--file", path, "--unset-all", setting[0])
+			require.NoError(t, g.CheckNoSecrets(t.Context(), repository), "%s is gone from %s", setting[0], file)
+		}
+	}
+}
+
 func TestCreateFinishesWhatWasCutOff(t *testing.T) {
 	t.Parallel()
 	repository := newRepository(t)

@@ -3,6 +3,8 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -16,19 +18,28 @@ var ErrNotOpen = errors.New("sandbox: not open for processes")
 // Only a supervisor's job opens and closes a sandbox. Starting and talking to a
 // program goes straight here: typing is not a command to the sandbox.
 type Processes struct {
-	runtime Runtime
+	runtime   Runtime
+	hostPorts HostPorts       // Nil in tests without ports.
+	closing   context.Context // Ends when Minke closes, and gives up every start.
 
 	mu   sync.Mutex // Never held during a Runtime call.
 	open map[Ref]*openSandbox
+
+	forwarding sync.Mutex       // Held for a whole forward. Always taken before mu.
+	usedBefore map[usedPort]int // The number outside, so that a link stays the same.
 }
 
 type openSandbox struct {
 	boot     string
-	starting sync.WaitGroup // Add only under Processes.mu, while it is in the map.
+	running  int              // Programs, also those being started. Guarded by Processes.mu.
+	starting sync.WaitGroup   // Add only under Processes.mu, while it is in the map.
+	ports    map[int]HostPort // By the number inside. Guarded by Processes.mu.
 }
 
-func newProcesses(runtime Runtime) *Processes {
-	return &Processes{runtime: runtime, open: make(map[Ref]*openSandbox)}
+func newProcesses(closing context.Context, runtime Runtime, hostPorts HostPorts) *Processes {
+	return &Processes{
+		closing: closing, runtime: runtime, hostPorts: hostPorts, open: make(map[Ref]*openSandbox), usedBefore: make(map[usedPort]int),
+	}
 }
 
 // openFor lets programs start in a running sandbox. It first ends those of an
@@ -45,21 +56,54 @@ func (p *Processes) openFor(ctx context.Context, ref Ref, boot string) error {
 		return err
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.open[ref] = &openSandbox{boot: boot}
+	old := p.open[ref].takePorts()
+	p.open[ref] = &openSandbox{boot: boot, ports: make(map[int]HostPort)}
+	p.mu.Unlock()
+	closePorts(old)
 	return nil
+}
+
+// takePorts returns the ports to close, once.
+func (o *openSandbox) takePorts() []HostPort {
+	if o == nil {
+		return nil
+	}
+	ports := slices.Collect(maps.Values(o.ports))
+	clear(o.ports)
+	return ports
+}
+
+// dropPorts closes the ports of a sandbox that has ended by itself.
+func (p *Processes) dropPorts(ref Ref) {
+	p.mu.Lock()
+	ports := p.open[ref].takePorts()
+	p.mu.Unlock()
+	closePorts(ports)
+}
+
+// busy says whether a program runs that somebody has started.
+func (p *Processes) busy(ref Ref) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.open[ref] != nil && p.open[ref].running > 0
 }
 
 // close refuses new programs, waits for starts under way, and ends the rest.
 func (p *Processes) close(ctx context.Context, ref Ref, grace time.Duration) error {
 	p.mu.Lock()
 	known := p.open[ref]
-	delete(p.open, ref) // From here on nobody adds to known.starting.
+	delete(p.open, ref) // From here on nobody adds to known.starting or known.ports.
+	ports := known.takePorts()
 	p.mu.Unlock()
+	closePorts(ports)
 	if known == nil {
 		return nil
 	}
-	known.starting.Wait() // Each start ends within callTimeout.
+	select {
+	case <-waitFor(&known.starting): // Each start ends within callTimeout.
+	case <-ctx.Done(): // Such as when Minke closes. The next start of the sandbox ends what is left.
+		return ctx.Err()
+	}
 	return p.runtime.KillProcesses(ctx, ref, "", grace)
 }
 
@@ -74,20 +118,29 @@ func (p *Processes) start(ctx context.Context, ref Ref, id ProcessID, command Co
 	// In the same critical section as the check, so close either refuses this
 	// program or waits for it.
 	known.starting.Add(1)
+	known.running++
 	p.mu.Unlock()
+	ended := func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		known.running--
+	}
 	defer known.starting.Done()
 
 	// Not the caller's cancellation: a start that is dropped halfway leaves a
 	// process that nobody knows.
 	startCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), callTimeout)
 	defer cancel()
+	defer context.AfterFunc(p.closing, cancel)()
 	stream, err := p.runtime.Exec(startCtx, ref, id, command)
 	if err != nil {
+		ended()
 		return nil, err
 	}
 	process := &Process{Stream: stream, runtime: p.runtime, ref: ref, id: id, done: make(chan struct{})}
 	go func() { // Ends with the program, which every Stop ends.
 		process.exitCode, process.exitErr = stream.Wait()
+		ended()
 		close(process.done)
 	}()
 	return process, nil

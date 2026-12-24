@@ -26,6 +26,7 @@ The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar
 | `--app-path` | `MINKE_APP_PATH` | The folder for everything Minke [stores](storage.md). Required |
 | `--db-subpath` | `MINKE_DB_SUBPATH` | The database's folder inside it. `db` by default |
 | `--claude-command` | `MINKE_CLAUDE_COMMAND` | Name or path of Claude's CLI. `claude` by default |
+| `--claude-token-file` | `MINKE_CLAUDE_TOKEN_FILE` | Full path of your file with a token of Claude, for [containers](sandbox.md#signing-in). `~/.minke/secrets/claude-token` by default, which may be missing |
 
 A flag wins over its variable. The shell passes `--app-path`.
 

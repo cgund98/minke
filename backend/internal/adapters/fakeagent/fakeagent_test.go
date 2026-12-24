@@ -144,7 +144,7 @@ func TestCrash(t *testing.T) {
 	assert.Equal(t, []string{"began", "> crash", "gone"}, said)
 	assert.Contains(t, a.ErrorOutput(), "EIO")
 
-	page, _, err := r.NewHistory(a.ConversationID()).NewestPage(t.Context(), 10, nil)
+	page, _, err := r.NewHistory("s1", a.ConversationID()).NewestPage(t.Context(), 10, nil)
 	require.NoError(t, err)
 	assert.True(t, page.TurnUnfinished)
 }
@@ -164,7 +164,7 @@ func TestTheConversationOutlivesTheRuntime(t *testing.T) {
 	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m2", Continue: true}))
 	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m3", Text: "hang"}))
 
-	h := r.NewHistory(id)
+	h := r.NewHistory("s1", id)
 	page, delivered, err := h.NewestPage(t.Context(), 1, []agent.MessageID{"m1", "m3", "m4"})
 	require.NoError(t, err)
 	var said []string

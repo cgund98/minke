@@ -244,7 +244,7 @@ func NewCLI() *CLI {
 
 func (c *CLI) Name() string { return "fake" }
 
-func (c *CLI) NewHistory(id agent.ConversationID) agent.ConversationHistory {
+func (c *CLI) NewHistory(_ string, id agent.ConversationID) agent.ConversationHistory {
 	return &history{cli: c, empty: id == ""}
 }
 

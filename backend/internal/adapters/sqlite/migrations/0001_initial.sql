@@ -11,6 +11,13 @@ CREATE TABLE projects (
   opened_at  INTEGER NOT NULL
 ) STRICT;
 
+-- Which contents of a project's .minke/sandbox.toml the user agreed to run.
+CREATE TABLE sandbox_config_approvals (
+  project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  revision   TEXT NOT NULL, -- The content's hash.
+  PRIMARY KEY (project_id, revision)
+) STRICT;
+
 -- Every session has a Git worktree of its own. Its folder and branch keep the name they were
 -- created with when the session is renamed.
 CREATE TABLE sessions (

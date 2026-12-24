@@ -7,3 +7,8 @@ commands.allow = ["api_connection", "restart_api"]
 identifier = "allow-choose-folder"
 description = "Show the system's folder picker, and read which folder the person chose."
 commands.allow = ["choose_folder"]
+
+[[permission]]
+identifier = "allow-open"
+description = "Open a folder in an editor or in Finder, and a port of this computer in the browser."
+commands.allow = ["open_folder", "open_server"]

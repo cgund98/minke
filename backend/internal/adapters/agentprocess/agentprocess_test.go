@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -20,24 +21,42 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 )
 
-type workspace struct{ dir string }
+type workspace struct {
+	dir      string
+	unusable *atomic.Bool // The settings of the project.
+}
 
 func (w workspace) EnsureFolder(context.Context, string) error { return nil }
 
-func (w workspace) Plan(context.Context, string) (sandbox.Spec, []string, error) {
-	return sandbox.Spec{Dir: w.dir}, nil, nil
+func (w workspace) ChooseRuntime(context.Context, string) (sandbox.RuntimeName, error) {
+	return sandbox.RuntimeHost, nil
+}
+
+func (w workspace) Plan(_ context.Context, _ string, runtime sandbox.RuntimeName) (sandbox.Spec, []string, error) {
+	if w.unusable.Load() {
+		return sandbox.Spec{}, nil, assert.AnError
+	}
+	return sandbox.Spec{Runtime: runtime, Dir: w.dir}, nil, nil
 }
 
 // startEngine returns a real engine with a sandbox on this computer for "s1".
 func startEngine(t *testing.T) *sandbox.Service {
 	t.Helper()
+	engine, _ := startEngineWithSettings(t)
+	return engine
+}
+
+// startEngineWithSettings also returns what makes the settings unusable.
+func startEngineWithSettings(t *testing.T) (*sandbox.Service, *atomic.Bool) {
+	t.Helper()
+	unusable := &atomic.Bool{}
 	dir := t.TempDir()
 	database, err := sqlite.Open(t.Context(), filepath.Join(dir, "db"))
 	require.NoError(t, err)
 	runtime, err := hostsandbox.New(filepath.Join(dir, "sandboxes"), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	engine := sandbox.NewService(sandbox.Options{
-		Runtime: runtime, Repository: repo.NewSandboxRepository(database), Workspace: workspace{t.TempDir()},
+		Runtimes: map[sandbox.RuntimeName]sandbox.Runtime{sandbox.RuntimeHost: runtime}, Repository: repo.NewSandboxRepository(database), Workspace: workspace{t.TempDir(), unusable},
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, engine.Start(t.Context()))
@@ -46,7 +65,7 @@ func startEngine(t *testing.T) *sandbox.Service {
 		assert.NoError(t, database.Close())
 	})
 	require.NoError(t, engine.Create(t.Context(), "s1"))
-	return engine
+	return engine, unusable
 }
 
 func TestProcess(t *testing.T) {
@@ -88,6 +107,22 @@ func TestSandboxErrors(t *testing.T) {
 
 	engine.Close(t.Context())
 	require.ErrorIs(t, sandboxes.EnsureRunning(t.Context(), "s1"), context.Canceled)
+}
+
+// It runs, but not with the settings of the project. If that counted as ready, the runner
+// would try without end.
+func TestUnusableSettingsAreNotReady(t *testing.T) {
+	engine, unusable := startEngineWithSettings(t)
+	sandboxes := NewSandboxes(engine)
+	require.NoError(t, sandboxes.EnsureRunning(t.Context(), "s1"))
+
+	unusable.Store(true)
+	require.ErrorContains(t, sandboxes.EnsureRunning(t.Context(), "s1"), assert.AnError.Error())
+	assert.Equal(t, agent.SandboxStatus{Available: true}, sandboxes.Status("s1"))
+
+	unusable.Store(false)
+	require.NoError(t, sandboxes.EnsureRunning(t.Context(), "s1"))
+	assert.True(t, sandboxes.Status("s1").Running)
 }
 
 func TestWatchChanges(t *testing.T) {

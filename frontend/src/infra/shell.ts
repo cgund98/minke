@@ -35,6 +35,21 @@ export async function chooseFolder(): Promise<string | undefined> {
   return (await invoke<string | null>('choose_folder')) ?? undefined
 }
 
+/** Whether openFolder and openServer work. A browser cannot start apps. */
+export function canOpenApps(): boolean {
+  return isTauri()
+}
+
+/** Opens a folder in an app. Rejects with a sentence, such as when the app is missing. */
+export async function openFolder(path: string, app: 'vscode' | 'zed' | 'finder'): Promise<void> {
+  await invoke('open_folder', { path, app })
+}
+
+/** Opens a port of this computer in the person's browser. */
+export async function openServer(port: number): Promise<void> {
+  await invoke('open_server', { port })
+}
+
 /** Whether the system draws window buttons over the page. */
 export function hasWindowButtons(): boolean {
   return isTauri()

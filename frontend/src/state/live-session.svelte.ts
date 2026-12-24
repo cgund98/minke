@@ -5,6 +5,7 @@ import { answerOf } from '../api/request'
 import { messagesFrom } from './chat-messages'
 import { Draft } from './draft.svelte'
 import { LiveBranch } from './live-branch.svelte'
+import { LiveEnvironment } from './live-environment.svelte'
 import { LiveFile } from './live-file.svelte'
 import { LiveFiles } from './live-files.svelte'
 import { errorOf, worktreeError } from './session-error'
@@ -30,6 +31,7 @@ export class LiveSession implements Session {
   readonly draft = new Draft()
   readonly sidebar = new Sidebar()
   readonly branch: LiveBranch
+  readonly environment: LiveEnvironment
   readonly files = new LiveFiles((folder) =>
     answerOf(
       this.#host.client.GET('/api/v1/sessions/{sessionId}/files', {
@@ -71,6 +73,12 @@ export class LiveSession implements Session {
         return session.working
       },
       tell: (text) => void session.say(text)
+    })
+    this.environment = new LiveEnvironment({
+      sessionId: info.id,
+      get client() {
+        return host.client
+      }
     })
   }
 

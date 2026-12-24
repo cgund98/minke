@@ -67,6 +67,15 @@ When somebody else has pushed, Minke fetches and shows their commits. `POST .../
 
 Minke does nothing to a branch while another one is checked out, or a merge, rebase, or cherry-pick is under way that it did not begin. `blocked` says so.
 
+## Submodules
+
+A commit takes in which commit a submodule is at, and not what has changed in it.
+
+Git usually starts itself inside of each submodule to look for changes. Minke's Git never does, because [an agent may have made what is there](../concepts/security.md#what-an-agent-can-do), and its settings can name programs. Instead, it takes the submodules out of the index and adds them again, for which Git only reads the commit. `backend/internal/adapters/git/nested.go` does this. A new call of Git has to be safe in the same way: add it to `TestNothingOfAPlantedRepositoryRuns`.
+
+- `fetch` and `push` leave submodules alone, whatever the user's settings say.
+- With submodules, bringing in commits by cherry-pick needs Git 2.45 or newer.
+
 ## Taking turns
 
 The agent and Git steps never work in a worktree at the same time, or a commit could catch half an edit. A message waits for the step to end. A step during the agent's turn, or while its background tasks run, is refused with [worktree-in-use](problems.md#worktree-in-use), and so are deleting and restoring during a step. The person's editor is not covered.
@@ -81,4 +90,5 @@ Each step is noted in the database before it begins, with its time and commit. I
 - `backend/internal/adapters/git/branches_test.go` covers the commands with a real Git and a bare repository as origin.
 - `backend/tests/api/branches_test.go` covers the real API. `frontend/e2e/worktrees.spec.ts` covers the windows.
 - `frontend/src/state/live-branch.test.ts` covers what the UI sends, and `frontend/src/mock/git.test.ts` which button it offers when.
-- Not covered: a server that asks for a sign-in, protected branches of a real host, and signed commits.
+- `backend/internal/adapters/git/nested_test.go` plants repositories that run a program, and calls everything next to them.
+- Not covered: Git before 2.45, a server that asks for a sign-in, protected branches of a real host, and signed commits.

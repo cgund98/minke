@@ -26,13 +26,15 @@ const (
 // server is one running minke-api with files of its own, so tests can run in
 // parallel.
 type server struct {
-	addr    string
-	stdin   io.WriteCloser
-	logFile string
-	process *os.Process
-	exited  chan struct{}
-	exitErr error
-	killed  bool // By the test. Then it cannot exit cleanly.
+	addr string
+	// defaultsFile has the user's defaults for sandboxes.
+	defaultsFile string
+	stdin        io.WriteCloser
+	logFile      string
+	process      *os.Process
+	exited       chan struct{}
+	exitErr      error
+	killed       bool // By the test. Then it cannot exit cleanly.
 }
 
 // kill ends the server as a crash does: it cannot clean up.
@@ -52,17 +54,40 @@ func startServer(t *testing.T) *server {
 }
 
 // startServerIn is startServer with the files that an earlier server left in
-// appPath.
-func startServerIn(t *testing.T, appPath string) *server {
+// appPath, and with more variables.
+func startServerIn(t *testing.T, appPath string, env ...string) *server {
 	t.Helper()
 	require.NoError(t, dependOnSources(), "read sources")
 	s := &server{
-		logFile: filepath.Join(t.TempDir(), "api.log"),
-		exited:  make(chan struct{}),
+		logFile:      filepath.Join(t.TempDir(), "api.log"),
+		exited:       make(chan struct{}),
+		defaultsFile: filepath.Join(appPath, "sandbox.toml"),
 	}
+	// Most tests need no container.
+	require.NoError(t, os.MkdirAll(appPath, 0o700))
+	require.NoError(t, os.WriteFile(s.defaultsFile, []byte("runtime = 'host'\n"), 0o600))
+	// Never the one of who runs the tests, which is used when none is named.
+	tokenFile := filepath.Join(appPath, "claude-token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("made-up"), 0o600))
+	return s.start(t, append([]string{
+		"MINKE_CLAUDE_TOKEN_FILE=" + tokenFile,
+		fakeClaudeVariable + "=1", "CLAUDE_CONFIG_DIR=" + filepath.Join(appPath, "claude"),
+		// The tests that need Docker say so.
+		"DOCKER_HOST=unix:///minke-test/none.sock",
+	}, env...), appPath)
+}
+
+// useContainers takes the user's defaults away. Minke's own are a container.
+func (s *server) useContainers(t *testing.T) {
+	t.Helper()
+	require.NoError(t, os.Remove(s.defaultsFile))
+}
+
+func (s *server) start(t *testing.T, env []string, appPath string) *server {
+	t.Helper()
 	cmd := exec.Command(binary, "--allow-origin", origin, "--log-file", s.logFile,
 		"--app-path", appPath, "--claude-command", os.Args[0])
-	cmd.Env = append(os.Environ(), fakeClaudeVariable+"=1", "CLAUDE_CONFIG_DIR="+filepath.Join(appPath, "claude"))
+	cmd.Env = append(os.Environ(), env...)
 	stderr := new(bytes.Buffer)
 	cmd.Stderr = stderr
 	var err error

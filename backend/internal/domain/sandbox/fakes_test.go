@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/cgund98/minke/backend/internal/domain/events"
 )
 
 // fakeRuntime is a daemon in memory. A test may make any call wait or fail.
@@ -23,6 +25,8 @@ type fakeRuntime struct {
 	boots     int
 	kills     []string
 	commands  []string
+	specs     map[Ref]Spec
+	sample    Sample
 	// before runs ahead of each call, with the method's name.
 	before func(ctx context.Context, method string) error
 	// exit decides how a command ends. The default succeeds at once.
@@ -30,7 +34,7 @@ type fakeRuntime struct {
 }
 
 func newFakeRuntime() *fakeRuntime {
-	return &fakeRuntime{instance: "one", sandboxes: map[Ref]Facts{}}
+	return &fakeRuntime{instance: "one", sandboxes: map[Ref]Facts{}, specs: map[Ref]Spec{}}
 }
 
 func (f *fakeRuntime) call(ctx context.Context, method string) error {
@@ -55,6 +59,23 @@ func (f *fakeRuntime) refs() []Ref {
 	return slices.SortedFunc(maps.Keys(f.sandboxes), func(a, b Ref) int { return a.Generation - b.Generation })
 }
 
+func (f *fakeRuntime) Sample(ctx context.Context, _ Ref) (Sample, error) {
+	if err := f.call(ctx, "sample"); err != nil {
+		return Sample{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sample, nil
+}
+
+func (f *fakeRuntime) Dial(context.Context, Ref, int) (Connection, error) { return nil, ErrNotRunning }
+
+func (f *fakeRuntime) listen(ports ...int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sample = Sample{MemoryUsed: 5 << 20, Listening: ports}
+}
+
 func (f *fakeRuntime) ran() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -70,12 +91,13 @@ func (f *fakeRuntime) Probe(ctx context.Context) (Info, error) {
 	return Info{Name: "fake", Instance: f.instance}, nil
 }
 
-func (f *fakeRuntime) Create(ctx context.Context, ref Ref, _ Spec) error {
+func (f *fakeRuntime) Create(ctx context.Context, ref Ref, spec Spec) error {
 	if err := f.call(ctx, "Create"); err != nil {
 		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.specs[ref] = spec
 	f.sandboxes[ref] = Facts{Ref: ref, State: StateStopped, Layer: fmt.Sprint("layer", ref.Generation)}
 	return nil
 }
@@ -228,29 +250,57 @@ func (f *fakeRepository) row(id string) Record {
 	return f.rows[id]
 }
 
-type fakeWorkspace struct{ setup []string }
-
-func (f *fakeWorkspace) EnsureFolder(context.Context, string) error { return nil }
-func (f *fakeWorkspace) Plan(context.Context, string) (Spec, []string, error) {
-	return Spec{Dir: "/work"}, f.setup, nil
-}
-
+// world is what a Service works on. It is the SessionWorkspace too, whose answers a test
+// changes with configure.
 type world struct {
 	runtime    *fakeRuntime
 	repository *fakeRepository
-	setup      []string
+
+	mu      sync.Mutex
+	name    RuntimeName // Of runtime.
+	spec    Spec
+	setup   []string
+	planErr error
+
+	hostPorts HostPorts
+	bus       *events.Bus
+}
+
+func (w *world) EnsureFolder(context.Context, string) error { return nil }
+
+func (w *world) ChooseRuntime(context.Context, string) (RuntimeName, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.name, nil
+}
+
+func (w *world) Plan(_ context.Context, _ string, runtime RuntimeName) (Spec, []string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	spec := w.spec
+	spec.Runtime = runtime
+	return spec, w.setup, w.planErr
+}
+
+func (w *world) configure(change func(w *world)) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	change(w)
 }
 
 func newWorld(setup ...string) *world {
-	return &world{runtime: newFakeRuntime(), repository: &fakeRepository{rows: map[string]Record{}}, setup: setup}
+	return &world{
+		runtime: newFakeRuntime(), repository: &fakeRepository{rows: map[string]Record{}},
+		name: RuntimeDocker, spec: Spec{Dir: "/work"}, setup: setup,
+	}
 }
 
 // start returns a running Service on this world, as after a start of the API.
 func (w *world) start(t *testing.T) *Service {
 	t.Helper()
 	service := NewService(Options{
-		Owner: "me", Repository: w.repository, Runtime: w.runtime,
-		Workspace: &fakeWorkspace{setup: w.setup}, Logger: slog.New(slog.DiscardHandler),
+		Owner: "me", Repository: w.repository, Runtimes: map[RuntimeName]Runtime{w.name: w.runtime},
+		Workspace: w, HostPorts: w.hostPorts, Events: w.bus, Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, service.Start(t.Context()))
 	return service

@@ -1,5 +1,5 @@
 import type { Schemas } from '../api/events'
-import { shortError } from './session-error'
+import { shortError, shortWorktreeError } from './session-error'
 import type { Changes, SessionState } from './types'
 
 export type Mark = 'needs' | 'working' | 'done'
@@ -91,10 +91,13 @@ export const terms = (text: string): string[] => text.toLowerCase().split(/\s+/)
 /** The same for a session of the API. */
 export function liveStatus(
   summary?: Schemas['SessionSummary'],
-  issue?: Schemas['AppIssue']
+  issue?: Schemas['AppIssue'],
+  worktree?: Schemas['WorktreeStatus']
 ): Status {
-  if (!summary) return { text: 'Idle' }
   const needs = (text: string): Status => ({ mark: 'needs', label: 'Needs you', text })
+  const gone = shortWorktreeError(worktree)
+  if (gone) return needs(gone)
+  if (!summary) return { text: 'Idle' }
   if (summary.openRequests) return needs('Waiting for your answer')
   const error = shortError(summary, issue)
   if (error) return needs(error)
@@ -110,5 +113,9 @@ export function liveStatus(
     case 'setting_up':
       return { mark: 'working', label: 'Starting', text: summary.activity ?? 'Starting' }
   }
+  const branch = worktree?.summary
+  if (branch?.problem) return needs('Git stopped')
+  if (branch?.files) return { changes: branch }
+  if (branch?.toPush || branch?.replaced) return { text: 'Committed, not pushed' }
   return { text: summary.hold ? 'Stopped' : 'Idle' }
 }

@@ -2,8 +2,11 @@
   import { DropdownMenu } from 'bits-ui'
   import { onMount } from 'svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
+  import type { WindowId } from '../../state/sidebar.svelte'
+  import { many } from '../../state/status'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
   import { issueWords, stoppedBy } from '../../state/session-error'
+  import IconButton from '../../components/ui/IconButton.svelte'
   import Composer from '../composer/Composer.svelte'
   import Conversation from './Conversation.svelte'
   import ErrorEntry from './ErrorEntry.svelte'
@@ -16,10 +19,13 @@
     session: LiveSession
     /** Archives or deletes the session, and shows another. */
     onarchive: () => void
-    ondelete: () => void
+    ondelete: () => Promise<void> | void
+    /** Opens a window in the sidebar. */
+    onwindow: (id: WindowId) => void
+    onsidebar: () => void
   }
 
-  let { workspace, session, onarchive, ondelete }: Props = $props()
+  let { workspace, session, onarchive, ondelete, onwindow, onsidebar }: Props = $props()
 
   let composer = $state<Composer>()
   let covered = $state(0)
@@ -29,6 +35,32 @@
 
   /** What keeps this session and others from going on. A popup shows it, unless it was closed. */
   const issue = $derived(workspace.isStopped(session) ? workspace.issue : undefined)
+
+  /** What deleting would lose. */
+  const lost = $derived.by(() => {
+    const { files, commits } = session.atRisk
+    const parts = [
+      files && `${many(files, 'file')} ${files === 1 ? 'is' : 'are'} not committed`,
+      commits && `${many(commits, 'commit')} ${commits === 1 ? 'is' : 'are'} on no branch`
+    ].filter(Boolean)
+    return parts.length ? `${parts.join(', ')}, and will be lost.` : ''
+  })
+  /** Minke deletes neither what is not its own, nor what it cannot reach. */
+  const leaves = $derived(['unrecognized', 'project_missing'].includes(session.worktree.condition))
+
+  /** What pressing a file does: shows its changes, if there still are any. */
+  function linkTo(path: string) {
+    // Claude names files in full, and Git from the top of the worktree.
+    const inside = path.replace(`${session.info.folder}/`, '')
+    if (!session.branch.all.some((file) => file.path === inside)) return undefined
+    return () => {
+      session.sidebar.showChange(inside)
+      onwindow('changes')
+    }
+  }
+
+  /** With no messages that wait, it stays in one place, and so keeps its details open. */
+  const isAfterWaiting = $derived(!!session.error?.afterWaiting && session.waiting.length > 0)
 
   function solve(action: () => Promise<unknown>) {
     void action()
@@ -42,20 +74,39 @@
   })
 </script>
 
-<SessionBar {workspace} {session} {onarchive} {ondelete}>
+<!-- Something else, such as a terminal, may have changed the branch. -->
+<svelte:window onfocus={() => session.readBranch()} />
+
+<SessionBar
+  {workspace}
+  {session}
+  {onarchive}
+  {ondelete}
+  asks={!!session.losses}
+  onasking={() => (session.losses = undefined)}
+>
   {#snippet places()}
     <DropdownMenu.Item
       class="item"
       onSelect={() => void navigator.clipboard.writeText(session.info.folder)}
     >
-      Copy folder path
+      Copy worktree path
     </DropdownMenu.Item>
   {/snippet}
   {#snippet consequences()}
-    The session disappears from Minke. The repository, everything Claude changed in it, and Claude
-    Code's own record of the conversation stay.
+    {#if leaves}
+      The session disappears from Minke. The folder of its worktree and its branch stay.
+    {:else}
+      This deletes the session and its worktree. The branch and its commits are kept.
+    {/if}
+    Claude Code's own record of the conversation stays.
     {#if running}<b>Claude is still working and will be stopped.</b>{/if}
+    {#if lost && !leaves}<b>{lost}</b>{/if}
   {/snippet}
+  {#if !session.sidebar.open}
+    <!-- While it is open, the button to hide it is at the end of its tabs. -->
+    <IconButton icon="panel" label="Show sidebar" aria-expanded="false" onclick={onsidebar} />
+  {/if}
 </SessionBar>
 
 {#snippet error()}
@@ -74,7 +125,10 @@
       {...words}
       label={button?.label}
       onsolve={() =>
-        solve(() => (button?.does === 'continue' ? session.goOn() : session.release()))}
+        solve(() => {
+          if (button?.does === 'restore') return session.restoreWorktree()
+          return button?.does === 'continue' ? session.goOn() : session.release()
+        })}
     />
   {/if}
 {/snippet}
@@ -85,14 +139,13 @@
   bind:this={conversation}
 >
   {#each session.messages as message (message.key)}
-    <!-- Nothing shows a file's changes yet. -->
-    <MessageView {message} linkTo={() => undefined} />
+    <MessageView {message} {linkTo} />
   {/each}
-  {#if !session.error?.afterWaiting}{@render error()}{/if}
+  {#if !isAfterWaiting}{@render error()}{/if}
   {#each session.waiting as message (message.key)}
-    <MessageView {message} linkTo={() => undefined} />
+    <MessageView {message} {linkTo} />
   {/each}
-  {#if session.error?.afterWaiting}{@render error()}{/if}
+  {#if isAfterWaiting}{@render error()}{/if}
   {#if session.problem}<ErrorEntry title={session.problem} />{/if}
   {#snippet footer()}
     <Composer
@@ -109,7 +162,7 @@
       bind:this={composer}
     >
       {#snippet strip()}
-        <Strip {workspace} {session} ondone={() => composer?.focus()} />
+        <Strip {workspace} {session} {onwindow} ondone={() => composer?.focus()} />
       {/snippet}
     </Composer>
   {/snippet}

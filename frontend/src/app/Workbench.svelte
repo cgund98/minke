@@ -7,7 +7,8 @@
   import SearchPalette from '../features/navbar/SearchPalette.svelte'
   import NewSessionPage from '../features/new-session/NewSession.svelte'
   import { focusBranch, focusTab } from '../features/sidebar/focus'
-  import Sidebar from '../features/sidebar/Sidebar.svelte'
+  import LiveSidebar from '../features/sidebar/LiveSidebar.svelte'
+  import SampleSidebar from '../features/sidebar/SampleSidebar.svelte'
   import Settings from '../features/settings/Settings.svelte'
   import { SampleWorkspace } from '../mock/workspace.svelte'
   import { NewSession } from '../state/draft.svelte'
@@ -35,12 +36,13 @@
     const wanted = route.page.kind === 'session' ? workspace.find(route.page.id) : undefined
     return wanted ?? workspace.recent()[0]
   })
-  // Only sample sessions have a sidebar: the API knows nothing of worktrees and Git yet.
   const sample = $derived.by(() => {
     if (!(workspace instanceof SampleWorkspace) || !session) return undefined
     const found = workspace.find(session.id)
     return found && { workspace, session: found }
   })
+  const live = $derived(session instanceof LiveSession ? session : undefined)
+  const sidebar = $derived((sample?.session ?? live)?.sidebar)
   const project = $derived.by(() => {
     const wanted = route.page.kind === 'new' ? route.page.project : ''
     return workspace.projects.includes(wanted) ? wanted : ''
@@ -51,19 +53,19 @@
   const starting = $derived(isNew ? new NewSession(workspace.choice) : undefined)
 
   const size = new SidebarSize()
-  const sidebarOpen = $derived(!!sample?.session.sidebar.open)
+  const sidebarOpen = $derived(!!sidebar?.open)
   /** The sidebar covers the chat. */
   const covered = $derived(sidebarOpen && size.fills)
 
   /** Opens a window beside the chat, ready for the keyboard. */
   function show(id: WindowId) {
-    sample?.session.sidebar.show(id)
+    sidebar?.show(id)
     void (id === 'branch' ? focusBranch() : focusTab(id))
   }
 
   async function toggleSidebar(on: boolean) {
-    if (!sample) return
-    sample.session.sidebar.open = on
+    if (!sidebar) return
+    sidebar.open = on
     if (!on) size.filled = false
     await tick()
     document.querySelector<HTMLElement>(`[aria-label="${on ? 'Hide' : 'Show'} sidebar"]`)?.focus()
@@ -142,19 +144,25 @@
             onarchive={() => archive(session)}
             ondelete={() => remove(session)}
           />
-        {:else if workspace instanceof LiveWorkspace && session instanceof LiveSession}
+        {:else if workspace instanceof LiveWorkspace && live}
           <Chat
             {workspace}
-            {session}
+            session={live}
+            onwindow={show}
+            onsidebar={() => toggleSidebar(true)}
             onarchive={() => archive(session)}
             ondelete={() => remove(session)}
           />
         {/if}
       {/key}
     </div>
-    {#if sample && sidebarOpen}
+    {#if sidebarOpen}
       {#key session.id}
-        <Sidebar {...sample} {size} onclose={() => toggleSidebar(false)} />
+        {#if sample}
+          <SampleSidebar {...sample} {size} onclose={() => toggleSidebar(false)} />
+        {:else if live}
+          <LiveSidebar session={live} {size} onclose={() => toggleSidebar(false)} />
+        {/if}
       {/key}
     {/if}
   {:else if starting}
@@ -164,7 +172,7 @@
         {project}
         {starting}
         onproject={(next) => {
-          if (next !== project) starting.base = 'main'
+          if (next !== project) starting.base = ''
           route.openNew(next)
         }}
         onopen={open}

@@ -2,10 +2,20 @@
   import { Collapsible } from 'bits-ui'
   import Counts from '../../components/ui/Counts.svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import type { FileChange } from '../../state/types'
+  import type { FileCount, Hunk } from '../../state/types'
   import { base, folder } from './windows'
 
-  let { file, open, ontoggle }: { file: FileChange; open: boolean; ontoggle: () => void } = $props()
+  interface Props {
+    file: FileCount & {
+      hunks: Hunk[]
+      /** Said below the lines, such as why there are none. */
+      note?: string
+    }
+    open: boolean
+    ontoggle: () => void
+  }
+
+  let { file, open, ontoggle }: Props = $props()
 
   const SIGNS: Record<string, { kind: string; sign: string }> = {
     '+': { kind: 'added', sign: '+' },
@@ -13,18 +23,16 @@
   }
 
   /** Removed lines have the number they had before. */
-  const lines = $derived.by(() => {
-    let before = file.from
-    let after = file.from
-    return file.lines.map((line) => {
+  function numbered(hunk: Hunk) {
+    let { before, after } = hunk
+    return hunk.lines.map((line) => {
       const { kind = '', sign = '' } = SIGNS[line[0] ?? ''] ?? {}
       const number = kind === 'removed' ? before : after
       if (kind !== 'added') before++
       if (kind !== 'removed') after++
       return { kind, sign, number, text: line.slice(1) }
     })
-  })
-  const rest = $derived(file.added + file.removed - lines.filter(({ kind }) => kind !== '').length)
+  }
 </script>
 
 <div class="file" data-path={file.path}>
@@ -41,24 +49,30 @@
     </Collapsible.Trigger>
     <Collapsible.Content>
       <div class="lines">
-        {#each lines as { kind, sign, number, text }, index (index)}
-          <div class={['line', kind]}>
-            <span class="number">{number}</span><span class="sign">{sign}</span><code>
-              {text || ' '}
-            </code>
-          </div>
+        {#each file.hunks as hunk, index (index)}
+          {#if index}<hr />{/if}
+          {#each numbered(hunk) as { kind, sign, number, text }, at (at)}
+            <div class={['line', kind]}>
+              <span class="number">{number}</span><span class="sign">{sign}</span><code>
+                {text || ' '}
+              </code>
+            </div>
+          {/each}
         {/each}
-        {#if rest > 0}
-          <p>
-            {lines.length ? `${rest} more changed` : `${rest} changed`} lines, not in the sample data
-          </p>
-        {/if}
+        {#if file.note}<p>{file.note}</p>{/if}
       </div>
     </Collapsible.Content>
   </Collapsible.Root>
 </div>
 
 <style>
+  /* Lines between two parts are left out. */
+  hr {
+    margin: 6px 0;
+    border: 0;
+    border-top: 1px dashed var(--line);
+  }
+
   .file {
     border-bottom: 1px solid var(--line);
   }

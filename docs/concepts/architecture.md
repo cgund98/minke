@@ -30,6 +30,14 @@ Both work the same way. Something may crash between any two steps, so neither re
 
 The CLI's transcript is the only record of a conversation. A copy of our own would be a second truth, and wrong whenever the user continues a session in a terminal.
 
+## A worktree for every session
+
+Every session works in a Git worktree and on a branch of its own. Nothing else is offered, so nobody has to choose, and two agents never change the same files. The branch is also what is left when a session is deleted.
+
+A worktree is an ordinary folder, and people delete folders. So Minke does not trust its own record of one: it looks, stops the agent when the worktree is gone, and says what is lost. It brings nothing back by itself. The person may want the Trash first, and Claude remembers edits that no longer exist. What happens in each case is in [Worktrees](../reference/worktrees.md#conditions).
+
+Git is also the only record of a branch. Minke reads it each time and stores no copy, so a commit from a terminal is as good as one from a button. Every step says what it expects to find, and does nothing if that has changed. The person decides on each one: nothing is committed or pushed without a button that says so. [Branches](../reference/branches.md) has the details.
+
 ## Events
 
 Some things happen without the client asking, so the API needs a way to speak first. Code that changes something publishes an event on a bus in memory, and one HTTP stream carries all of them to each client. The publisher does not know who listens, and never waits for them: a stuck window must not hold up an agent.
@@ -40,6 +48,9 @@ Each client hears of every session, not only of the one it shows. The list of se
 
 ## Rejected alternatives
 
+- **Worktrees in a folder of Minke's own,** such as `~/minke`. Inside the project they are where people look for them, on the same disk, and go away with it. The price is that Git must be told to ignore them.
+- **Restoring a deleted worktree without asking.** See above.
+- **Resetting a branch and committing again to squash.** A crash in between would leave the branch without its commits. Minke makes the new commit first, and then moves the branch.
 - **SvelteKit.** Minke has three screens and no server to render them. Plain Vite is less to learn and configure.
 - **Business logic in Rust,** as robi does. The Go API can run, and be tested, without a window.
 - **Tauri commands and events for product data.** A browser and the tests could not use the same path.

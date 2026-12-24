@@ -1,29 +1,31 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import Divider from '../../components/ui/Divider.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import {
     PANE_MIN,
     SIDE_MIN,
     type Pane,
+    type Sidebar,
     type SidebarSize,
     type WindowId
   } from '../../state/sidebar.svelte'
-  import type { SampleSession } from '../../state/types'
-  import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import { focusTab } from './focus'
   import PaneView from './PaneView.svelte'
-  import { titleOf } from './windows'
+  import { titleOf, type Offer } from './windows'
 
   interface Props {
-    workspace: SampleWorkspace
-    session: SampleSession
+    sidebar: Sidebar
+    /** The windows that the session has. */
+    offers: Offer[]
+    /** Shows what is in a window. */
+    view: Snippet<[WindowId]>
     size: SidebarSize
     onclose: () => void
   }
 
-  let { workspace, session, size, onclose }: Props = $props()
+  let { sidebar, offers, view, size, onclose }: Props = $props()
 
-  const sidebar = $derived(session.sidebar)
   const split = $derived(sidebar.bottom.tabs.length > 0)
   /** The tab being dragged. */
   let dragged = $state<WindowId>()
@@ -47,8 +49,9 @@
   {/if}
   <div class="stack">
     <PaneView
-      {workspace}
-      {session}
+      {sidebar}
+      {offers}
+      {view}
       pane={sidebar.top}
       label="Windows"
       main
@@ -86,8 +89,9 @@
       />
       <div class="bottom" style:height="{size.height}px">
         <PaneView
-          {workspace}
-          {session}
+          {sidebar}
+          {offers}
+          {view}
           pane={sidebar.bottom}
           label="Windows below"
           bind:dragged

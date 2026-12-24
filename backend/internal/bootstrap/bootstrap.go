@@ -4,11 +4,13 @@ package bootstrap
 
 import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/branches"
 	chatapi "github.com/cgund98/minke/backend/internal/presentation/httpapi/chat"
 	eventsapi "github.com/cgund98/minke/backend/internal/presentation/httpapi/events"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/health"
@@ -22,6 +24,7 @@ type Services struct {
 	Overview *agent.OverviewService
 	Projects *project.Service
 	Sessions *session.Service
+	Branches *branch.Service
 	// Events carries what happens to every open window.
 	Events *events.Bus
 }
@@ -32,8 +35,9 @@ func NewRouter(opts httpapi.Options, services Services) *httpapi.Router {
 	bus := services.Events
 	eventsapi.NewController(bus).RegisterRoutes(router.API())
 	health.NewController(opts.Version, bus).RegisterRoutes(router.API())
-	projects.NewController(services.Projects).RegisterRoutes(router.API())
+	projects.NewController(services.Projects, services.Sessions).RegisterRoutes(router.API())
 	sessions.NewController(services.Sessions).RegisterRoutes(router.API())
+	branches.NewController(services.Branches).RegisterRoutes(router.API())
 	chatapi.NewController(services.Chats, services.Overview).RegisterRoutes(router.API())
 	return router
 }

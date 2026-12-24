@@ -11,6 +11,7 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite"
 	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
 // SessionRepository is the session.Repository.
@@ -23,14 +24,13 @@ func NewSessionRepository(database *sqlite.Database) SessionRepository {
 
 var _ session.Repository = SessionRepository{}
 
-const selectSessions = `
-	SELECT sessions.id, project_id, name, folder, archived, deleting, sessions.created_at
-	FROM sessions JOIN projects ON projects.id = project_id`
+const selectSessions = "SELECT sessions.id, project_id, name, archived, deleting, worktree_removal, sessions.created_at, " +
+	worktreeColumns + " FROM sessions JOIN projects ON projects.id = project_id"
 
 func scanSession(row *sql.Rows) (s session.Session, err error) {
 	var created int64
-	err = row.Scan(&s.ID, &s.ProjectID, &s.Name, &s.Folder, &s.Archived, &s.Deleting, &created)
-	s.CreatedAt = time.UnixMilli(created).UTC()
+	err = row.Scan(append([]any{&s.ID, &s.ProjectID, &s.Name, &s.Archived, &s.Deleting, &s.Removal, &created}, worktreeTargets(&s.Worktree)...)...)
+	s.CreatedAt, s.Worktree.SessionID = time.UnixMilli(created).UTC(), s.ID
 	return s, err
 }
 
@@ -47,9 +47,10 @@ func (r SessionRepository) GetByID(ctx context.Context, id string) (session.Sess
 // Create stores a session unless its ID is taken, and returns what is stored.
 func (r SessionRepository) Create(ctx context.Context, s session.Session) (session.Session, error) {
 	_, err := r.database.Connection(ctx).ExecContext(ctx, `
-		INSERT INTO sessions (id, project_id, name, archived, created_at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (id) DO NOTHING`,
-		s.ID, s.ProjectID, s.Name, s.Archived, s.CreatedAt.UnixMilli())
+		INSERT INTO sessions (id, project_id, name, archived, created_at, worktree_state, worktree_folder, branch, base_branch, base_commit)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+		s.ID, s.ProjectID, s.Name, s.Archived, s.CreatedAt.UnixMilli(),
+		s.Worktree.State, s.Worktree.Folder, s.Worktree.Branch, s.Worktree.BaseBranch, s.Worktree.BaseCommit)
 	if err != nil {
 		return session.Session{}, nameTaken(err)
 	}
@@ -67,7 +68,8 @@ func (r SessionRepository) Update(ctx context.Context, id string, changes sessio
 	return r.GetByID(ctx, id)
 }
 
-// nameTaken recognizes the only constraint that is unique apart from the ID.
+// nameTaken recognizes the constraints that are unique apart from the ID: the name, and
+// the branch, which has the name that a session was created with.
 func nameTaken(err error) error {
 	var refused *driver.Error
 	if errors.As(err, &refused) && refused.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
@@ -76,9 +78,9 @@ func nameTaken(err error) error {
 	return err
 }
 
-// MarkDeleting stores that a session is being deleted.
-func (r SessionRepository) MarkDeleting(ctx context.Context, id string) error {
-	_, err := r.database.Connection(ctx).ExecContext(ctx, "UPDATE sessions SET deleting = 1 WHERE id = ?", id)
+// MarkDeleting stores that a session is being deleted, and what becomes of its worktree.
+func (r SessionRepository) MarkDeleting(ctx context.Context, id string, removal worktree.Removal) error {
+	_, err := r.database.Connection(ctx).ExecContext(ctx, "UPDATE sessions SET deleting = 1, worktree_removal = ? WHERE id = ?", removal, id)
 	return err
 }
 

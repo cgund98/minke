@@ -36,6 +36,331 @@
         ],
         "type": "object"
       },
+      "BranchCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "ahead": {
+            "description": "Origin does not have it",
+            "type": "boolean"
+          },
+          "author": {
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 100000,
+            "type": "string"
+          },
+          "files": {
+            "description": "Empty for a merge",
+            "items": {
+              "$ref": "#/components/schemas/ChangedFile"
+            },
+            "type": "array"
+          },
+          "ours": {
+            "description": "Made with the name that Git has for the user here. The agent uses the same",
+            "type": "boolean"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha",
+          "author",
+          "ours",
+          "ahead",
+          "files",
+          "subject",
+          "body"
+        ],
+        "type": "object"
+      },
+      "BranchDiff": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DiffFile"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "BranchList": {
+        "additionalProperties": false,
+        "properties": {
+          "branches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {
+            "description": "What new work starts from, if nothing else is chosen",
+            "type": "string"
+          }
+        },
+        "required": [
+          "branches"
+        ],
+        "type": "object"
+      },
+      "BranchProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "commit_hook",
+              "push_hook",
+              "commit",
+              "push",
+              "conflict"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "For people. Text between backticks is code",
+            "type": "string"
+          },
+          "output": {
+            "description": "The end of what Git and the hooks said",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "message",
+          "output"
+        ],
+        "type": "object"
+      },
+      "BranchState": {
+        "additionalProperties": false,
+        "properties": {
+          "agentWorks": {
+            "description": "The agent may be changing files, so no step is possible",
+            "type": "boolean"
+          },
+          "base": {
+            "description": "The branch that the session started from",
+            "type": "string"
+          },
+          "baseExists": {
+            "type": "boolean"
+          },
+          "blocked": {
+            "description": "Why no step is possible, as a sentence. Such as another branch that is checked out",
+            "type": "string"
+          },
+          "busy": {
+            "description": "What Git does now, such as Pushing",
+            "type": "string"
+          },
+          "canReword": {
+            "description": "Whether the message of the newest commit can be changed",
+            "type": "boolean"
+          },
+          "canRewrite": {
+            "description": "Whether changes can be folded in and commits squashed",
+            "type": "boolean"
+          },
+          "commitDraft": {
+            "$ref": "#/components/schemas/CommitMessage",
+            "description": "A suggestion for a new commit"
+          },
+          "commits": {
+            "description": "What the base does not have",
+            "items": {
+              "$ref": "#/components/schemas/BranchCommit"
+            },
+            "type": "array"
+          },
+          "files": {
+            "description": "What is not committed. New files count",
+            "items": {
+              "$ref": "#/components/schemas/ChangedFile"
+            },
+            "type": "array"
+          },
+          "hasOrigin": {
+            "description": "Whether the repository has a remote called origin",
+            "type": "boolean"
+          },
+          "head": {
+            "description": "The commit that the branch is at",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "description": "The commit that origin's branch was at when Git last heard of it. Missing if it was never pushed",
+            "type": "string"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/BranchProblem",
+            "description": "Why the last step was stopped, until something changes"
+          },
+          "replaced": {
+            "description": "Our own commits on origin that the next push replaces",
+            "items": {
+              "$ref": "#/components/schemas/BranchCommit"
+            },
+            "type": "array"
+          },
+          "squashDraft": {
+            "$ref": "#/components/schemas/CommitMessage",
+            "description": "A suggestion for everything as one commit"
+          },
+          "theirs": {
+            "description": "What somebody else has pushed and the branch does not have",
+            "items": {
+              "$ref": "#/components/schemas/BranchCommit"
+            },
+            "type": "array"
+          },
+          "undoable": {
+            "description": "What undo takes back",
+            "enum": [
+              "fold",
+              "squash",
+              "new message"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "base",
+          "baseExists",
+          "head",
+          "hasOrigin",
+          "files",
+          "commits",
+          "replaced",
+          "theirs",
+          "canRewrite",
+          "canReword",
+          "commitDraft",
+          "squashDraft",
+          "agentWorks"
+        ],
+        "type": "object"
+      },
+      "BranchSteps": {
+        "additionalProperties": false,
+        "properties": {
+          "expected": {
+            "$ref": "#/components/schemas/ExpectedBranch"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CommitMessage",
+            "description": "Needed for every shape except fold"
+          },
+          "push": {
+            "description": "normal never replaces a commit on origin. force replaces only what is expected there",
+            "enum": [
+              "normal",
+              "force"
+            ],
+            "type": "string"
+          },
+          "shape": {
+            "description": "commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit. reword gives the last commit a new message, and leaves the changes out",
+            "enum": [
+              "commit",
+              "fold",
+              "squash",
+              "reword"
+            ],
+            "type": "string"
+          },
+          "skipHooks": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected"
+        ],
+        "type": "object"
+      },
+      "BranchSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Not committed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "problem": {
+            "description": "The last step was stopped",
+            "type": "boolean"
+          },
+          "removed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "replaced": {
+            "description": "Commits on origin that the next push replaces",
+            "format": "int64",
+            "type": "integer"
+          },
+          "toPush": {
+            "description": "Commits that origin does not have",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "added",
+          "removed",
+          "toPush",
+          "replaced",
+          "problem"
+        ],
+        "type": "object"
+      },
+      "ChangedFile": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "binary": {
+            "description": "Then no lines were counted",
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "removed": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "added",
+          "removed",
+          "binary"
+        ],
+        "type": "object"
+      },
       "ChatChangedPayload": {
         "additionalProperties": false,
         "properties": {
@@ -535,6 +860,24 @@
         ],
         "type": "object"
       },
+      "CommitMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 100000,
+            "type": "string"
+          },
+          "subject": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "body"
+        ],
+        "type": "object"
+      },
       "ContextUsage": {
         "additionalProperties": false,
         "properties": {
@@ -573,6 +916,73 @@
           "name",
           "tokens",
           "kind"
+        ],
+        "type": "object"
+      },
+      "DiffFile": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "binary": {
+            "description": "Then no lines were counted",
+            "type": "boolean"
+          },
+          "hunks": {
+            "items": {
+              "$ref": "#/components/schemas/DiffHunk"
+            },
+            "type": "array"
+          },
+          "path": {
+            "type": "string"
+          },
+          "removed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tooLarge": {
+            "description": "Then there are no hunks",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tooLarge",
+          "hunks",
+          "path",
+          "added",
+          "removed",
+          "binary"
+        ],
+        "type": "object"
+      },
+      "DiffHunk": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "The same, after the change",
+            "format": "int64",
+            "type": "integer"
+          },
+          "before": {
+            "description": "The number of its first line before the change",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lines": {
+            "description": "Each begins with a space, +, or -",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "lines"
         ],
         "type": "object"
       },
@@ -764,6 +1174,53 @@
         ],
         "type": "object"
       },
+      "EnvelopeWorktreeChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WorktreeChangedPayload",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -838,6 +1295,24 @@
       },
       "EventsMissedPayload": {
         "additionalProperties": false,
+        "type": "object"
+      },
+      "ExpectedBranch": {
+        "additionalProperties": false,
+        "properties": {
+          "head": {
+            "pattern": "^[0-9a-f]{40,64}$",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Leave it out if the branch was never pushed",
+            "pattern": "^([0-9a-f]{40,64})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "head"
+        ],
         "type": "object"
       },
       "FeedbackDraft": {
@@ -936,11 +1411,35 @@
         },
         "type": "object"
       },
+      "MessageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "shape": {
+            "description": "The step that the message is for",
+            "enum": [
+              "commit",
+              "squash",
+              "reword"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape"
+        ],
+        "type": "object"
+      },
       "NewSession": {
         "additionalProperties": false,
         "properties": {
+          "baseBranch": {
+            "description": "The local branch to start from",
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
           "name": {
-            "description": "A name that a Git branch can have. Used once per project",
+            "description": "A name that a Git branch can have. Used once per project. Names the branch and worktree too",
             "type": "string"
           },
           "projectId": {
@@ -951,7 +1450,8 @@
         },
         "required": [
           "projectId",
-          "name"
+          "name",
+          "baseBranch"
         ],
         "type": "object"
       },
@@ -1254,6 +1754,14 @@
           "archived": {
             "type": "boolean"
           },
+          "baseBranch": {
+            "description": "The branch that it started from",
+            "type": "string"
+          },
+          "branch": {
+            "description": "The branch that was made for it",
+            "type": "string"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -1270,6 +1778,9 @@
           },
           "projectId": {
             "type": "string"
+          },
+          "worktree": {
+            "$ref": "#/components/schemas/WorktreeStatus"
           }
         },
         "required": [
@@ -1278,7 +1789,10 @@
           "name",
           "folder",
           "archived",
-          "createdAt"
+          "createdAt",
+          "branch",
+          "baseBranch",
+          "worktree"
         ],
         "type": "object"
       },
@@ -1379,6 +1893,72 @@
           "id",
           "status",
           "since"
+        ],
+        "type": "object"
+      },
+      "WorktreeChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "enum": [
+              "creating",
+              "create_failed",
+              "project_missing",
+              "missing",
+              "disconnected",
+              "unrecognized",
+              "ready"
+            ],
+            "type": "string"
+          },
+          "failure": {
+            "description": "Why it was not created or restored: a line, and maybe Git's output below",
+            "type": "string"
+          },
+          "nothingLeft": {
+            "description": "Its branch is gone too, so it cannot be restored",
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/BranchSummary",
+            "description": "Missing until the branch was read"
+          }
+        },
+        "required": [
+          "condition"
+        ],
+        "type": "object"
+      },
+      "WorktreeStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "enum": [
+              "creating",
+              "create_failed",
+              "project_missing",
+              "missing",
+              "disconnected",
+              "unrecognized",
+              "ready"
+            ],
+            "type": "string"
+          },
+          "failure": {
+            "description": "Why it was not created or restored: a line, and maybe Git's output below",
+            "type": "string"
+          },
+          "nothingLeft": {
+            "description": "Its branch is gone too, so it cannot be restored",
+            "type": "boolean"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/BranchSummary",
+            "description": "Missing until the branch was read"
+          }
+        },
+        "required": [
+          "condition"
         ],
         "type": "object"
       }
@@ -1531,6 +2111,39 @@
                           "event"
                         ],
                         "title": "Event minke.overview.v1.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeWorktreeChangedPayload"
+                          },
+                          "event": {
+                            "const": "minke.worktree.v1.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.worktree.v1.changed",
                         "type": "object"
                       }
                     ]
@@ -1726,6 +2339,49 @@
         ]
       }
     },
+    "/api/v1/projects/{projectId}/branches": {
+      "get": {
+        "operationId": "list-branches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the local branches of a project, the one with the newest commit first",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
     "/api/v1/search": {
       "get": {
         "operationId": "search-chats",
@@ -1817,6 +2473,22 @@
               "pattern": "^[A-Za-z0-9_-]{1,64}$",
               "type": "string"
             }
+          },
+          {
+            "description": "remove refuses when something would be lost. discard removes the worktree with its changes",
+            "explode": false,
+            "in": "query",
+            "name": "worktree",
+            "schema": {
+              "default": "remove",
+              "description": "remove refuses when something would be lost. discard removes the worktree with its changes",
+              "enum": [
+                "remove",
+                "discard",
+                "keep"
+              ],
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -1834,7 +2506,7 @@
             "description": "Error"
           }
         },
-        "summary": "Stop and forget a session. The project and the agent's own files stay",
+        "summary": "Stop and forget a session. Its branch and the agent's own files stay",
         "tags": [
           "Sessions"
         ]
@@ -1988,6 +2660,316 @@
         "summary": "Choose the model and effort from the next message on",
         "tags": [
           "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch": {
+      "get": {
+        "operationId": "get-branch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the branch of a session",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch/bring-in": {
+      "post": {
+        "operationId": "bring-in-commits",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedBranch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put what somebody else has pushed together with the branch",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch/message": {
+      "post": {
+        "operationId": "write-commit-message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommitMessage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Let the agent write a commit message from the changes. It commits nothing",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch/steps": {
+      "post": {
+        "operationId": "do-branch-steps",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchSteps"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Commit, fold, squash, reword, and push. A step that a hook or origin stops is a problem in the answer",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch/undo": {
+      "post": {
+        "operationId": "undo-branch-step",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedBranch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take back the last fold, squash, or new message. Files stay as they are",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/changes": {
+      "get": {
+        "operationId": "get-changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Up to the files as they are now: all since the base, uncommitted, or push for what changed since the last push. Or the hash of a commit",
+            "explode": false,
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "default": "all",
+              "description": "Up to the files as they are now: all since the base, uncommitted, or push for what changed since the last push. Or the hash of a commit",
+              "pattern": "^(all|uncommitted|push|[0-9a-f]{7,64})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDiff"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get what has changed, line by line",
+        "tags": [
+          "Branches"
         ]
       }
     },
@@ -2513,6 +3495,50 @@
         "summary": "End the turn, and hold waiting messages",
         "tags": [
           "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/worktree/restore": {
+      "post": {
+        "operationId": "restore-worktree",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Look at a worktree again, and bring it back if it was deleted. Overwrites nothing",
+        "tags": [
+          "Sessions"
         ]
       }
     }

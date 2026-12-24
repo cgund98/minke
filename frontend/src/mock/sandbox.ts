@@ -32,7 +32,7 @@ export function factsOf({ project, worktree, environment }: SampleSession): Fact
     memory: environment.condition === 'running' ? `1.2 of ${limit}` : `Up to ${limit}`,
     limit,
     cpu: vm ? '4 cores' : '2 cores',
-    path: `~/minke/${project}/${worktree}`,
+    path: `~/Code/${project}/.minke/worktrees/${worktree}`,
     repository: `~/Code/${project}`,
     mount: '/work'
   }

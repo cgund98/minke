@@ -10,6 +10,8 @@ export class FakeApi {
   readonly requests: string[] = []
   /** Runs before a request is answered. */
   before: (request: string) => void | Promise<void> = () => {}
+  /** Answers in place of what is below, for a request that it knows. */
+  answer: (request: Request) => Response | undefined = () => undefined
   #stream?: ReadableStreamDefaultController<Uint8Array>
 
   readonly fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -19,6 +21,8 @@ export class FakeApi {
     const name = `${request.method} ${path}`
     this.requests.push(name)
     await this.before(name)
+    const answer = this.answer(request)
+    if (answer) return answer
     if (path === '/health') return Response.json({ status: 'ok', version: '1.2.3' })
     if (path === '/projects') return Response.json({ projects: this.projects })
     if (path === '/overview') return Response.json(this.overview)

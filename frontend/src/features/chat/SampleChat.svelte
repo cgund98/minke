@@ -3,7 +3,6 @@
   import { onMount } from 'svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
-  import { opens } from '../../mock/git'
   import type { WindowId } from '../../state/sidebar.svelte'
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
@@ -12,7 +11,7 @@
   import ErrorEntry from './ErrorEntry.svelte'
   import MessageView from './MessageView.svelte'
   import SessionBar from './SessionBar.svelte'
-  import SampleStrip, { type GitStep } from './SampleStrip.svelte'
+  import SampleStrip from './SampleStrip.svelte'
   import Turn from './Turn.svelte'
   import Inline from '../../components/ui/Inline.svelte'
 
@@ -47,20 +46,6 @@
       session.sidebar.showChange(path)
       onwindow('changes')
     }
-  }
-
-  /** Steps that need a message open Branch, ready to go on. The others happen at once. */
-  function step(id: GitStep) {
-    const { git } = workspace
-    const row = id === 'bring' || id === 'fix' ? undefined : opens(session.branch, id)
-    if (row !== undefined) {
-      session.branch.open(row)
-      return onwindow('branch')
-    }
-    if (id === 'fix') workspace.askToFix(session)
-    else if (id === 'bring') void git.bringIn(session)
-    else void git.ship(session, { push: true })
-    composer?.focus()
   }
 </script>
 
@@ -139,7 +124,8 @@
             composer?.focus()
           }}
           {onwindow}
-          ongit={step}
+          git={workspace.gitOf(session)}
+          ondone={() => composer?.focus()}
           onmerge={() => void workspace.git.merge(session)}
           {onarchive}
           onrestore={() => workspace.restore(session)}

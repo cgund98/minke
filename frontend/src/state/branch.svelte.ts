@@ -1,5 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity'
 import type {
+  Changes,
   CommitMessage,
   Commit,
   FileChange,
@@ -20,11 +21,21 @@ export type Row = 'files' | 'squash' | 'edit' | 'pr' | '' | (string & {})
 
 /**
  * A session's branch, what origin has of it, and its pull request. It only holds and reads them:
- * what changes them is in mock/git.ts until the API does it.
+ * live-branch.svelte.ts fills it from the API, and mock/git.ts from the sample data.
  */
-export class Branch {
+export abstract class Branch {
   readonly name: string
-  readonly base = 'main'
+  readonly base: string
+  /** Whether Minke can open one. The API does not know them yet. */
+  readonly hasPullRequests: boolean = true
+  /** Whether there is somewhere to push to. */
+  hasOrigin = $state(true)
+  /** Why no step is possible, such as another branch that is checked out. */
+  blocked = $state('')
+  /** False when a commit is a merge, or otherwise not ours to change. */
+  rewritable = $state(true)
+  /** The same for the message of the newest commit alone. */
+  rewordable = $state(true)
   /** Changes that are not committed. */
   files = $state.raw<FileChange[]>([])
   /** Commits that `base` does not have, the oldest first. */
@@ -45,8 +56,17 @@ export class Branch {
   skipped = new SvelteSet<number>()
   #opened = $state.raw<{ row: Row; at: string }>()
 
-  constructor(name: string) {
+  constructor(name: string, base = 'main') {
     this.name = name
+    this.base = base
+  }
+
+  /** The message that is suggested. */
+  abstract drafted(writing: Writing): CommitMessage
+
+  /** The same, with what the person typed in place of it. */
+  messageOf(writing: Writing): CommitMessage {
+    return { ...this.drafted(writing), ...this.typed[writing] }
   }
 
   /** Changes with every step on the branch. */
@@ -65,6 +85,12 @@ export class Branch {
   /** What the person opened, until the branch changes. */
   get opened(): Row | undefined {
     return this.#opened?.at === this.#at ? this.#opened.row : undefined
+  }
+
+  /** The commit that Changes shows, if its scope is one of the branch's. */
+  commitOf(sha: string): Commit | undefined {
+    const theirs = this.problem?.kind === 'moved' ? this.problem.commits : []
+    return [...this.commits, ...this.replaced, ...theirs].find((commit) => commit.sha === sha)
   }
 
   open(row: Row): void {
@@ -90,7 +116,7 @@ export class Branch {
   rest = $derived.by<RestingState>(() => {
     const { problem, files, unpushed, replaced, remote, pr, fresh } = this
     if (problem?.kind === 'hook') return { kind: 'hook' }
-    if (problem?.kind === 'moved') return { kind: 'moved', by: problem.commit.by ?? 'Someone' }
+    if (problem?.kind === 'moved') return { kind: 'moved', by: problem.commits[0]?.by ?? 'Someone' }
     if (files.length) return { kind: 'uncommitted', files: files.length, ...sum(files) }
     if (unpushed.length || replaced.length)
       return { kind: 'committed', commits: this.commits.length, replaces: replaced.length }
@@ -105,9 +131,12 @@ export class Branch {
   })
 }
 
+/** Enough of a hash to tell commits apart. */
+export const shortSha = ({ sha }: Pick<Commit, 'sha'>): string => sha.slice(0, 7)
+
 export const filesOf = (commits: Commit[]): FileChange[] => commits.flatMap(({ files }) => files)
 
-export function sum(files: FileChange[]): { added: number; removed: number } {
+export function sum(files: Changes[]): Changes {
   return files.reduce(
     (total, file) => ({
       added: total.added + file.added,

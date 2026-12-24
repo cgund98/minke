@@ -1,6 +1,7 @@
-// Stands in for git and GitHub, sped up: commits, pushes, hooks, checks, and reviewers. It also says
-// what the next step on a branch is and drafts its messages, which the API will do.
-import type { Branch, Row, Writing } from '../state/branch.svelte'
+// Stands in for git and GitHub, sped up: commits, pushes, hooks, checks, and reviewers. For live
+// sessions, the API does the same with the real git.
+import { Branch, type Writing } from '../state/branch.svelte'
+import type { Ship } from '../state/branch-steps'
 import { many } from '../state/status'
 import type { Commit, CommitMessage, FileChange, PullItem, SampleSession } from '../state/types'
 import { DELIVER, DOCS, FIXES, MIGRATION, REPLAY, RETRY, RETRY_TEST } from './changes'
@@ -26,140 +27,6 @@ export interface Script {
   hook?: string
   /** A commit that someone else pushed, and the next push finds. */
   theirs?: Commit
-}
-
-/** Steps done in order, up to the first problem. */
-export interface Ship {
-  /** One new commit, the changes folded into the last commit, or everything in one commit. */
-  shape?: 'add' | 'into' | 'one'
-  message?: CommitMessage
-  push?: boolean
-  pr?: CommitMessage & { draft: boolean }
-}
-
-export type Step = Ship | 'fix' | 'bring' | 'skip'
-
-/** A button in Branch. It does something, or opens a message to do it with. */
-export interface Action {
-  label: string
-  step?: Step
-  open?: Row
-}
-
-/** What sending the branch does, said beforehand, and the button that does it. */
-export interface Foot {
-  words: string
-  main: Action
-  other?: Action
-}
-
-const isOurs = ({ commits }: Branch) => commits.length > 0 && commits.every(({ by }) => !by)
-
-/** Changes on top of what is on origin, which one button can put into the same commit. */
-const isQuick = (branch: Branch) =>
-  !!branch.files.length && !!branch.remote?.length && !branch.problem && isOurs(branch)
-
-/** Whether changes can be folded in and commits squashed. Never with someone else's commit. */
-export const canRewrite = (branch: Branch): boolean => !branch.problem && isOurs(branch)
-
-/** Whether there is nothing left to push, and no pull request yet. */
-export const canOpenPr = ({ files, unpushed, replaced, remote, pr, problem }: Branch): boolean =>
-  !!remote?.length && !pr && !files.length && !unpushed.length && !replaced.length && !problem
-
-/** What is open in Branch. Until the person picks something, it is what the next step needs. */
-export function rowOf(branch: Branch): Row {
-  if (branch.opened !== undefined) return branch.opened
-  if (branch.files.length) return isQuick(branch) ? 'squash' : 'files'
-  return canOpenPr(branch) ? 'pr' : ''
-}
-
-/** What a commit's row opens. The newest one has the message for squashing, if that comes next. */
-export const rowFor = (branch: Branch, commit: Commit): Row =>
-  isQuick(branch) && commit === branch.commits.at(-1) ? 'squash' : commit.sha
-
-/** Whether a new commit is being written. It gives way to the other messages. */
-export function isCommitting(branch: Branch): boolean {
-  const row = rowOf(branch)
-  if (!branch.files.length || branch.problem) return false
-  return row === 'files' || (!isQuick(branch) && row !== 'squash' && row !== 'edit')
-}
-
-/** What a step from outside Branch opens there first. Nothing if it can be done at once. */
-export function opens(branch: Branch, step: 'commit' | 'push' | 'pr'): Row | undefined {
-  if (step === 'pr') return 'pr'
-  if (step === 'commit') return isQuick(branch) ? 'squash' : 'files'
-  return branch.commits.length > 1 && !branch.remote && isOurs(branch) ? 'squash' : undefined
-}
-
-export function squashLabel({ files, commits }: Branch): string {
-  if (files.length) return 'Squash everything'
-  return commits.length === 2 ? 'Squash both' : `Squash all ${commits.length}`
-}
-
-/** Nothing when there is nothing to send. */
-export function footOf(branch: Branch): Foot | undefined {
-  const { files, commits, remote, unpushed, replaced, problem, pr } = branch
-  const force = replaced.length > 0
-  if (problem?.kind === 'moved')
-    return {
-      words: `${problem.commit.by} pushed 1 commit after your last push, so the ${force ? 'force push' : 'push'} stopped. Bring it in to keep both.`,
-      main: { label: 'Bring it in', step: 'bring' }
-    }
-  if (problem || pr?.state === 'merged') return undefined
-
-  const replaces = (list: Commit[]) =>
-    `replaces ${list.length === 1 ? `\`${list[0]!.sha}\`` : many(list.length, 'commit')} on origin. It stops if someone else has pushed.`
-  const squash = { shape: 'one', push: true } as const
-
-  if (files.length) {
-    if (!remote) return undefined
-    const quick = isQuick(branch)
-    if (quick && rowOf(branch) !== 'files')
-      return {
-        words: `Makes 1 commit and ${replaces(remote)}`,
-        main: { label: 'Squash and force push', step: squash },
-        other: { label: 'Commit separately', open: 'files' }
-      }
-    return {
-      words: force
-        ? `Adds 1 commit and ${replaces(replaced)}`
-        : 'Adds 1 commit to origin and replaces nothing.',
-      main: {
-        label: force ? 'Commit and force push' : 'Commit and push',
-        step: { shape: 'add', push: true }
-      },
-      other: quick ? { label: 'Squash instead', open: 'squash' } : undefined
-    }
-  }
-  if (force)
-    return {
-      words: `This ${replaces(replaced)}`,
-      main: { label: 'Force push', step: { push: true } }
-    }
-  if (unpushed.length && !remote && commits.length > 1 && isOurs(branch))
-    return {
-      words: 'Nothing is on origin yet.',
-      main: { label: 'Squash and push', step: squash },
-      other: { label: `Push ${commits.length} commits`, step: { push: true } }
-    }
-  if (unpushed.length)
-    return {
-      words: remote
-        ? `Adds ${many(unpushed.length, 'commit')} to origin and replaces nothing.`
-        : 'Nothing is on origin yet.',
-      main: { label: 'Push', step: { push: true } }
-    }
-  if (!canOpenPr(branch)) return undefined
-  const open = rowOf(branch) === 'pr'
-  return {
-    words: `From ${branch.name} into ${branch.base}.`,
-    main: {
-      label: open && branch.draft ? 'Create draft PR' : 'Create PR',
-      ...(open
-        ? { step: { pr: { ...messageOf(branch, 'pr'), draft: branch.draft } } }
-        : { open: 'pr' })
-    }
-  }
 }
 
 const ROUNDS: { files: FileChange[]; subject: string; body: string; line: string }[] = [
@@ -213,11 +80,12 @@ export function drafted(branch: Branch, writing: Writing): CommitMessage {
   return { subject: first.subject, body: [first.body, lines].filter(Boolean).join('\n\n') }
 }
 
-/** The drafted message, with what the person typed in place of it. */
-export const messageOf = (branch: Branch, writing: Writing): CommitMessage => ({
-  ...drafted(branch, writing),
-  ...branch.typed[writing]
-})
+/** A branch of the sample data. */
+export class SampleBranch extends Branch {
+  drafted(writing: Writing): CommitMessage {
+    return drafted(this, writing)
+  }
+}
 
 let made = 0
 /** Looks like a hash. */
@@ -268,7 +136,7 @@ export class FakeGit {
     this.#tried.set(branch, steps)
 
     if (shape && (files.length || (shape === 'one' && commits.length > 1))) {
-      const message = steps.message ?? messageOf(branch, shape === 'one' ? 'one' : 'add')
+      const message = steps.message ?? branch.messageOf(shape === 'one' ? 'one' : 'add')
       await this.#step(session, shape === 'one' ? 'Squashing' : 'Committing')
       if (files.length && script?.hook && hooks) {
         branch.problem = { kind: 'hook', output: script.hook }
@@ -297,7 +165,7 @@ export class FakeGit {
     if ((push || pr) && (branch.unpushed.length || branch.replaced.length)) {
       await this.#step(session, branch.replaced.length ? 'Force pushing' : 'Pushing')
       if (script?.theirs) {
-        branch.problem = { kind: 'moved', commit: script.theirs }
+        branch.problem = { kind: 'moved', commits: [script.theirs] }
         this.#changed(session)
         return false
       }
@@ -358,11 +226,11 @@ export class FakeGit {
   async bringIn(session: SampleSession): Promise<void> {
     const { branch } = session
     const { problem } = branch
-    if (problem?.kind !== 'moved' || this.locked(session)) return
+    if (problem?.kind !== 'moved' || branch.files.length || this.locked(session)) return
     branch.problem = undefined
     await this.#step(session, 'Bringing in 1 commit')
-    branch.remote = [...(branch.remote ?? []), problem.commit]
-    branch.commits = [...branch.commits, problem.commit]
+    branch.remote = [...(branch.remote ?? []), ...problem.commits]
+    branch.commits = [...branch.commits, ...problem.commits]
     branch.undoable = ''
     delete this.#scripts[session.id]?.theirs
     this.#changed(session)

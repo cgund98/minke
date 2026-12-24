@@ -13,7 +13,10 @@ const session = (id: string, projectId = 'p1'): Schemas['Session'] => ({
   name: id,
   folder: '/work/app',
   archived: false,
-  createdAt: AT
+  createdAt: AT,
+  branch: id,
+  baseBranch: 'main',
+  worktree: { condition: 'ready' }
 })
 const project = (id: string, folder: string): Schemas['Project'] => ({
   id,
@@ -128,6 +131,50 @@ test('gets the chat again when it missed a change or the connection was lost', a
   api.chat = { listId: 'after a restart', revision: 1, rows: [said('a', 1, 'Again')] }
   api.disconnect()
   await vi.waitUntil(() => texts()[0] === 'Again', { timeout: 3_000 })
+})
+
+test('reads the branch again when Claude is done, also when nothing changed', async () => {
+  const BRANCH = 'GET /sessions/s1/branch'
+  workspace.show(workspace.find('s1')!)
+  await vi.waitUntil(() => texts().length)
+  const overview = (status: 'working' | 'idle', revision: number) =>
+    api.send('minke.overview.v1.changed', {
+      listId: 'o',
+      previousRevision: revision - 1,
+      revision,
+      rows: [row('s1', status, revision)]
+    })
+  overview('working', 2)
+  await vi.waitUntil(() => workspace.find('s1')!.working)
+  const before = api.count(BRANCH)
+  overview('idle', 3)
+  await vi.waitUntil(() => !workspace.find('s1')!.working)
+  expect(api.count(BRANCH)).toBe(before + 1)
+})
+
+test('deletes nothing that the person was not told of', async () => {
+  const known = workspace.find('s1')!
+  const queries: string[] = []
+  api.answer = ({ method, url }) => {
+    if (method !== 'DELETE') return undefined
+    const { search } = new URL(url)
+    queries.push(search)
+    if (search === '?worktree=discard') return new Response(null, { status: 204 })
+    const errors = [
+      { location: 'files', value: 2 },
+      { location: 'commits', value: 1 }
+    ]
+    const type = 'https://example.com/problems#worktree-has-changes'
+    return Response.json({ type, detail: 'no', errors }, { status: 409 })
+  }
+
+  expect(await workspace.remove(known)).toBe(false)
+  expect(known.atRisk).toEqual({ files: 2, commits: 1 })
+  expect(queries).toEqual(['?worktree=remove'])
+
+  expect(await workspace.remove(known)).toBe(true)
+  expect(queries).toEqual(['?worktree=remove', '?worktree=remove', '?worktree=discard'])
+  expect(workspace.find('s1')).toBeUndefined()
 })
 
 test('a message that could not be sent is back in the box, and keeps its ID', async () => {

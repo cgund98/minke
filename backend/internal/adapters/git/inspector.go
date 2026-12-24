@@ -2,12 +2,10 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"time"
 
@@ -20,11 +18,6 @@ const timeout = 10 * time.Second
 type Inspector struct{}
 
 var _ project.RepositoryInspector = Inspector{}
-
-// commandError is a command that Git refused.
-type commandError struct{ message string }
-
-func (e *commandError) Error() string { return "git: " + e.message }
 
 // InspectRepository says which repository a folder is in.
 func (Inspector) InspectRepository(ctx context.Context, folder string) (found project.RepositoryInspection, err error) {
@@ -95,29 +88,4 @@ func sameFolder(a, b string) (bool, error) {
 		return false, err
 	}
 	return os.SameFile(first, second), nil
-}
-
-func run(ctx context.Context, folder string, args ...string) (string, error) {
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", folder}, args...)...)
-	// Variables such as GIT_DIR would name another repository.
-	for _, variable := range os.Environ() {
-		if !strings.HasPrefix(variable, "GIT_") {
-			command.Env = append(command.Env, variable)
-		}
-	}
-	command.Env = append(command.Env, "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
-	var stdout, stderr bytes.Buffer
-	command.Stdout, command.Stderr = &stdout, &stderr
-	err := command.Run()
-	var exit *exec.ExitError
-	switch {
-	case ctx.Err() != nil:
-		return "", ctx.Err()
-	case errors.As(err, &exit):
-		message, _, _ := strings.Cut(strings.TrimPrefix(stderr.String(), "fatal: "), "\n")
-		return "", &commandError{message: message}
-	case err != nil:
-		return "", fmt.Errorf("run git: %w", err)
-	}
-	return stdout.String(), nil
 }

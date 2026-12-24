@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import SearchSelect from '../../components/ui/SearchSelect.svelte'
   import Select from '../../components/ui/Select.svelte'
   import { hasFolderPicker } from '../../infra/shell'
   import type { NewSession } from '../../state/draft.svelte'
   import type { Session } from '../../state/types'
-  import type { Workspace } from '../../state/workspace.svelte'
+  import type { BranchChoice, Workspace } from '../../state/workspace.svelte'
   import Composer from '../composer/Composer.svelte'
   import OpenFolder from './OpenFolder.svelte'
 
@@ -21,6 +21,9 @@
     /** Returns why the session could not start. */
     onstart: () => Promise<string>
   }
+
+  /** What the name is for. */
+  const label = 'Worktree name'
 
   let { workspace, project, starting, onproject, onopen, onstart }: Props = $props()
 
@@ -38,13 +41,29 @@
   let failure = $state('')
   let busy = false
 
-  /** What the name is for. */
-  const label = $derived(workspace.branches ? 'Worktree name' : 'Session name')
   const same = $derived(starting.name ? workspace.named(project, starting.name) : undefined)
   const problem = $derived(failure || workspace.nameProblem(starting.name))
   const bad = $derived(!!same || (checked && !!problem))
 
+  let branches = $state.raw<BranchChoice>({ names: [], byDefault: '' })
+
   onMount(() => field?.focus())
+
+  /** Ends when the branches of the project are known. */
+  let asked: Promise<void> = Promise.resolve()
+
+  // Asks outside of what Svelte tracks: git may have made or deleted branches since.
+  $effect(() => {
+    const wanted = project
+    if (!wanted) return
+    let isOld = false
+    asked = Promise.resolve(untrack(() => workspace.branches(wanted))).then((found) => {
+      if (isOld) return
+      branches = found
+      if (!found.names.includes(starting.base)) starting.base = found.byDefault
+    })
+    return () => (isOld = true)
+  })
 
   async function choose(next: string) {
     failure = ''
@@ -67,7 +86,8 @@
   async function start() {
     if (busy || !ready()) return
     busy = true
-    failure = await onstart()
+    await asked // Whoever types fast is done before the branches are there.
+    failure = starting.base ? await onstart() : 'Choose a source branch.'
     busy = false
     if (failure) field?.focus()
   }
@@ -84,10 +104,9 @@
   }
 
   function findBranches(text: string) {
-    const found = (workspace.branches?.(project) ?? []).filter((name) =>
-      name.toLowerCase().includes(text)
-    )
-    return { items: found.map((value) => ({ value, note: value === 'main' ? 'Default' : '' })) }
+    const found = branches.names.filter((name) => name.toLowerCase().includes(text))
+    const note = (name: string) => (name === branches.byDefault ? 'Default' : '')
+    return { items: found.map((value) => ({ value, note: note(value) })) }
   }
 </script>
 
@@ -126,11 +145,9 @@
         {same.name} already exists in {project}.
         <button type="button" onclick={() => onopen(same)}>Open it</button>
       {:else if bad}{problem}
-      {:else if !workspace.branches}
-        {project
-          ? 'For now, Claude works in the repository itself, on the branch that is checked out, and without a sandbox.'
-          : 'Minke opens Git repositories.'}
-      {:else if project}Also names the session and its branch.
+      {:else if project}
+        Also names the session and its branch.
+        {#if !workspace.isSample}For now, Claude works without a sandbox.{/if}
       {:else}Minke opens Git repositories, because each session gets its own worktree.{/if}
     </p>
     <div class="places">
@@ -145,18 +162,21 @@
         extra={{ label: 'Open Folder…', icon: 'open', run: () => (folder = true) }}
         bind:open={choosing}
       />
-      {#if project && workspace.branches}
+      {#if project}
         <span>from</span>
         <SearchSelect
           label="Source branch"
           value={starting.base}
+          placeholder="Choose a branch"
           search="Search branches"
           width={240}
           find={findBranches}
           onpick={(branch) => (starting.base = branch)}
         />
-        <span>in a</span>
-        <Select label="Sandbox" options={SANDBOXES} width={160} bind:value={starting.sandbox} />
+        {#if workspace.isSample}
+          <span>in a</span>
+          <Select label="Sandbox" options={SANDBOXES} width={160} bind:value={starting.sandbox} />
+        {/if}
       {/if}
     </div>
   </div>
@@ -164,7 +184,7 @@
     <Composer
       draft={starting.draft}
       models={workspace.models}
-      attachments={!!workspace.branches}
+      attachments={workspace.isSample}
       action="Start session"
       tall
       onsend={start}
@@ -175,7 +195,7 @@
 
 {#if folder}
   <OpenFolder
-    picker={!workspace.branches && hasFolderPicker()}
+    picker={!workspace.isSample && hasFolderPicker()}
     open={(path) => workspace.openFolder(path)}
     onclose={() => (folder = false)}
     onopen={(name) => {

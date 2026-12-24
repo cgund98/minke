@@ -8,7 +8,7 @@ import { LiveSession } from './live-session.svelte'
 import { projectNames } from './project-names'
 import { liveStatus, terms, type Status } from './status'
 import type { Model, ModelChoice } from './types'
-import { Workspace, type FolderAnswer, type Found } from './workspace.svelte'
+import { Workspace, type BranchChoice, type FolderAnswer, type Found } from './workspace.svelte'
 
 /** How long to wait before the next try after the connection was lost. */
 const RETRY_MS = 1_000
@@ -100,6 +100,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     await this.#loadSessions()
     for (const session of this.sessions) if (session !== this.#shown) session.unload()
     void this.#shown?.load()
+    this.#shown?.readBranch()
     this.problem = ''
     this.ready = true
   }
@@ -135,7 +136,11 @@ export class LiveWorkspace extends Workspace<LiveSession> {
   #summarize(): void {
     for (const { session } of this.#overview?.rows ?? []) {
       const known = session && this.#sessions.get(session.id)
-      if (known) known.summary = session
+      if (!known) continue
+      const wasWorking = known.working
+      known.summary = session
+      // No other event says so when Claude has changed nothing.
+      if (wasWorking && !known.working && known === this.#shown) known.readBranch()
     }
   }
 
@@ -146,6 +151,12 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       const session = this.#sessions.get(change.sessionId)
       session?.apply(change)
       if (session?.models.length) this.models = session.models
+    }
+    if (event.type === 'minke.worktree.v1.changed') {
+      const session = this.#sessions.get(event.subject ?? '')
+      if (!session) return
+      session.info = { ...session.info, worktree: event.data as Schemas['WorktreeChangedPayload'] }
+      if (session === this.#shown) session.readBranch()
     }
     if (event.type === 'minke.overview.v1.changed') {
       const change = event.data as Schemas['OverviewChangedPayload']
@@ -163,17 +174,19 @@ export class LiveWorkspace extends Workspace<LiveSession> {
   /** Keeps the chat of a session up to date until the returned function is called. */
   show(session: LiveSession): () => void {
     this.#shown = session
+    session.readBranch()
     void session.load().then(() => {
       if (session.models.length) this.models = session.models
     })
     return () => {
       if (this.#shown === session) this.#shown = undefined
       session.unload()
+      session.branch.leave()
     }
   }
 
   status(session: LiveSession): Status {
-    return liveStatus(session.summary, this.issue)
+    return liveStatus(session.summary, this.issue, session.worktree)
   }
 
   /** The issue keeps this session from going on. */
@@ -199,13 +212,26 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     return { project: this.#names.get(data.id) }
   }
 
-  async start(project: string, { name, draft }: NewSession): Promise<LiveSession | string> {
-    const [projectId] = [...this.#names].find(([, label]) => label === project) ?? []
+  #idOf(project: string): string | undefined {
+    return [...this.#names].find(([, label]) => label === project)?.[0]
+  }
+
+  async branches(project: string): Promise<BranchChoice> {
+    const projectId = this.#idOf(project)
+    if (!projectId) return { names: [], byDefault: '' }
+    const { data } = await answerOf(
+      this.client.GET('/api/v1/projects/{projectId}/branches', { params: { path: { projectId } } })
+    )
+    return { names: data?.branches ?? [], byDefault: data?.default ?? '' }
+  }
+
+  async start(project: string, { name, base, draft }: NewSession): Promise<LiveSession | string> {
+    const projectId = this.#idOf(project)
     if (!projectId) return 'Choose a project.'
     const { data, problem } = await answerOf(
       this.client.PUT('/api/v1/sessions/{sessionId}', {
         params: { path: { sessionId: crypto.randomUUID() } },
-        body: { projectId, name }
+        body: { projectId, name, baseBranch: base }
       })
     )
     if (!data) return problem ?? ''
@@ -223,7 +249,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
   }
 
   nameProblem(name: string): string {
-    return name ? '' : 'Enter a session name to start.' // The API knows the other rules.
+    return name ? '' : 'Enter a worktree name to start.' // The API knows the other rules.
   }
 
   async send(session: LiveSession): Promise<void> {
@@ -262,6 +288,11 @@ export class LiveWorkspace extends Workspace<LiveSession> {
         params: { path: { issueId: this.issue.id } }
       })
     )
+  }
+
+  // A renamed session still holds the name of its branch.
+  protected override namesOf(session: LiveSession): string[] {
+    return [session.name, session.info.branch]
   }
 
   async search(text: string, project: string, signal: AbortSignal): Promise<Found<LiveSession>[]> {

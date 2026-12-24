@@ -1,12 +1,23 @@
 import { expect, test } from 'vitest'
 import type { Schemas } from '../api/events'
-import { clock, errorOf, issueWords } from './session-error'
+import { clock, errorOf, issueWords, shortWorktreeError, worktreeError } from './session-error'
 
 const head = (more: Partial<Schemas['ChatHead']>): Schemas['ChatHead'] => ({
   status: 'needs_you',
   since: '2026-01-01T00:00:00Z',
   ...more
 })
+const session: Schemas['Session'] = {
+  id: 's',
+  projectId: 'p',
+  name: 'one',
+  branch: 'one',
+  baseBranch: 'main',
+  folder: '/work/app/.minke/worktrees/one',
+  archived: false,
+  createdAt: '2026-01-01T00:00:00Z',
+  worktree: { condition: 'ready' }
+}
 const held: Schemas['ChatItem'] = { kind: 'user', delivery: 'held' }
 
 test('a session without a problem has no error', () => {
@@ -59,4 +70,33 @@ test('a usage limit says how many sessions it stops, and until when', () => {
     `It stopped 3 sessions, and resets at ${clock(now + 60_000)}.`
   )
   expect(clock(now + 3 * 24 * 60 * 60_000, now)).toMatch(/[A-Z][a-z]{2}/)
+})
+
+test.each([
+  ['missing', 'The worktree was deleted', 'Restore worktree'],
+  ['disconnected', 'The worktree lost its connection to Git', 'Restore worktree'],
+  ['unrecognized', 'Another folder is in the worktree’s place', 'Check again'],
+  ['project_missing', 'The repository was not found', 'Check again'],
+  ['create_failed', 'The worktree could not be created', 'Try again']
+] as const)('a worktree that is %s says so', (condition, title, label) => {
+  const error = worktreeError({ ...session, worktree: { condition } })
+  expect(error).toMatchObject({ title, button: { label, does: 'restore' } })
+  expect(shortWorktreeError({ condition })).toBeTruthy()
+})
+
+test('a worktree that can be used is no error, and one without a branch has no button', () => {
+  expect(worktreeError({ ...session, worktree: { condition: 'ready' } })).toBeUndefined()
+  expect(worktreeError(session)).toBeUndefined()
+  const gone = worktreeError({ ...session, worktree: { condition: 'missing', nothingLeft: true } })
+  expect(gone?.button).toBeUndefined()
+})
+
+test('names the worktree from the project, and keeps what Git said apart', () => {
+  const error = (condition: 'missing' | 'create_failed', failure?: string) =>
+    worktreeError({ ...session, worktree: { condition, failure } })
+  expect(error('missing')?.text).toContain('`.minke/worktrees/one` is gone')
+  expect(error('create_failed', 'Git refused.\nfatal: no')).toMatchObject({
+    text: 'Git refused.',
+    output: 'fatal: no'
+  })
 })

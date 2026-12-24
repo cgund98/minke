@@ -2,10 +2,10 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -91,22 +91,23 @@ func TestTransactions(t *testing.T) {
 }
 
 func TestMigratesAnEarlierVersion(t *testing.T) {
-	dir := t.TempDir()
-	first, err := migrations.ReadFile("migrations/0001_projects_and_sessions.sql")
+	d := open(t, folder(t))
+	ctx := t.Context()
+	_, err := d.Connection(ctx).ExecContext(ctx, "INSERT INTO projects (id, folder, created_at, opened_at) VALUES ('p1', '/work', 0, 0)")
 	require.NoError(t, err)
-	old, err := sql.Open("sqlite", filepath.Join(dir, fileName))
+	initial, err := migrations.ReadFile("migrations/0001_initial.sql")
 	require.NoError(t, err)
-	_, err = old.ExecContext(t.Context(), string(first)+`
-		INSERT INTO projects VALUES ('p1', '/work', 0, 0);
-		INSERT INTO sessions VALUES ('s1', 'p1', 'one', 0, 0);
-		PRAGMA user_version = 1`)
-	require.NoError(t, err)
-	require.NoError(t, old.Close())
+	later := fstest.MapFS{
+		"migrations/0001_initial.sql": {Data: initial},
+		"migrations/0002_color.sql":   {Data: []byte("ALTER TABLE projects ADD COLUMN color TEXT NOT NULL DEFAULT 'blue'")},
+	}
 
-	var name string
-	var deleting bool
-	d := open(t, dir)
-	require.NoError(t, d.Connection(t.Context()).QueryRowContext(t.Context(), "SELECT name, deleting FROM sessions").Scan(&name, &deleting))
-	assert.Equal(t, "one", name)
-	assert.False(t, deleting)
+	require.NoError(t, d.migrate(ctx, later))
+	require.NoError(t, d.migrate(ctx, later), "each runs once")
+
+	var folder, color string
+	require.NoError(t, d.Connection(ctx).QueryRowContext(ctx, "SELECT folder, color FROM projects").Scan(&folder, &color))
+	assert.Equal(t, "/work", folder)
+	assert.Equal(t, "blue", color)
+	require.ErrorContains(t, d.migrate(ctx, migrations), "newer version")
 }

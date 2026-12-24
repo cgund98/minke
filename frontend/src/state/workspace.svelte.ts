@@ -15,6 +15,12 @@ export interface FolderAnswer {
   repository?: string
 }
 
+export interface BranchChoice {
+  names: string[]
+  /** What new work starts from, if nothing else is chosen. Empty if there are none. */
+  byDefault: string
+}
+
 export interface Found<S extends Session = Session> {
   session: S
   /** Lines of text from the session, in which the words may be. */
@@ -32,16 +38,15 @@ export abstract class Workspace<S extends Session = Session> {
   abstract readonly models: Model[]
   /** What a new session begins with. */
   abstract readonly choice: ModelChoice
+  /** The sample data also has what is not built: a choice of sandboxes, and attachments. */
+  readonly isSample: boolean = false
 
   abstract status(session: S): Status
   abstract openFolder(path: string): Now<FolderAnswer>
   /** Starts a session with its first message, or says what is wrong. */
   abstract start(project: string, starting: NewSession): Now<S | string>
-  /**
-   * The branches that a session can start from. Without it, sessions have no worktree, branch, or
-   * sandbox of their own.
-   */
-  branches?(project: string): string[]
+  /** The branches that a session can start from. */
+  abstract branches(project: string): Now<BranchChoice>
   /** Why a new session cannot have this name, or nothing. */
   abstract nameProblem(name: string): string
   /** Renames, or says what is wrong. */

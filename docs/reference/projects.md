@@ -4,7 +4,7 @@ What can be a project, how sessions belong to one, and what each may be called. 
 
 ## Projects
 
-A project is a Git repository with at least one commit. It is stored as the path of its main worktree, and opening it changes nothing in it. `POST /api/v1/projects` opens a folder:
+A project is a Git repository with at least one commit. It is stored as the path of its main worktree, and opening it changes nothing in it. The first session adds a folder, [`.minke`](worktrees.md#where-they-are). `POST /api/v1/projects` opens a folder:
 
 | The folder | Result |
 | --- | --- |
@@ -25,17 +25,17 @@ Two projects can have the same folder name. The UI shows the later one with a pa
 
 ## Sessions
 
-Every session belongs to one project, and stays in it. The client makes the ID and sends `PUT /api/v1/sessions/{sessionId}` with the project and a name. Doing it again changes nothing. Nothing starts yet: the [first message](agent-runner.md#messages) does that.
+Every session belongs to one project, and stays in it. The client makes the ID and sends `PUT /api/v1/sessions/{sessionId}` with the project, a name, and the source branch. Doing it again changes nothing. That creates its [worktree](worktrees.md#creation). The agent starts with the [first message](agent-runner.md#messages).
 
-**The agent works in the repository itself**, on the branch that is checked out. There are no worktrees yet, so two sessions of a project can change the same files.
+**The agent works in the session's own worktree**, on a branch of its own. So sessions of a project do not change each other's files.
 
 | Name | Rule |
 | --- | --- |
-| Of a new session | One that a Git branch can have, without slashes: it is to name the worktree and branch |
+| Of a new session | One that a Git branch can have, without slashes, up to 200 bytes: it also names the worktree and the branch. No branch may have it yet |
 | After `PATCH` | Any text |
 | Both | Up to 80 characters, and once per project, whatever the capitals. Archived sessions count |
 
-`PATCH` also moves a session to the archive and back. That changes nothing else about it. `DELETE` stops the agent and forgets the session. The repository and the CLI's record of the conversation stay. The database notes the deletion before anything is stopped, so one that was cut off is finished at the next start. It also goes on when the client closes the connection.
+`PATCH` also moves a session to the archive and back. That changes nothing else about it. `DELETE` stops the agent, [removes the worktree](worktrees.md#deletion), and forgets the session. The branch and the CLI's record of the conversation stay. The database notes the deletion before anything is stopped, so one that was cut off is finished at the next start. It also goes on when the client closes the connection.
 
 ## In the navbar
 
@@ -48,4 +48,4 @@ The navbar groups sessions by project, and leaves out projects without any. It s
 - `backend/tests/api/projects_test.go` covers opening, refusing, and a restart with the real API.
 - `frontend/e2e/projects.spec.ts` covers the whole way from an empty app to a chat, with a [fake agent](../guides/testing.md#end-to-end-tests).
 - Not automated: the system's folder picker itself. `frontend/e2e/shell.ts` answers in its place.
-- Not covered: a project whose folder is moved or deleted later. A new session in it is refused, and existing ones fail to start.
+- A project whose folder is moved or deleted later is a [condition](worktrees.md#conditions) of its sessions' worktrees.

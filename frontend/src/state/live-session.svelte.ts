@@ -3,7 +3,9 @@ import type { Schemas } from '../api/events'
 import { answerOf } from '../api/request'
 import { messagesFrom } from './chat-messages'
 import { Draft } from './draft.svelte'
-import { errorOf } from './session-error'
+import { LiveBranch } from './live-branch.svelte'
+import { errorOf, worktreeError } from './session-error'
+import { Sidebar } from './sidebar.svelte'
 import { applyChange, mergeRows, type LiveList } from './live-list'
 import type { Model, ModelChoice, Session } from './types'
 
@@ -23,11 +25,15 @@ interface Host {
 export class LiveSession implements Session {
   readonly id: string
   readonly draft = new Draft()
+  readonly sidebar = new Sidebar()
+  readonly branch: LiveBranch
   info = $state.raw<Schemas['Session']>()!
   /** What the agent does, from the overview. */
   summary = $state.raw<Schemas['SessionSummary']>()
   /** Why the last thing that the person asked for did not work. */
   problem = $state('')
+  /** What the API has refused to delete, because it is more than the person was told. */
+  losses = $state.raw<{ files: number; commits: number }>()
 
   #chat = $state.raw<Chat>()
   /** Changes that came while the chat was being loaded. */
@@ -41,6 +47,18 @@ export class LiveSession implements Session {
     this.id = info.id
     this.info = info
     this.#host = host
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- for the getters
+    const session = this
+    this.branch = new LiveBranch(info.branch, info.baseBranch, {
+      sessionId: info.id,
+      get client() {
+        return host.client
+      },
+      get working() {
+        return session.working
+      },
+      tell: (text) => void session.say(text)
+    })
   }
 
   readonly project = $derived.by(() => this.#host.projectName(this.info.projectId))
@@ -48,15 +66,24 @@ export class LiveSession implements Session {
   readonly archived = $derived(this.info.archived)
   readonly updatedAt = $derived(Date.parse(this.summary?.since ?? this.info.createdAt))
 
+  readonly working = $derived(['working', 'setting_up'].includes(this.summary?.status ?? ''))
+  readonly worktree = $derived(this.info.worktree)
+
+  /** What deleting the session would lose, as far as it is known. */
+  readonly atRisk = $derived(
+    this.losses ?? { files: this.worktree.summary?.files ?? 0, commits: 0 }
+  )
+
   readonly loaded = $derived(!!this.#chat)
   readonly head = $derived(this.#chat?.rows.find((row) => row.head)?.head)
   readonly #waitingRows = $derived((this.#chat?.rows ?? []).filter(({ item }) => item?.delivery))
   /** What went wrong and is not solved yet. */
   readonly error = $derived(
-    errorOf(
-      this.head,
-      this.#waitingRows.flatMap(({ item }) => item ?? [])
-    )
+    worktreeError(this.info) ??
+      errorOf(
+        this.head,
+        this.#waitingRows.flatMap(({ item }) => item ?? [])
+      )
   )
   /** What Claude has. */
   readonly messages = $derived.by(() => {
@@ -147,15 +174,35 @@ export class LiveSession implements Session {
     this.draft.text = ''
     const id = this.#unsure?.text === text ? this.#unsure.id : crypto.randomUUID()
     this.#unsure = undefined
-    const sent = await this.#do(
+    if (await this.say(text, id)) return
+    this.#unsure = { id, text }
+    this.draft.text = [text, this.draft.text].filter(Boolean).join('\n')
+  }
+
+  /** Sends a text, whatever is in the message box. */
+  say(text: string, id: string = crypto.randomUUID()): Promise<boolean> {
+    return this.#do(
       this.#host.client.PUT('/api/v1/sessions/{sessionId}/messages/{messageId}', {
         params: { path: { sessionId: this.id, messageId: id } },
         body: { text }
       })
     )
-    if (sent) return
-    this.#unsure = { id, text }
-    this.draft.text = [text, this.draft.text].filter(Boolean).join('\n')
+  }
+
+  /** Looks at the worktree again, brings it back if it can, and then sends what waited for it. */
+  async restoreWorktree(): Promise<void> {
+    this.problem = ''
+    const { data, problem = '' } = await answerOf(
+      this.#host.client.POST('/api/v1/sessions/{sessionId}/worktree/restore', {
+        params: this.#params()
+      })
+    )
+    this.problem = problem
+    if (!data) return
+    this.info = data
+    if (data.worktree.condition !== 'ready') return
+    this.readBranch()
+    if (this.head?.hold === 'setup_failed') await this.release()
   }
 
   stop(): Promise<boolean> {
@@ -212,9 +259,42 @@ export class LiveSession implements Session {
     return problem
   }
 
+  /** Reads the branch again, if there is one to read. */
+  readBranch(): void {
+    if (this.worktree.condition === 'ready') void this.branch.load()
+  }
+
+  /**
+   * Deletes the session and its worktree. If that would lose more than `atRisk` has said, nothing
+   * is deleted, and `losses` says how much it is.
+   */
   async remove(): Promise<boolean> {
-    return this.#do(
-      this.#host.client.DELETE('/api/v1/sessions/{sessionId}', { params: this.#params() })
+    this.problem = ''
+    const told = this.atRisk
+    this.losses = undefined
+    // Minke does not touch a folder that is not its own, or that it cannot reach.
+    const leaves = ['unrecognized', 'project_missing'].includes(this.worktree.condition)
+    const { problem = '', kind, errors } = await this.#delete(leaves ? 'keep' : 'remove')
+    this.problem = problem
+    if (kind === 'worktree-has-changes') {
+      const count = (what: string) =>
+        Number(errors?.find(({ location }) => location === what)?.value ?? 0)
+      const losses = { files: count('files'), commits: count('commits') }
+      if (losses.files !== told.files || losses.commits !== told.commits) {
+        this.problem = ''
+        this.losses = losses
+        return false
+      }
+      this.problem = (await this.#delete('discard')).problem ?? ''
+    }
+    return !this.problem
+  }
+
+  #delete(worktree: 'remove' | 'discard' | 'keep') {
+    return answerOf(
+      this.#host.client.DELETE('/api/v1/sessions/{sessionId}', {
+        params: { ...this.#params(), query: { worktree } }
+      })
     )
   }
 

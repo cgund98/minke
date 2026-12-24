@@ -11,10 +11,12 @@ import (
 
 	apiv1 "github.com/cgund98/minke/backend/api/v1/problems"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/observability"
 )
 
@@ -32,11 +34,21 @@ var known = []struct {
 	{project.ErrNotFound, http.StatusNotFound, apiv1.TypeProjectNotFound, "Project not found"},
 	{session.ErrOtherProject, http.StatusConflict, apiv1.TypeSessionProjectDiffers, "Session is in another project"},
 	{session.ErrNameTaken, http.StatusConflict, apiv1.TypeSessionNameTaken, "Session name is taken"},
+	{worktree.ErrBranchExists, http.StatusConflict, apiv1.TypeBranchExists, "Branch exists"},
+	{worktree.ErrNoBaseBranch, http.StatusUnprocessableEntity, apiv1.TypeBaseBranchMissing, "Source branch is missing"},
+	{worktree.ErrInUse, http.StatusConflict, apiv1.TypeWorktreeInUse, "Worktree is in use"},
+	{branch.ErrBranchChanged, http.StatusConflict, apiv1.TypeBranchChanged, "Branch has changed"},
+	{branch.ErrNoCommit, http.StatusNotFound, apiv1.TypeCommitNotFound, "Commit not found"},
+	{worktree.ErrNotFound, http.StatusNotFound, apiv1.TypeSessionNotFound, "Session not found"},
+	{worktree.ErrClosing, http.StatusServiceUnavailable, apiv1.TypeMinkeStopping, "Minke is stopping"},
 	{project.ErrFolder, http.StatusUnprocessableEntity, apiv1.TypeFolderUnusable, "Folder cannot be used"},
 	{agent.ErrMessageNotWaiting, http.StatusConflict, apiv1.TypeMessageNotWaiting, "Message is not waiting"},
 	{chat.ErrMessageTooLarge, http.StatusRequestEntityTooLarge, apiv1.TypeMessageTooLarge, "Message is too large"},
 	{agent.ErrOutboxFull, http.StatusTooManyRequests, apiv1.TypeOutboxFull, "Too many messages wait"},
 	{agent.ErrRequestGone, http.StatusGone, apiv1.TypeRequestGone, "Request is gone"},
+	{agent.ErrNotInstalled, http.StatusBadGateway, apiv1.TypeAgentGaveNoAnswer, "Agent gave no answer"},
+	{agent.ErrSandboxStopped, http.StatusConflict, apiv1.TypeSandboxCommandReplaced, "Sandbox got a later command"},
+	{agent.ErrSandboxUnavailable, http.StatusServiceUnavailable, apiv1.TypeSandboxUnavailable, "Sandboxes are unavailable"},
 	{agent.ErrAgentNotIdle, http.StatusConflict, apiv1.TypeAgentNotIdle, "Agent is not idle"},
 	{agent.ErrBranchChanged, http.StatusConflict, apiv1.TypeChatBranchChanged, "Chat went on from an earlier point"},
 	{sandbox.ErrDeleting, http.StatusConflict, apiv1.TypeSandboxDeleting, "Sandbox is being deleted"},
@@ -77,6 +89,52 @@ func From(ctx context.Context, err error) error {
 		return &huma.ErrorModel{
 			Type: apiv1.TypeSessionNameUnusable, Title: "Session name cannot be used",
 			Status: http.StatusUnprocessableEntity, Detail: err.Error(),
+		}
+	}
+	var losses *worktree.LossesError
+	if errors.As(err, &losses) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeWorktreeHasChanges, Title: "Worktree has changes",
+			Status: http.StatusConflict, Detail: err.Error(),
+			Errors: []*huma.ErrorDetail{
+				{Message: "files that are not committed", Location: "files", Value: losses.Losses.Files},
+				{Message: "commits that no branch holds", Location: "commits", Value: losses.Losses.Commits},
+			},
+		}
+	}
+	var condition *worktree.ConditionError
+	if errors.As(err, &condition) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeWorktreeNotReady, Title: "Worktree cannot be used",
+			Status: http.StatusConflict, Detail: err.Error(),
+		}
+	}
+	var noAnswer *agent.AnswerError
+	if errors.As(err, &noAnswer) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeAgentGaveNoAnswer, Title: "Agent gave no answer",
+			Status: http.StatusBadGateway, Detail: noAnswer.Message,
+		}
+	}
+	var notStarted *sandbox.Failure
+	if errors.As(err, &notStarted) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeAgentGaveNoAnswer, Title: "Agent gave no answer",
+			Status: http.StatusBadGateway, Detail: "the sandbox did not start: " + notStarted.Message,
+		}
+	}
+	var impossible *branch.ImpossibleError
+	if errors.As(err, &impossible) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeBranchStepImpossible, Title: "Step does not fit the branch",
+			Status: http.StatusConflict, Detail: err.Error(),
+		}
+	}
+	var refused *worktree.RefusedError
+	if errors.As(err, &refused) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeGitRefused, Title: "Git refused",
+			Status: http.StatusConflict, Detail: refused.Text(),
 		}
 	}
 	for _, k := range known {

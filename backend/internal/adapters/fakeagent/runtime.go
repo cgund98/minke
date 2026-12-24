@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 )
@@ -57,6 +58,18 @@ func (r *Runtime) path(id agent.ConversationID) string {
 
 // StopLeftoverProcesses has nothing to do: the agents are part of this program.
 func (r *Runtime) StopLeftoverProcesses(context.Context, string) error { return nil }
+
+// Ask answers every question with the same commit message. A text about a file called
+// usage-limit gets a refusal.
+func (r *Runtime) Ask(_ context.Context, q agent.OneOffQuestion) (string, error) {
+	switch {
+	case !r.installed:
+		return "", fmt.Errorf("%w: the test wants no agent", agent.ErrNotInstalled)
+	case strings.Contains(q.Text, "usage-limit"):
+		return "", &agent.AnswerError{Message: "You've hit your limit"}
+	}
+	return "Written by the agent\n\nIt says why.", nil
+}
 
 // Start continues the conversation if it has a file, and otherwise begins a new one.
 func (r *Runtime) Start(_ context.Context, options agent.StartOptions) (agent.RunningAgent, error) {

@@ -1,17 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { SampleSession } from '../state/types'
 import { REPLY_MS, SampleWorkspace } from './workspace.svelte'
-import {
-  CHECKS_MS,
-  drafted,
-  footOf,
-  messageOf,
-  opens,
-  REVIEW_MS,
-  rowOf,
-  STEP_MS,
-  type Ship
-} from './git'
+import { footOf, opens, rowOf, type Ship } from '../state/branch-steps'
+import { CHECKS_MS, drafted, REVIEW_MS, STEP_MS } from './git'
 
 let workspace: SampleWorkspace
 const get = (id: string): SampleSession => workspace.find(id)!
@@ -29,7 +20,7 @@ async function ship(session: SampleSession, steps: Ship) {
 }
 /** The first commit has no button at the bottom, only the one under its message. */
 const next = async (session: SampleSession) =>
-  ship(session, (footOf(session.branch)?.main.step ?? { shape: 'add' }) as Ship)
+  ship(session, (footOf(session.branch)?.main?.step ?? { shape: 'add' }) as Ship)
 const subjects = ({ branch }: SampleSession) => branch.commits.map(({ subject }) => subject)
 
 test('three commits become one, and undo brings them back', async () => {
@@ -62,7 +53,7 @@ test('squashing what is on origin needs a force push, and says what it replaces'
 
   expect(session.branch.replaced).toEqual([old])
   expect(session.state).toMatchObject({ kind: 'committed', replaces: 1 })
-  expect(footOf(session.branch)!.main.label).toBe('Force push')
+  expect(footOf(session.branch)!.main!.label).toBe('Force push')
 })
 
 test("a push stops at someone else's commit, which is then kept", async () => {
@@ -76,7 +67,7 @@ test("a push stops at someone else's commit, which is then kept", async () => {
   expect(remote).toHaveLength(1)
   expect(session.branch.commits.map(({ by }) => by)).toEqual([undefined, 'priya-n'])
   // It is not ours to squash.
-  expect(footOf(session.branch)!.main.label).toBe('Force push')
+  expect(footOf(session.branch)!.main!.label).toBe('Force push')
 
   expect(await next(session)).toBe(true)
   expect(session.branch.remote).toEqual(session.branch.commits)
@@ -105,7 +96,7 @@ test('from the first change through feedback to a merge', async () => {
   const session = get('harbor-api/HAR-142')
   await next(session)
   await next(session)
-  await ship(session, { pr: { ...messageOf(session.branch, 'pr'), draft: false } })
+  await ship(session, { pr: { ...session.branch.messageOf('pr'), draft: false } })
   expect(session.branch.pr).toMatchObject({ checks: 'running', state: 'open' })
 
   await vi.advanceTimersByTimeAsync(CHECKS_MS + REVIEW_MS)
@@ -113,7 +104,7 @@ test('from the first change through feedback to a merge', async () => {
 
   workspace.sendFeedback(session, [1, 2, 3])
   await vi.advanceTimersByTimeAsync(REPLY_MS)
-  expect(footOf(session.branch)!.main.label).toBe('Squash and force push')
+  expect(footOf(session.branch)!.main!.label).toBe('Squash and force push')
   await next(session)
   await vi.advanceTimersByTimeAsync(CHECKS_MS + REVIEW_MS)
   expect(session.state.kind).toBe('approved')
@@ -128,7 +119,7 @@ test('typed text replaces the draft, and is used once', async () => {
   const session = get('harbor-api/HAR-142')
   const { branch } = session
   branch.typed.add = { subject: 'Mine' }
-  expect(messageOf(branch, 'add')).toEqual({ ...drafted(branch, 'add'), subject: 'Mine' })
+  expect(branch.messageOf('add')).toEqual({ ...drafted(branch, 'add'), subject: 'Mine' })
 
   await next(session)
   expect(subjects(session)).toEqual(['Mine'])

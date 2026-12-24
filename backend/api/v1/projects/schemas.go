@@ -30,3 +30,17 @@ type ProjectOutput struct{ Body Project }
 
 // ListOutput is the response of GET /api/v1/projects.
 type ListOutput struct{ Body ProjectList }
+
+// ProjectInput names a project.
+type ProjectInput struct {
+	ProjectID string `path:"projectId" minLength:"1" maxLength:"64"`
+}
+
+// BranchList is the local branches of a project, the one with the newest commit first.
+type BranchList struct {
+	Branches []string `json:"branches" nullable:"false"`
+	Default  string   `json:"default,omitempty" doc:"What new work starts from, if nothing else is chosen"`
+}
+
+// BranchListOutput is the response of GET /api/v1/projects/{projectId}/branches.
+type BranchListOutput struct{ Body BranchList }

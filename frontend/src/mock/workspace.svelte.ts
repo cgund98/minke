@@ -1,11 +1,16 @@
-import { Branch } from '../state/branch.svelte'
+import type { BranchGit } from '../state/branch-steps'
 import { Draft, type NewSession } from '../state/draft.svelte'
 import { Environment } from '../state/environment.svelte'
 import { Sidebar } from '../state/sidebar.svelte'
 import { statusOf, type Status } from '../state/status'
 import type { Message, RestingState, SampleSession } from '../state/types'
-import { Workspace, type FolderAnswer, type Found } from '../state/workspace.svelte'
-import { FakeGit, type Reply } from './git'
+import {
+  Workspace,
+  type BranchChoice,
+  type FolderAnswer,
+  type Found
+} from '../state/workspace.svelte'
+import { FakeGit, SampleBranch, type Reply } from './git'
 import {
   branches,
   checkFolder,
@@ -24,12 +29,13 @@ export const SETUP_MS = 2_500
 export const REPLY_MS = 4_000
 
 /**
- * Sample projects and sessions, for the parts that the API does not have yet: Git, worktrees, and
- * sandboxes. It plays out what the API will do: nothing here runs an agent or git, and everything
+ * Sample projects and sessions, for the parts that the API does not have yet: pull requests, files,
+ * terminals, and sandboxes that isolate. It plays out what the API will do: nothing here runs an agent or git, and everything
  * is gone after a reload. `?sample` in the address shows it.
  */
 export class SampleWorkspace extends Workspace<SampleSession> {
   readonly ready = true
+  override readonly isSample = true
   readonly models = MODELS
   readonly choice = CHOICE
   projects = $state<string[]>([])
@@ -83,7 +89,7 @@ export class SampleWorkspace extends Workspace<SampleSession> {
       messages: [{ kind: 'user', text: draft.text.trim(), files: draft.files }],
       tokens: 0,
       draft: next,
-      branch: new Branch(name.toLowerCase()),
+      branch: new SampleBranch(name.toLowerCase()),
       environment,
       sidebar: new Sidebar()
     })
@@ -114,6 +120,22 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     if (!items.length) return
     this.#say(session, { kind: 'feedback', pr: session.branch.pr!.number, items })
     this.#work(session, 'Reading the feedback', session.branch.rest, 'feedback')
+  }
+
+  /** The steps on a session's branch, for the Branch window. */
+  gitOf(session: SampleSession): BranchGit {
+    const { git } = this
+    return {
+      get locked() {
+        return git.locked(session)
+      },
+      ship: (steps) => git.ship(session, steps),
+      reword: async (message) => git.reword(session, message),
+      undo: async () => git.undo(session),
+      bringIn: () => git.bringIn(session),
+      skipHook: () => git.skipHook(session),
+      askToFix: () => this.askToFix(session)
+    }
   }
 
   /** Sends what the commit hook printed to Claude. */
@@ -174,8 +196,8 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     return ''
   }
 
-  override branches(project: string): string[] {
-    return branches(this.sessions, project)
+  branches(project: string): BranchChoice {
+    return { names: branches(this.sessions, project), byDefault: 'main' }
   }
 
   nameProblem(name: string): string {

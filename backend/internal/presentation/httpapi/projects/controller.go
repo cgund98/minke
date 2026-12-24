@@ -13,10 +13,20 @@ import (
 )
 
 // Controller answers requests about projects.
-type Controller struct{ projects *project.Service }
+type Controller struct {
+	projects *project.Service
+	branches BranchLister
+}
+
+// BranchLister lists the branches that a session can start from.
+type BranchLister interface {
+	Branches(ctx context.Context, projectID string) (names []string, byDefault string, err error)
+}
 
 // NewController returns a Controller.
-func NewController(projects *project.Service) *Controller { return &Controller{projects: projects} }
+func NewController(projects *project.Service, branches BranchLister) *Controller {
+	return &Controller{projects: projects, branches: branches}
+}
 
 // RegisterRoutes registers the routes.
 func (c *Controller) RegisterRoutes(api huma.API) {
@@ -28,6 +38,10 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 		OperationID: "open-project", Method: http.MethodPost, Path: "/api/v1/projects",
 		Summary: "Open a Git repository as a project. One that is a project already is returned", Tags: []string{"Projects"},
 	}, c.Open)
+	huma.Register(api, huma.Operation{
+		OperationID: "list-branches", Method: http.MethodGet, Path: "/api/v1/projects/{projectId}/branches",
+		Summary: "List the local branches of a project, the one with the newest commit first", Tags: []string{"Projects"},
+	}, c.ListBranches)
 }
 
 // List handles GET /api/v1/projects.
@@ -50,6 +64,18 @@ func (c *Controller) Open(ctx context.Context, in *apiv1.OpenInput) (*apiv1.Proj
 		return nil, problems.From(ctx, err)
 	}
 	return &apiv1.ProjectOutput{Body: toProject(opened)}, nil
+}
+
+// ListBranches handles GET /api/v1/projects/{projectId}/branches.
+func (c *Controller) ListBranches(ctx context.Context, in *apiv1.ProjectInput) (*apiv1.BranchListOutput, error) {
+	names, byDefault, err := c.branches.Branches(ctx, in.ProjectID)
+	if err != nil {
+		return nil, problems.From(ctx, err)
+	}
+	if names == nil {
+		names = []string{}
+	}
+	return &apiv1.BranchListOutput{Body: apiv1.BranchList{Branches: names, Default: byDefault}}, nil
 }
 
 func toProject(p project.Project) apiv1.Project {

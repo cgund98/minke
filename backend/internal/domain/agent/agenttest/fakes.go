@@ -222,6 +222,7 @@ type CLI struct {
 	Unread     bool              // It leaves its messages in its input.
 	ReadsAtEnd bool              // It reads such a message when it is stopped.
 	Messages   []agent.MessageID // What it was sent.
+	NotesSent  []string          // The note of each, or "".
 	Unfinished bool              // The conversation ends inside a turn.
 }
 
@@ -267,6 +268,9 @@ func (c *CLI) Start(_ context.Context, _ agent.StartOptions) (agent.RunningAgent
 	c.agents = append(c.agents, a)
 	return a, nil
 }
+
+// Ask is not for the runner.
+func (c *CLI) Ask(context.Context, agent.OneOffQuestion) (string, error) { return "", nil }
 
 func (c *CLI) StopLeftoverProcesses(context.Context, string) error {
 	c.mu.Lock()
@@ -357,6 +361,7 @@ func (a *Agent) ErrorOutput() string                  { return "EIO: i/o error" 
 func (a *Agent) SendMessage(_ context.Context, m agent.Message) error {
 	a.cli.mu.Lock()
 	a.cli.Messages = append(a.cli.Messages, m.ID)
+	a.cli.NotesSent = append(a.cli.NotesSent, m.Note)
 	unread := a.cli.Unread
 	if unread {
 		a.unread = &m

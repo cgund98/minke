@@ -3,17 +3,22 @@
   import type { Snippet } from 'svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
-  import { isFile, pathOf, type Pane, type WindowId } from '../../state/sidebar.svelte'
-  import type { SampleSession } from '../../state/types'
-  import type { SampleWorkspace } from '../../mock/workspace.svelte'
+  import {
+    isFile,
+    pathOf,
+    type Pane,
+    type Sidebar,
+    type WindowId
+  } from '../../state/sidebar.svelte'
   import { focusTab, tabId } from './focus'
   import Launcher from './Launcher.svelte'
-  import { iconOf, titleOf, TOOLS } from './windows'
-  import WindowView from './WindowView.svelte'
+  import { iconOf, titleOf, type Offer } from './windows'
 
   interface Props {
-    workspace: SampleWorkspace
-    session: SampleSession
+    sidebar: Sidebar
+    offers: Offer[]
+    /** Shows what is in a window. */
+    view: Snippet<[WindowId]>
     pane: Pane
     label: string
     /** The upper pane, whose tabs are part of the window's top bar. */
@@ -27,8 +32,9 @@
   }
 
   let {
-    workspace,
-    session,
+    sidebar,
+    offers,
+    view,
     pane,
     label,
     main = false,
@@ -38,8 +44,7 @@
     controls
   }: Props = $props()
 
-  const sidebar = $derived(session.sidebar)
-  const closed = $derived(TOOLS.filter(({ id }) => !pane.tabs.includes(id)))
+  const closed = $derived(offers.filter(({ id }) => !pane.tabs.includes(id)))
 
   let strip = $state<HTMLElement>()
   let add = $state<HTMLButtonElement>()
@@ -184,9 +189,9 @@
                 if (document.activeElement?.role === 'tab') event.preventDefault()
               }}
             >
-              {#each closed as { id, title, icon } (id)}
+              {#each closed as { id } (id)}
                 <DropdownMenu.Item class="item" onSelect={() => open(id)}>
-                  <Icon name={icon} /><span>{title}</span>
+                  <Icon name={iconOf(id)} /><span>{titleOf(id)}</span>
                 </DropdownMenu.Item>
               {/each}
             </DropdownMenu.Content>
@@ -210,11 +215,11 @@
     {#if pane.active}
       {#key pane.active}
         <Tabs.Content value={pane.active} class="sidebar-window" tabindex={-1}>
-          <WindowView {workspace} {session} id={pane.active} />
+          {@render view(pane.active)}
         </Tabs.Content>
       {/key}
     {:else}
-      <Launcher {session} onopen={open} />
+      <Launcher {offers} onopen={open} />
     {/if}
   </div>
 </Tabs.Root>

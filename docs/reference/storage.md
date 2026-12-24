@@ -13,11 +13,11 @@ Everything is in one folder, the app path. The shell passes the operating system
 
 One API at a time can use a database. A second one refuses to start.
 
-Conversations are not here. They are in the CLI's own files. Nor is anything of a repository, except its path.
+Conversations are not here. They are in the CLI's own files. Nor is anything of a repository, except its path. The [worktrees](worktrees.md) are inside the projects.
 
 ## Database
 
-`backend/internal/adapters/sqlite/` holds the connection, the migrations, and the transaction manager. Migrations run at the start, each in a transaction. The driver is `modernc.org/sqlite`, which needs no C compiler.
+`backend/internal/adapters/sqlite/` holds the connection, the migrations, and the transaction manager. Migrations run at the start, each once and in a transaction. While nothing is released, there is only one, `0001_initial.sql`. Change it, and [start afresh](environment.md#files) with your copy. From the first release on, add another instead. The driver is `modernc.org/sqlite`, which needs no C compiler.
 
 ## Repositories
 

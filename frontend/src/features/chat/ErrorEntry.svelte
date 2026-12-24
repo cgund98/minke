@@ -2,6 +2,7 @@
   import Button from '../../components/ui/Button.svelte'
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
+  import Inline from '../../components/ui/Inline.svelte'
   import type { SessionError } from '../../state/session-error'
   import Countdown from './Countdown.svelte'
 
@@ -30,7 +31,7 @@
   <div>
     <div role={retry ? 'status' : 'alert'}>
       <b>{title}</b>
-      {#if text}<p>{text}</p>{/if}
+      {#if text}<p><Inline {text} /></p>{/if}
     </div>
     {#if retry}
       <p>

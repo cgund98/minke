@@ -7,12 +7,15 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
 // Session is an agent's work in a project.
@@ -20,13 +23,16 @@ type Session struct {
 	ID        string
 	ProjectID string
 	Name      string // Used once per project, whatever its case.
-	// Folder is where the agent works: for now, the project's own. Absolute. It
-	// belongs to the user: Minke never deletes it.
-	Folder    string
 	Archived  bool
 	Deleting  bool // Its deletion has begun, and can only be finished.
+	// Removal is what becomes of the worktree then.
+	Removal   worktree.Removal
 	CreatedAt time.Time
+	Worktree  worktree.Worktree
 }
+
+// Folder is where the agent works.
+func (s Session) Folder() string { return s.Worktree.Folder }
 
 // Changes are what a person can change of a session. A nil field stays as it is.
 type Changes struct {
@@ -48,6 +54,20 @@ type Projects interface {
 	GetByID(ctx context.Context, id string) (project.Project, error)
 }
 
+// Worktrees is the worktree.Service.
+type Worktrees interface {
+	Start(ctx context.Context, stopSandbox func(ctx context.Context, sessionID string) error) error
+	Plan(ctx context.Context, sessionID, repository, name, baseBranch string) (worktree.Worktree, error)
+	Branches(ctx context.Context, repository string) (names []string, byDefault string, err error)
+	StartCreating(sessionID string)
+	Ensure(ctx context.Context, sessionID string) error
+	Check(ctx context.Context, sessionID string) (worktree.Worktree, worktree.Status, error)
+	Restore(ctx context.Context, sessionID string) (worktree.Status, error)
+	Overview(w worktree.Worktree) worktree.Overview
+	CheckRemoval(ctx context.Context, w worktree.Worktree, removal worktree.Removal) error
+	Remove(ctx context.Context, w worktree.Worktree, removal worktree.Removal) error
+}
+
 // Sandboxes is the sandbox engine.
 type Sandboxes interface {
 	Create(ctx context.Context, id string) error
@@ -63,10 +83,10 @@ type Agents interface {
 }
 
 const (
-	// deleteTimeout is for the end of the agent and of everything in the sandbox.
-	deleteTimeout = 30 * time.Second
-	// repairTimeout is for all deletions that a start finishes. The app waits for it.
-	repairTimeout = 3 * time.Second
+	// stopTimeout is for the end of the agent and of everything in the sandbox.
+	stopTimeout = 30 * time.Second
+	// deleteTimeout is for the files too: a worktree may hold very many.
+	deleteTimeout = 10 * time.Minute
 )
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -76,6 +96,8 @@ type Service struct {
 	repository Repository
 	projects   Projects
 	folders    project.FolderChecker
+	worktrees  Worktrees
+	turns      *worktree.Turns
 	sandboxes  Sandboxes
 	agents     Agents
 	logger     *slog.Logger
@@ -83,14 +105,42 @@ type Service struct {
 	// changing lets one session be added or deleted at a time. Both are rare and
 	// short.
 	changing sync.Mutex
+
+	ctx       context.Context // Ends when Minke closes. Owns the deletions.
+	cancel    context.CancelFunc
+	deletions sync.WaitGroup
+}
+
+// Options is what a Service needs.
+type Options struct {
+	Repository Repository
+	Projects   Projects
+	Folders    project.FolderChecker
+	Worktrees  Worktrees
+	Turns      *worktree.Turns
+	Sandboxes  Sandboxes
+	Agents     Agents
+	Logger     *slog.Logger
 }
 
 // NewService returns a Service.
-func NewService(repository Repository, projects Projects, folders project.FolderChecker, sandboxes Sandboxes, agents Agents, logger *slog.Logger) *Service {
-	return &Service{repository: repository, projects: projects, folders: folders, sandboxes: sandboxes, agents: agents, logger: logger}
+func NewService(opts Options) *Service {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Service{
+		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, worktrees: opts.Worktrees, turns: opts.Turns,
+		sandboxes: opts.Sandboxes, agents: opts.Agents, logger: opts.Logger, ctx: ctx, cancel: cancel,
+	}
 }
 
-// Repair finishes deletions that were cut off, and gives a sandbox to each session
+// Close ends the deletions under way. The next start finishes them.
+func (s *Service) Close() {
+	s.cancel()
+	s.changing.Lock() // No Delete can start another one after this.
+	defer s.changing.Unlock()
+	s.deletions.Wait()
+}
+
+// Repair goes on with deletions that were cut off, and gives a sandbox to each session
 // that lost its own: a crash can come between the two rows. A session that cannot be
 // repaired does not keep the others from starting. Call it after the sandbox engine
 // has started, and before the agent runner.
@@ -99,19 +149,23 @@ func (s *Service) Repair(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	deletions, cancel := context.WithTimeout(ctx, repairTimeout)
-	defer cancel()
 	for _, session := range sessions {
 		if session.Deleting {
-			err = s.deleteSandboxAndSession(deletions, session.ID)
-		} else {
-			err = s.ensureSandbox(ctx, session.ID)
-		}
-		if err != nil {
+			s.finishDeleting(session, func() {})
+		} else if err := s.ensureSandbox(ctx, session.ID); err != nil {
 			s.logger.Error("could not repair a session", "session", session.ID, "error", err)
 		}
 	}
-	return ctx.Err()
+	return errors.Join(ctx.Err(), s.worktrees.Start(ctx, s.stopSandbox))
+}
+
+// stopSandbox ends everything that runs in a worktree. What is not there does not run.
+func (s *Service) stopSandbox(ctx context.Context, id string) error {
+	err := s.sandboxes.Do(ctx, id, sandbox.CommandStop)
+	if errors.Is(err, sandbox.ErrNoRecord) || errors.Is(err, sandbox.ErrDeleting) {
+		return nil
+	}
+	return err
 }
 
 func (s *Service) ensureSandbox(ctx context.Context, id string) error {
@@ -125,9 +179,10 @@ func (s *Service) ensureSandbox(ctx context.Context, id string) error {
 	return err
 }
 
-// Add registers a session in a project. Nothing starts yet: the first message
-// starts the sandbox and the agent. Adding it again changes nothing.
-func (s *Service) Add(ctx context.Context, id, projectID, name string) (Session, error) {
+// Add registers a session in a project, and begins to create its worktree from a branch
+// of the project. The first message starts the sandbox and the agent, which wait for
+// it. Adding the session again changes nothing.
+func (s *Service) Add(ctx context.Context, id, projectID, name, baseBranch string) (Session, error) {
 	if !validID.MatchString(id) {
 		return Session{}, ErrInvalidID
 	}
@@ -138,12 +193,12 @@ func (s *Service) Add(ctx context.Context, id, projectID, name string) (Session,
 	if err != nil {
 		return Session{}, err
 	}
-	if _, err := s.folders.CheckFolder(in.Folder); err != nil {
-		return Session{}, err // It was there when the project was opened.
-	}
 	s.changing.Lock()
 	defer s.changing.Unlock()
-	stored, err := s.repository.Create(ctx, Session{ID: id, ProjectID: projectID, Name: name, CreatedAt: time.Now().UTC().Truncate(time.Millisecond)})
+	stored, err := s.repository.GetByID(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		stored, err = s.create(ctx, id, in, name, baseBranch)
+	}
 	if err != nil {
 		return Session{}, err
 	}
@@ -157,13 +212,90 @@ func (s *Service) Add(ctx context.Context, id, projectID, name string) (Session,
 	if err := s.ensureSandbox(ctx, id); err != nil {
 		return Session{}, err
 	}
+	s.worktrees.StartCreating(id)
 	s.agents.AddSession(id)
 	return stored, nil
 }
 
-// Sessions returns all sessions, oldest first.
-func (s *Service) Sessions(ctx context.Context) ([]Session, error) {
-	return s.repository.List(ctx)
+func (s *Service) create(ctx context.Context, id string, in project.Project, name, baseBranch string) (Session, error) {
+	if _, err := s.folders.CheckFolder(in.Folder); err != nil {
+		return Session{}, err // It was there when the project was opened.
+	}
+	// First, because a session with this name has a branch with it too.
+	if err := s.checkNameFree(ctx, in.ID, name); err != nil {
+		return Session{}, err
+	}
+	planned, err := s.worktrees.Plan(ctx, id, in.Folder, name, baseBranch)
+	if errors.Is(err, worktree.ErrBranchName) {
+		return Session{}, &NameError{"Git can't use that name. Try letters, numbers and hyphens."}
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	return s.repository.Create(ctx, Session{
+		ID: id, ProjectID: in.ID, Name: name, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), Worktree: planned,
+	})
+}
+
+func (s *Service) checkNameFree(ctx context.Context, projectID, name string) error {
+	sessions, err := s.repository.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, other := range sessions {
+		if other.ProjectID == projectID && (strings.EqualFold(other.Name, name) || strings.EqualFold(other.Worktree.Branch, name)) {
+			return ErrNameTaken
+		}
+	}
+	return nil
+}
+
+// Branches returns the local branches of a project, and which one a new session starts
+// from by default.
+func (s *Service) Branches(ctx context.Context, projectID string) (names []string, byDefault string, err error) {
+	in, err := s.projects.GetByID(ctx, projectID)
+	if err != nil {
+		return nil, "", err
+	}
+	if _, err := s.folders.CheckFolder(in.Folder); err != nil {
+		return nil, "", err
+	}
+	return s.worktrees.Branches(ctx, in.Folder)
+}
+
+// Listed is a session with what is known about its worktree.
+type Listed struct {
+	Session
+	Overview worktree.Overview
+}
+
+// Sessions returns all sessions, oldest first, without those being deleted.
+func (s *Service) Sessions(ctx context.Context) ([]Listed, error) {
+	sessions, err := s.repository.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var listed []Listed
+	for _, session := range sessions {
+		if !session.Deleting {
+			listed = append(listed, s.Describe(session))
+		}
+	}
+	return listed, nil
+}
+
+// Describe adds what is known about the worktree. It never waits.
+func (s *Service) Describe(session Session) Listed {
+	return Listed{Session: session, Overview: s.worktrees.Overview(session.Worktree)}
+}
+
+// get returns ErrNotFound also for a session that is being deleted.
+func (s *Service) get(ctx context.Context, id string) (Session, error) {
+	session, err := s.repository.GetByID(ctx, id)
+	if err == nil && session.Deleting {
+		err = ErrNotFound
+	}
+	return session, err
 }
 
 // Change renames a session, or moves it to or from the archive.
@@ -173,41 +305,132 @@ func (s *Service) Change(ctx context.Context, id string, changes Changes) (Sessi
 			return Session{}, err
 		}
 	}
+	if _, err := s.get(ctx, id); err != nil {
+		return Session{}, err
+	}
 	return s.repository.Update(ctx, id, changes)
 }
 
-// Delete stops the agent, deletes the sandbox, and forgets the session. The folder
-// and the CLI's transcripts stay. Once begun, it goes on also when ctx ends: a
-// closed window must not leave half a session. When it fails halfway, it can be
-// called again, and the next start finishes it.
-func (s *Service) Delete(ctx context.Context, id string) error {
-	s.changing.Lock()
-	defer s.changing.Unlock()
-	if _, err := s.repository.GetByID(ctx, id); err != nil {
-		return err
+// RestoreWorktree brings back a worktree that was deleted, as far as that is possible,
+// and returns what is true then.
+func (s *Service) RestoreWorktree(ctx context.Context, id string) (Listed, error) {
+	session, err := s.get(ctx, id)
+	if err != nil {
+		return Listed{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deleteTimeout)
-	defer cancel()
-	if err := s.repository.MarkDeleting(ctx, id); err != nil {
-		return err
+	unblock, ok := s.turns.Block(id)
+	if !ok {
+		return Listed{}, worktree.ErrInUse
 	}
-	if err := s.agents.RemoveSession(ctx, id); err != nil {
-		return err
+	defer unblock()
+	_, status, err := s.worktrees.Check(ctx, id)
+	if err != nil {
+		return Listed{}, err
 	}
-	return s.deleteSandboxAndSession(ctx, id)
+	if status.Condition != worktree.ConditionReady {
+		if session.Worktree.State == worktree.StateCreated {
+			// Something may still run where the folder went.
+			if err := s.stopSandbox(ctx, id); err != nil {
+				return Listed{}, err
+			}
+		}
+		if _, err := s.worktrees.Restore(ctx, id); err != nil {
+			return Listed{}, err
+		}
+	}
+	return s.Describe(session), nil
 }
 
-func (s *Service) deleteSandboxAndSession(ctx context.Context, id string) error {
-	if err := s.sandboxes.Do(ctx, id, sandbox.CommandDelete); err != nil && !errors.Is(err, sandbox.ErrNoRecord) {
+// Delete forgets a session. The branch and the CLI's transcripts stay. With
+// worktree.RemovalRemove, it returns a *worktree.LossesError and changes nothing when
+// something would be lost.
+//
+// It returns once the agent has stopped and the deletion is noted. The files go in the
+// background, and the next start finishes what was cut off. Once begun, it goes on also
+// when ctx ends: a closed window must not leave half a session.
+func (s *Service) Delete(ctx context.Context, id string, removal worktree.Removal) error {
+	s.changing.Lock()
+	defer s.changing.Unlock()
+	if s.ctx.Err() != nil {
+		return sandbox.ErrClosing
+	}
+	session, err := s.get(ctx, id)
+	if err != nil {
 		return err
 	}
-	return s.repository.Delete(ctx, id)
+	unblock, ok := s.turns.Block(id)
+	if !ok {
+		return worktree.ErrInUse // Such as a push. Nobody wants to lose half of it.
+	}
+	begun := false
+	defer func() {
+		if !begun {
+			unblock()
+		}
+	}()
+	if err := s.worktrees.CheckRemoval(ctx, session.Worktree, removal); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+	defer cancel()
+	if removal == worktree.RemovalRemove {
+		// Again, once nothing can write any more.
+		if err := s.agents.PrepareSandboxStop(ctx, id); err != nil {
+			return err
+		}
+		if err := s.stopSandbox(ctx, id); err != nil {
+			return err
+		}
+		if err := s.worktrees.CheckRemoval(ctx, session.Worktree, removal); err != nil {
+			return err
+		}
+	}
+	if err := s.repository.MarkDeleting(ctx, id, removal); err != nil {
+		return err
+	}
+	session.Deleting, session.Removal = true, removal
+	begun = true
+	defer s.finishDeleting(session, unblock)
+	if err := s.agents.RemoveSession(ctx, id); err != nil {
+		s.logger.Error("could not stop the agent of a deleted session", "session", id, "error", err)
+	}
+	return nil
+}
+
+// finishDeleting deletes in the background what is left of a session, and then calls
+// done.
+func (s *Service) finishDeleting(session Session, done func()) {
+	s.deletions.Go(func() {
+		defer done()
+		ctx, cancel := context.WithTimeout(s.ctx, deleteTimeout)
+		defer cancel()
+		if err := s.deleteEverything(ctx, session); err != nil {
+			s.logger.Error("could not finish deleting a session; the next start tries again", "session", session.ID, "error", err)
+		}
+	})
+}
+
+func (s *Service) deleteEverything(ctx context.Context, session Session) error {
+	if err := s.sandboxes.Do(ctx, session.ID, sandbox.CommandDelete); err != nil && !errors.Is(err, sandbox.ErrNoRecord) {
+		return err
+	}
+	err := s.worktrees.Remove(ctx, session.Worktree, session.Removal)
+	var refused *worktree.RefusedError
+	if errors.As(err, &refused) {
+		// Such as a file that appeared in the last moment. It is the person's now.
+		s.logger.Warn("left the worktree of a deleted session", "session", session.ID, "folder", session.Worktree.Folder, "reason", refused.Reason)
+		err = nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.repository.Delete(ctx, session.ID)
 }
 
 // ControlSandbox sends a command of the user to the sandbox and waits for its
 // result.
 func (s *Service) ControlSandbox(ctx context.Context, id string, kind sandbox.CommandKind) error {
-	if _, err := s.repository.GetByID(ctx, id); err != nil {
+	if _, err := s.get(ctx, id); err != nil {
 		return err
 	}
 	if kind == sandbox.CommandStop {
@@ -221,7 +444,7 @@ func (s *Service) ControlSandbox(ctx context.Context, id string, kind sandbox.Co
 
 // SandboxStatus says what the session's sandbox does.
 func (s *Service) SandboxStatus(ctx context.Context, id string) (sandbox.Status, error) {
-	if _, err := s.repository.GetByID(ctx, id); err != nil {
+	if _, err := s.get(ctx, id); err != nil {
 		return sandbox.Status{}, err
 	}
 	return s.sandboxes.Status(id)
@@ -230,29 +453,27 @@ func (s *Service) SandboxStatus(ctx context.Context, id string) (sandbox.Status,
 // Workspace tells the sandbox engine about a session's folder.
 type Workspace struct {
 	repository Repository
-	folders    project.FolderChecker
+	worktrees  Worktrees
 }
 
 var _ sandbox.SessionWorkspace = (*Workspace)(nil)
 
 // NewWorkspace returns a Workspace.
-func NewWorkspace(repository Repository, folders project.FolderChecker) *Workspace {
-	return &Workspace{repository: repository, folders: folders}
+func NewWorkspace(repository Repository, worktrees Worktrees) *Workspace {
+	return &Workspace{repository: repository, worktrees: worktrees}
 }
 
-// EnsureFolder checks that the folder is still there. Minke did not create it, so
-// it does not create it again.
+// EnsureFolder waits until the worktree was created, or says why it cannot be used.
 func (w *Workspace) EnsureFolder(ctx context.Context, id string) error {
-	session, err := w.repository.GetByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	_, err = w.folders.CheckFolder(session.Folder)
-	return err
+	return w.worktrees.Ensure(ctx, id)
 }
 
 // Plan returns the settings for a new sandbox. There are no setup commands yet.
 func (w *Workspace) Plan(ctx context.Context, id string) (sandbox.Spec, []string, error) {
 	session, err := w.repository.GetByID(ctx, id)
-	return sandbox.Spec{Dir: session.Folder}, nil, err
+	return sandbox.Spec{
+		Dir: session.Folder(),
+		// Without its .git file, the agent's Git would find the project around the worktree.
+		Env: []string{"GIT_CEILING_DIRECTORIES=" + filepath.Dir(session.Folder())},
+	}, nil, err
 }

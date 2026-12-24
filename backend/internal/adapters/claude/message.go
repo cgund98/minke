@@ -14,15 +14,22 @@ const (
 	filesClose    = "\n</attached-files>"
 	feedbackOpen  = "\n\n<pr-feedback>\n"
 	feedbackClose = "\n</pr-feedback>"
+	noteOpen      = "\n\n<minke-note>\n"
+	noteClose     = "\n</minke-note>"
 	continueText  = "<minke-continue>Continue.</minke-continue>"
 )
 
 // composeText returns what Claude gets for a message.
 func composeText(m agent.Message) string {
-	if m.Continue {
-		return continueText
+	var notes []string
+	if m.Note != "" {
+		notes = []string{m.Note}
 	}
-	return m.Text + tag(filesOpen, m.Files, filesClose) + tag(feedbackOpen, m.Feedback, feedbackClose)
+	note := tag(noteOpen, notes, noteClose)
+	if m.Continue {
+		return continueText + note
+	}
+	return m.Text + tag(filesOpen, m.Files, filesClose) + tag(feedbackOpen, m.Feedback, feedbackClose) + note
 }
 
 func tag[T any](open string, values []T, end string) string {
@@ -44,6 +51,10 @@ func tag[T any](open string, values []T, end string) string {
 // text.
 func parseText(id, text string) *agent.Message {
 	m := &agent.Message{ID: agent.MessageID(id)}
+	text, notes := cutTag[string](text, noteOpen, noteClose)
+	if len(notes) == 1 {
+		m.Note = notes[0]
+	}
 	if text == continueText {
 		m.Continue = true
 		return m

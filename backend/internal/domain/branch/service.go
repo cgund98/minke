@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cgund98/minke/backend/internal/domain/keyedlocks"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
@@ -32,16 +33,22 @@ type Service struct {
 	sandboxes  Sandboxes
 	turns      *worktree.Turns
 	logger     *slog.Logger
+	pushed     func(sessionID string)
+	rebased    func(sessionID string)
 
 	ctx        context.Context // Ends when Minke closes. Owns every goroutine.
 	cancel     context.CancelFunc
 	background sync.WaitGroup
 
+	origins keyedlocks.Locks // Held while something of origin is fetched or pushed.
+
 	mu         sync.Mutex // Guards what follows. Never held during I/O or a wait.
 	closing    bool
 	busy       map[string]string
 	problems   map[string]stoppedAt
-	refreshing map[string]bool // True: once more, when the refresh under way is done.
+	hostSaw    map[string]string // The last commit that was fetched because a host has it.
+	refreshing map[string]bool   // True: once more, when the refresh under way is done.
+	bases      map[string]baseLook
 }
 
 // stoppedAt is a problem and the branch as it was then. When that changes, by the agent
@@ -69,8 +76,68 @@ func NewService(opts Options) *Service {
 	return &Service{
 		repository: opts.Repository, worktrees: opts.Worktrees, git: opts.Git, agent: opts.Agent, sandboxes: opts.Sandboxes, turns: opts.Turns, logger: opts.Logger,
 		ctx: ctx, cancel: cancel,
-		busy: map[string]string{}, problems: map[string]stoppedAt{}, refreshing: map[string]bool{},
+		busy: map[string]string{}, problems: map[string]stoppedAt{}, hostSaw: map[string]string{}, pushed: func(string) {}, rebased: func(string) {}, refreshing: map[string]bool{}, bases: map[string]baseLook{},
 	}
+}
+
+// WhenPushed sets what to call after a push. The function may not wait. Call it before the
+// first push.
+func (s *Service) WhenPushed(f func(sessionID string)) { s.pushed = f }
+
+// WhenSourceChanged sets what to call when a branch has another source branch, and nothing
+// is left to push that would tell of it. The rest is as for WhenPushed.
+func (s *Service) WhenSourceChanged(f func(sessionID string)) { s.rebased = f }
+
+// Position returns where a branch is and was. It is much cheaper than Get.
+func (s *Service) Position(ctx context.Context, sessionID string) (Position, error) {
+	w, err := s.ready(ctx, sessionID)
+	if err != nil {
+		return Position{}, err
+	}
+	return s.git.Position(ctx, w)
+}
+
+// HostSaw tells that a review host has seen origin's branch at a commit. If somebody else
+// has pushed it, it is fetched, so that people learn of it before their own push is
+// refused. The lease of a push names its own commit, so no fetch weakens it.
+//
+// Each commit is fetched once. again tries one that has failed, for a person who waits: a
+// fetch may make an SSH agent ask them something.
+func (s *Service) HostSaw(sessionID, commit string, again bool) {
+	s.mu.Lock()
+	known := s.hostSaw[sessionID] == commit
+	s.hostSaw[sessionID] = commit
+	s.mu.Unlock()
+	if known && !again {
+		return
+	}
+	s.start(func() {
+		if err := s.fetchSeen(s.ctx, sessionID, commit); err != nil && s.ctx.Err() == nil {
+			s.logger.Info("could not fetch what somebody else has pushed", "session", sessionID, "error", err)
+		}
+	})
+}
+
+func (s *Service) fetchSeen(ctx context.Context, sessionID, commit string) error {
+	ctx, cancel := context.WithTimeout(ctx, StepTimeout)
+	defer cancel()
+	defer s.origins.Lock(sessionID)() // A push moves the same ref.
+	w, err := s.ready(ctx, sessionID)
+	if err != nil {
+		return err
+	}
+	position, err := s.git.Position(ctx, w)
+	if err != nil {
+		return err
+	}
+	if position.Origin == "" || position.Origin == commit || slices.Contains(position.Held, commit) {
+		return nil // The host is still behind our own push, or it is no news by now.
+	}
+	if err := s.git.Fetch(ctx, w); err != nil {
+		return err
+	}
+	s.Refresh(sessionID)
+	return nil
 }
 
 // Repair takes back what a crash has cut off in the middle of a step. Call it before any
@@ -103,7 +170,7 @@ func (s *Service) repairOne(ctx context.Context, id string) error {
 		return nil // Not now. The step stays stored, for a later start.
 	}
 	s.logger.Info("cleaning up after a Git step that was cut off", "session", id, "step", stored.Step.Kind)
-	if err := s.git.CleanUp(ctx, w, stored.Step); err != nil {
+	if err := s.mend(ctx, w, stored); err != nil {
 		return err
 	}
 	if stored.Step.Kind == stepPush {
@@ -116,6 +183,50 @@ func (s *Service) repairOne(ctx context.Context, id string) error {
 		})
 	}
 	return s.repository.UpdateStep(ctx, id, UnfinishedStep{})
+}
+
+// mend ends what a crash or a timeout has left of a step. A carry goes on, a rebase that was
+// about to pause is canceled, and one that went on stays paused.
+func (s *Service) mend(ctx context.Context, w worktree.Worktree, stored Stored) error {
+	if err := s.git.CleanUp(ctx, w, stored.Step); err != nil {
+		return err
+	}
+	switch stored.Step.Kind {
+	case stepCarry:
+		landed, left, err := s.git.FinishCarry(ctx, w, stored.Step.Carry)
+		if err != nil || !landed {
+			return err
+		}
+		if len(left) > 0 {
+			s.logger.Warn("files were edited while a Git step was cut off, and stay as they are", "session", w.SessionID, "count", len(left))
+		}
+		return s.repository.UpdateRewritten(ctx, w.SessionID, stored.Step.Then)
+	case stepPause:
+		if stored.Paused == nil {
+			return nil
+		}
+		err := s.abandon(ctx, w, *stored.Paused, false)
+		var stopped *StoppedError
+		if !errors.As(err, &stopped) {
+			return err
+		}
+		state, err := s.read(ctx, w)
+		if err == nil {
+			s.setProblem(w, state, stopped.Problem)
+		}
+		return err
+	}
+	return nil
+}
+
+// setProblem says why a step was stopped, until something changes.
+func (s *Service) setProblem(w worktree.Worktree, state State, problem Problem) State {
+	s.mu.Lock()
+	s.problems[w.SessionID] = stoppedAt{problem: problem, head: state.Head, files: state.Files}
+	s.mu.Unlock()
+	state.Problem = &problem
+	s.worktrees.SetSummary(w.SessionID, state.summarize())
+	return state
 }
 
 // ReadAll reads every branch once in the background, for the list of sessions.
@@ -160,7 +271,12 @@ func (s *Service) AgentEnded(sessionID string) {
 	s.mu.Lock()
 	delete(s.problems, sessionID)
 	s.mu.Unlock()
-	s.Refresh(sessionID)
+	s.start(func() {
+		if err := s.noteLooked(s.ctx, sessionID); err != nil && s.ctx.Err() == nil && !errors.Is(err, worktree.ErrNotFound) {
+			s.logger.Error("could not note that the agent looked at a conflict", "session", sessionID, "error", err)
+		}
+		s.Refresh(sessionID)
+	})
 }
 
 // Refresh reads a branch again in the background, for the list of sessions.
@@ -209,7 +325,18 @@ func (s *Service) Get(ctx context.Context, sessionID string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	return s.read(ctx, w)
+	state, err := s.read(ctx, w)
+	if err != nil || !state.isEnded || state.Busy != "" {
+		return state, err
+	}
+	settled, err := s.settle(ctx, sessionID)
+	if err != nil {
+		if !errors.Is(err, worktree.ErrInUse) && ctx.Err() == nil {
+			s.logger.Error("could not put changes back after a rebase", "session", sessionID, "error", err)
+		}
+		return state, nil // Blocked, and the next look tries again.
+	}
+	return settled, nil
 }
 
 func (s *Service) ready(ctx context.Context, sessionID string) (worktree.Worktree, error) {
@@ -230,6 +357,12 @@ func (s *Service) read(ctx context.Context, w worktree.Worktree) (State, error) 
 		return State{}, err
 	}
 	state := describe(w, snapshot, stored)
+	if stored.Paused != nil && snapshot.PausedAt == nil {
+		state.isEnded = snapshot.howEnded(*stored.Paused) != endedElsewhere
+		if state.PauseLost = !state.isEnded; state.PauseLost {
+			state.Blocked += " Your uncommitted changes from before are in `" + s.git.SetAsideRef(w, stored.Paused.SetAside) + "`. Cancel to forget the rebase. They stay there."
+		}
+	}
 	s.mu.Lock()
 	state.Busy = s.busy[w.SessionID]
 	if stopped, ok := s.problems[w.SessionID]; ok {
@@ -259,7 +392,11 @@ const (
 	stepCommit  = "commit"
 	stepRewrite = "rewrite"
 	stepPush    = "push"
-	StepBringIn = "bring_in"
+	stepCarry   = "carry" // Files change with the branch.
+	// stepPause is for a rebase that is about to pause, or is canceled.
+	stepPause    = "pause"
+	stepContinue = "continue"
+	StepBringIn  = "bring_in"
 )
 
 // Do does the steps and returns the branch as it is then. A hook or a server that stops
@@ -340,26 +477,33 @@ func (s *Service) runSteps(ctx context.Context, w worktree.Worktree, check func(
 			return State{}, err // The step stays stored, for the next start.
 		}
 	}
+	var stopped *StoppedError
+	if workErr != nil && !errors.As(workErr, &stopped) {
+		// Nobody knows how far it got, such as on a full disk.
+		if err := s.cleanUp(context.WithoutCancel(ctx), w); err != nil {
+			return State{}, errors.Join(workErr, err)
+		}
+	}
 	storeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), storeTimeout)
 	defer cancel()
 	if err := s.repository.UpdateStep(storeCtx, w.SessionID, UnfinishedStep{}); err != nil {
 		return State{}, errors.Join(workErr, err)
 	}
-	var stopped *StoppedError
-	if workErr != nil && !errors.As(workErr, &stopped) {
+	if workErr != nil && stopped == nil {
 		return State{}, workErr
 	}
+	if w, err = s.ready(context.WithoutCancel(ctx), w.SessionID); err != nil { // Its source branch may be another one.
+		return State{}, err
+	}
 	after, err := s.read(context.WithoutCancel(ctx), w)
+	if err == nil && after.Base != state.Base && after.Origin == after.Head {
+		s.rebased(w.SessionID)
+	}
 	if err != nil || stopped == nil || stopped.OriginMoved && len(after.Theirs) > 0 {
 		return after, err // Theirs says it better than any output.
 	}
 	s.logger.Info("a Git step was stopped", "session", w.SessionID, "kind", stopped.Problem.Kind)
-	s.mu.Lock()
-	s.problems[w.SessionID] = stoppedAt{problem: stopped.Problem, head: after.Head, files: after.Files}
-	s.mu.Unlock()
-	after.Problem = &stopped.Problem
-	s.worktrees.SetSummary(w.SessionID, after.summarize())
-	return after, nil
+	return s.setProblem(w, after, stopped.Problem), nil
 }
 
 func (s *Service) cleanUp(ctx context.Context, w worktree.Worktree) error {
@@ -369,7 +513,7 @@ func (s *Service) cleanUp(ctx context.Context, w worktree.Worktree) error {
 	if err != nil || stored.Step.Kind == "" {
 		return err
 	}
-	return s.git.CleanUp(ctx, w, stored.Step)
+	return s.mend(ctx, w, stored)
 }
 
 func (s *Service) setBusy(sessionID, words string) {
@@ -385,18 +529,23 @@ func (s *Service) setBusy(sessionID, words string) {
 // begin notes a step before Git changes anything, so that a crash leaves a trace.
 func (s *Service) begin(ctx context.Context, w worktree.Worktree, kind, words, head string) error {
 	s.setBusy(w.SessionID, words)
-	return s.repository.UpdateStep(ctx, w.SessionID, UnfinishedStep{Kind: kind, Head: head, Began: time.Now()})
+	return s.note(ctx, w, UnfinishedStep{Kind: kind, Head: head})
+}
+
+func (s *Service) note(ctx context.Context, w worktree.Worktree, step UnfinishedStep) error {
+	step.Began = time.Now()
+	return s.repository.UpdateStep(ctx, w.SessionID, step)
 }
 
 func (s *Service) reshape(ctx context.Context, w worktree.Worktree, state State, steps Steps) error {
-	kind, words, what := stepRewrite, "Squashing", "squash"
+	kind, words, what := stepRewrite, "Squashing", undoSquash
 	switch steps.Shape {
 	case ShapeCommit:
 		kind, words, what = stepCommit, "Committing", ""
 	case ShapeFold:
-		words, what = "Committing", "fold"
+		words, what = "Committing", undoFold
 	case ShapeReword:
-		words, what = "Saving the message", "new message"
+		words, what = "Saving the message", undoMessage
 	case ShapeNone, ShapeSquash:
 	}
 	if err := s.begin(ctx, w, kind, words, state.Head); err != nil {
@@ -421,7 +570,7 @@ func (s *Service) reshape(ctx context.Context, w worktree.Worktree, state State,
 	if err != nil {
 		return err
 	}
-	return s.repository.UpdateUndo(ctx, w.SessionID, Undo{What: what, Before: state.Head, After: head})
+	return s.repository.UpdateUndo(ctx, w.SessionID, Undo{What: what, Before: state.Head, After: head, Origin: state.Origin})
 }
 
 // squash first commits what is not committed, so that hooks see the real content with
@@ -452,6 +601,7 @@ func (s *Service) push(ctx context.Context, w worktree.Worktree, state State, st
 	if err := s.begin(ctx, w, stepPush, words, state.Head); err != nil {
 		return err
 	}
+	defer s.origins.Lock(w.SessionID)()
 	err := s.git.Push(ctx, w, steps.Expected.Origin, steps.Push == PushForce, steps.SkipHooks)
 	var stopped *StoppedError
 	if errors.As(err, &stopped) && stopped.OriginMoved {
@@ -459,17 +609,20 @@ func (s *Service) push(ctx context.Context, w worktree.Worktree, state State, st
 			s.logger.Warn("could not fetch what somebody else has pushed", "session", w.SessionID, "error", fetchErr)
 		}
 	}
+	if err == nil {
+		s.pushed(w.SessionID)
+	}
 	return err
 }
 
-// Undo takes back the last fold, squash, or new message, while origin does not have it.
-// Files stay as they are, so newer edits are kept.
+// Undo takes back the last change to commits, until something is pushed. Newer edits to files
+// are kept.
 func (s *Service) Undo(ctx context.Context, sessionID string, expected Expected) (State, error) {
 	return s.change(ctx, sessionID, func(state State) error {
 		switch {
 		case state.Head != expected.Head || state.Origin != expected.Origin:
 			return ErrBranchChanged
-		case state.Undoable == "":
+		case state.Undoable == nil:
 			return impossible("There is nothing to undo.")
 		}
 		return nil
@@ -480,6 +633,11 @@ func (s *Service) Undo(ctx context.Context, sessionID string, expected Expected)
 		}
 		if err := s.begin(ctx, w, stepRewrite, "Undoing", state.Head); err != nil {
 			return err
+		}
+		if undo := stored.Undo; undo.Carry {
+			return s.land(ctx, w, state.Head, undo.Before, false, Rewritten{
+				BaseBranch: undo.BaseBranch, BaseCommit: undo.BaseCommit, Retarget: undo.BaseBranch != "" && undo.BaseBranch != w.BaseBranch,
+			})
 		}
 		if err := s.git.ResetTo(ctx, w, stored.Undo.Before); err != nil {
 			return err
@@ -493,8 +651,8 @@ func (s *Service) Undo(ctx context.Context, sessionID string, expected Expected)
 func (s *Service) BringIn(ctx context.Context, sessionID string, expected Expected) (State, error) {
 	return s.change(ctx, sessionID, func(state State) error {
 		switch {
-		case state.Blocked != "":
-			return impossible("%s", state.Blocked)
+		case state.closed() != "":
+			return impossible("%s", state.closed())
 		case state.Head != expected.Head || state.Origin != expected.Origin:
 			return ErrBranchChanged
 		case len(state.Theirs) == 0:

@@ -1,7 +1,7 @@
 import { SvelteSet } from 'svelte/reactivity'
 import type { FilePlace } from './file-links'
 
-export type ToolId = 'changes' | 'files' | 'branch' | 'terminal' | 'pr' | 'environment'
+export type ToolId = 'changes' | 'files' | 'branch' | 'terminal' | 'review' | 'environment'
 /** A window in the sidebar. Each open file is one of its own. */
 export type WindowId = ToolId | `file:${string}`
 

@@ -21,6 +21,10 @@ type Summary struct {
 	ToPush                int // Commits that origin does not have.
 	Replaced              int // Commits on origin that the next push replaces.
 	Problem               bool
+	Pushed                bool // Origin has exactly what is here.
+	Paused                bool // A rebase waits for a person.
+	Rebased               bool // And not pushed since.
+	Behind                int  // New commits of the source branch.
 }
 
 // NewChanged returns the event for a session whose worktree is now as described.

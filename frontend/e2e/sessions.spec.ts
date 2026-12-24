@@ -1,3 +1,4 @@
+import { strip } from './projects'
 import { expect, test } from './test'
 
 // These cover the screens on sample data, with the branches, worktrees, and sandboxes that the API
@@ -76,8 +77,8 @@ test('answers an approval, then stops Claude', async ({ page }) => {
   const sidebar = page.getByRole('complementary', { name: 'Sidebar' })
   await sidebar.getByRole('button', { name: 'Commit', exact: true }).click()
   await sidebar.getByRole('button', { name: 'Push', exact: true }).click()
-  await sidebar.getByRole('button', { name: 'Create PR' }).click()
-  await expect(page.getByText('PR #218 open, waiting for review')).toBeVisible()
+  await sidebar.getByRole('button', { name: 'Create review' }).click()
+  await expect(strip(page)).toContainText('Review #218 open, waiting for review')
 })
 
 test('attaches a picture and a file to a message', async ({ page }) => {

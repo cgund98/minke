@@ -98,6 +98,7 @@ func TestHealth(t *testing.T) {
 - `decode` refuses fields that the type in `api/v1` does not have.
 - The binary is built with the race detector. A race makes it exit with an error, which fails the test.
 - Claude is `backend/tests/api/fake_claude_test.go`, which does what the first word of a message says, such as `say`, `ask`, or `crash`. The test binary itself acts as the CLI. It writes a transcript as Claude's CLI does, and continues it when a conversation is resumed.
+- GitHub is `fake_gh_test.go` beside it. It also is the test binary, and answers from a JSON file that the test changes.
 - Go caches test results and cannot see that a test depends on a binary it built. `startServer` works around that, so always start the server through it.
 
 ## Tests with Docker
@@ -118,8 +119,9 @@ Import `test` and `expect` from `frontend/e2e/test.ts`, not from Playwright.
 - The `shell` fixture can break things on purpose: `shell.crashApi()`, `shell.failToStart()`.
 - The agent is `backend/internal/adapters/fakeagent/`, which does what the first word of a message says, such as `say`, `ask`, or a failure like `busy` or `crash`. The list is in its `runtime.go`. Add a word when a test needs it.
 - The build tag `fakeagent` puts it into the API of these tests, in place of Claude. The app is built without the tag, so it cannot run the fake, and the tests cannot run the real one. `test.use({ agentInstalled: false })` starts without an agent.
+- `gh` is always `frontend/e2e/fake-gh.mjs`, so no test uses the sign-in of whoever runs it. Without its file nobody is signed in. `frontend/e2e/github.ts` writes that file, and changes it as people on GitHub would.
 - To see a state in between, use a word that stays there, such as `write` or `hang`.
-- The helpers in `frontend/e2e/projects.ts` open a repository and start a session.
+- The helpers in `frontend/e2e/projects.ts` open a repository and start a session. Those in `branches.ts` beside it work with a session's branch.
 - The browser logs every refused request as an error. A test that expects one says so with `test.use({ expectedErrors: /status of 422/ })`.
 - Do not mock HTTP. If a state is hard to reach, prepare it through the API or the file system.
 - Find elements by role and name, as a person would. Never wait for a fixed time.

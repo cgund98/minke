@@ -2,49 +2,60 @@
   import Icon from '../../components/ui/Icon.svelte'
   import type { FeedbackItem } from '../../state/types'
 
-  /** Pull request feedback that was sent to Claude, as one bubble. */
+  /** Code review feedback that was sent to Claude, as one bubble. */
   interface Props {
-    pr: number
+    /** What the person says about it. */
+    lead: string
+    /** Why Claude does not have it yet. */
+    note?: string
     items: FeedbackItem[]
     linkTo: (path: string) => (() => void) | undefined
   }
 
-  let { pr, items, linkTo }: Props = $props()
+  let { lead, note, items, linkTo }: Props = $props()
 
   const FEW = 4
   let all = $state(false)
+  /** What does not fit into three lines, or is only for who asks. */
+  const isLong = ({ text, output }: FeedbackItem) =>
+    !!output || text.length > 240 || text.split('\n').length > 3
+  const hasMore = $derived(items.length > FEW || items.some(isLong))
+  const place = ({ file, line }: FeedbackItem) =>
+    file && [file.split('/').pop(), line].filter(Boolean).join(':')
   const shown = $derived(all || items.length <= FEW ? items : items.slice(0, 3))
-  const lead = $derived(`Address this feedback on PR #${pr}`)
 </script>
 
 <section aria-label={lead}>
   <h3><span class="sr">You:</span> {lead}</h3>
   <ul>
-    {#each shown as { kind, from, file, line, text }, index (index)}
-      {const open = $derived(linkTo(file))}
+    {#each shown as item, index (index)}
+      {const { kind, from, file, line, text, output } = $derived(item)}
+      {const open = $derived(file ? linkTo(file) : undefined)}
       <li class={kind}>
         <Icon name={kind === 'check' ? 'failed' : 'comment'} size={14} />
         <div>
           <p class="top">
             <b>{from}</b>{kind === 'check' ? ' failed' : ''}
-            <code title="{file}:{line}">
-              {#if open}
-                <button type="button" class="place" onclick={open}>
-                  {file.split('/').pop()}:{line}
-                </button>
-              {:else}{file.split('/').pop()}:{line}{/if}
-            </code>
+            {#if file}
+              <code title={line ? `${file}:${line}` : file}>
+                {#if open}
+                  <button type="button" class="place" onclick={open}>{place(item)}</button>
+                {:else}{place(item)}{/if}
+              </code>
+            {/if}
           </p>
-          <p class="text">{text}</p>
+          <p class={['text', { cut: !all }]}>{text}</p>
+          {#if all && output}<pre>{output}</pre>{/if}
         </div>
       </li>
     {/each}
   </ul>
-  {#if items.length > FEW}
+  {#if hasMore}
     <button type="button" class="all" aria-expanded={all} onclick={() => (all = !all)}>
-      {all ? 'Show less' : `Show all ${items.length}`}
+      {all ? 'Show less' : items.length > FEW ? `Show all ${items.length}` : 'Show all'}
     </button>
   {/if}
+  {#if note}<small>{note}</small>{/if}
 </section>
 
 <style>
@@ -122,6 +133,23 @@
     white-space: pre-line;
   }
 
+  .cut {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  pre {
+    max-height: 320px;
+    margin: 6px 0 0;
+    overflow: auto;
+    color: var(--soft);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
   .place:hover {
     color: var(--text);
     text-decoration: underline;
@@ -137,6 +165,14 @@
     color: var(--soft);
     font-size: 12.5px;
     text-align: left;
+  }
+
+  small {
+    display: block;
+    padding: 6px 14px 9px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12.5px;
   }
 
   .all:hover {

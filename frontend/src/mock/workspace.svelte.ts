@@ -29,7 +29,7 @@ export const SETUP_MS = 2_500
 export const REPLY_MS = 4_000
 
 /**
- * Sample projects and sessions, for the parts that the API does not have yet: pull requests, files,
+ * Sample projects and sessions, for the parts that the API does not have yet: code reviews, files,
  * terminals, and sandboxes that isolate. It plays out what the API will do: nothing here runs an agent or git, and everything
  * is gone after a reload. `?sample` in the address shows it.
  */
@@ -53,7 +53,7 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     this.git.numbers = (project) =>
       this.sessions
         .filter((session) => session.project === project)
-        .map(({ branch }) => branch.pr?.number ?? 0)
+        .map(({ branch }) => Number(branch.review?.reference.slice(1) ?? 0))
   }
 
   status(session: SampleSession): Status {
@@ -113,12 +113,16 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     this.#work(session, 'Reading your message', state.kind === 'stopped' ? { kind: 'idle' } : state)
   }
 
-  /** Sends feedback on the pull request to Claude. */
-  sendFeedback(session: SampleSession, ids: number[]): void {
+  /** Sends feedback on the code review to Claude. */
+  sendFeedback(session: SampleSession, ids: string[]): void {
     if (this.git.locked(session)) return
     const items = this.git.take(session, ids)
     if (!items.length) return
-    this.#say(session, { kind: 'feedback', pr: session.branch.pr!.number, items })
+    this.#say(session, {
+      kind: 'feedback',
+      text: `Address this feedback on review ${session.branch.review!.reference}`,
+      items
+    })
     this.#work(session, 'Reading the feedback', session.branch.rest, 'feedback')
   }
 
@@ -130,7 +134,7 @@ export class SampleWorkspace extends Workspace<SampleSession> {
         return git.locked(session)
       },
       ship: (steps) => git.ship(session, steps),
-      reword: async (message) => git.reword(session, message),
+      reword: async (_, message) => git.reword(session, message),
       undo: async () => git.undo(session),
       bringIn: () => git.bringIn(session),
       skipHook: () => git.skipHook(session),

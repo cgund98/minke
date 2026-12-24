@@ -38,6 +38,18 @@ A worktree is an ordinary folder, and people delete folders. So Minke does not t
 
 Git is also the only record of a branch. Minke reads it each time and stores no copy, so a commit from a terminal is as good as one from a button. Every step says what it expects to find, and does nothing if that has changed. The person decides on each one: nothing is committed or pushed without a button that says so. [Branches](../reference/branches.md) has the details.
 
+## Changing history
+
+An agent's commits are rarely what a reviewer should read, so Minke lets the person reorder, join, and drop them, and move the branch. All of that can go wrong in the middle. So the new commits are made first, without touching a file, and a conflict is known before anything has changed. Only then does the branch move.
+
+A conflict needs somebody to edit files. For that Minke starts an ordinary `git rebase`, which the agent and any terminal understand, and which outlives a restart. The branch itself does not move until it is finished, so canceling is always possible.
+
+## Code reviews
+
+A code review belongs to the host, and people act on it there. Minke creates it, brings its feedback to the agent, and says what has become of it. Merging stays on the host, where the project's rules for it are.
+
+A host cannot call a desktop app, so Minke asks again and again, and only while a window is open. The domain knows a host only as an interface. [Code reviews](../reference/code-reviews.md) has the details.
+
 ## Events
 
 Some things happen without the client asking, so the API needs a way to speak first. Code that changes something publishes an event on a bus in memory, and one HTTP stream carries all of them to each client. The publisher does not know who listens, and never waits for them: a stuck window must not hold up an agent.
@@ -51,6 +63,10 @@ Each client hears of every session, not only of the one it shows. The list of se
 - **Worktrees in a folder of Minke's own,** such as `~/minke`. Inside the project they are where people look for them, on the same disk, and go away with it. The price is that Git must be told to ignore them.
 - **Restoring a deleted worktree without asking.** See above.
 - **Resetting a branch and committing again to squash.** A crash in between would leave the branch without its commits. Minke makes the new commit first, and then moves the branch.
+- **`git rebase --autostash` to pause.** It leaves new files in the worktree, where they end up in the resolved commit.
+- **A ref under `refs/worktree/` for what is set aside.** `git gc` deletes what only that holds.
+- **Fetching all branches on a timer.** It can make an SSH agent ask the person when nobody is there.
+- **Merging from Minke.** It would have to know each host's rules, and the person has the page open anyway.
 - **SvelteKit.** Minke has three screens and no server to render them. Plain Vite is less to learn and configure.
 - **Business logic in Rust,** as robi does. The Go API can run, and be tested, without a window.
 - **Tauri commands and events for product data.** A browser and the tests could not use the same path.

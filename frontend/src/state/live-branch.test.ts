@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApiClient } from '../api/client'
 import type { Schemas } from '../api/events'
-import { footOf } from './branch-steps'
+import { canOpenReview, footOf, isCommitting } from './branch-steps'
 import { LiveBranch } from './live-branch.svelte'
 
 type State = Schemas['BranchState']
-type Body = Partial<Schemas['BranchSteps']>
+type Body = Partial<Schemas['BranchSteps'] & Omit<Schemas['CommitEdit'], 'expected'>>
 
 const commit = (sha: string, more: Partial<Schemas['BranchCommit']> = {}) => ({
   sha,
@@ -22,6 +22,10 @@ const state = (more: Partial<State> = {}): State => ({
   name: 'first',
   base: 'main',
   baseExists: true,
+  baseOnOrigin: true,
+  baseTip: 'm1',
+  behind: [],
+  behindCount: 0,
   head: 'h1',
   hasOrigin: true,
   files: [],
@@ -30,6 +34,8 @@ const state = (more: Partial<State> = {}): State => ({
   theirs: [],
   canRewrite: true,
   canReword: true,
+  canChange: true,
+  pauseLost: false,
   commitDraft: { subject: 'Update a', body: '' },
   squashDraft: { subject: 'All of it', body: '- a' },
   agentWorks: false,
@@ -51,6 +57,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (input: Request) => {
     const path = new URL(input.url).pathname.replace('/api/v1/sessions/s1/', '')
     if (input.method === 'POST') sent.push({ path, body: (await input.json()) as Body })
+    if (path === 'code-review') return Response.json({}, { status: 503 }) // Has tests of its own.
     const { status = 200, body } = answers.length > 1 ? answers.shift()! : answers[0]!
     return Response.json(body, { status })
   })
@@ -61,7 +68,8 @@ beforeEach(() => {
     get working() {
       return working
     },
-    tell: (text) => void told.push(text)
+    tell: (text) => void told.push(text),
+    branches: async () => ['main', 'first', 'dev']
   })
 })
 afterEach(() => {
@@ -115,7 +123,12 @@ test('squashing what is on origin is a force push, and a new commit on top is no
 })
 
 test('without the hook does only what the hook has stopped', async () => {
-  const hook = (kind: 'commit_hook' | 'push_hook') => ({ kind, message: 'Stopped', output: 'no' })
+  const hook = (kind: 'commit_hook' | 'push_hook') => ({
+    kind,
+    message: 'Stopped',
+    output: 'no',
+    files: []
+  })
   await read(
     { files: [file('a')] },
     { body: state({ files: [file('a')], problem: hook('commit_hook') }) }
@@ -157,9 +170,9 @@ test('does nothing while Claude works, or on another branch', async () => {
 })
 
 test('keeps what was typed until a commit has used it', async () => {
-  const problem = { kind: 'push', message: 'No network', output: '' } as const
+  const problem = { kind: 'push' as const, message: 'No network', output: '', files: [] }
   await read(
-    { files: [file('a')], commits: [commit('c')], undoable: 'squash' },
+    { files: [file('a')], commits: [commit('c')], undoable: { what: 'squash' } },
     { body: state({ files: [file('a')] }) }
   )
   branch.typed = { add: { subject: 'Next' }, one: { subject: 'All' } }
@@ -171,4 +184,113 @@ test('keeps what was typed until a commit has used it', async () => {
   answers = [{ body: state({ head: 'h2', problem }) }]
   await branch.ship({ shape: 'add', push: true })
   expect(branch.typed).toEqual({ one: { subject: 'All' } })
+})
+
+const paused = (more: Partial<Schemas['PausedRebase']> = {}) => ({
+  what: 'rebase' as const,
+  base: 'main',
+  commit: 'c',
+  files: ['src/a.ts'],
+  number: 1,
+  total: 1,
+  ...more
+})
+
+test('changes one commit, and does it again without the hook that stopped it', async () => {
+  const problem = { kind: 'commit_hook' as const, message: 'Stopped', output: 'no', files: [] }
+  await read({ commits: [commit('b'), commit('a')] }, { body: state({ problem }) })
+  await branch.reword('a', { subject: 'Better', body: '' })
+  answers = [{ body: state({ head: 'h2' }) }]
+  await branch.skipHook()
+  await branch.edit({ action: 'move', commit: 'b', position: 1 })
+
+  expect(
+    sent.map(({ path, body: { action, commit, skipHooks } }) => [path, action, commit, skipHooks])
+  ).toEqual([
+    ['branch/edit', 'reword', 'a', undefined],
+    ['branch/edit', 'reword', 'a', true],
+    ['branch/edit', 'move', 'b', undefined]
+  ])
+  expect(sent[2]!.body).toMatchObject({ position: 1, expected: { head: 'h2' } })
+})
+
+test('counts older versions on origin, and lists only what goes away', async () => {
+  await read({
+    origin: 'o1',
+    commits: [commit('new')],
+    replaced: [commit('gone'), commit('old', { olderVersion: true })]
+  })
+  expect(branch.replaced).toHaveLength(2)
+  expect(branch.vanishing.map(({ sha }) => sha)).toEqual(['gone'])
+})
+
+test('a rebase follows its source branch, and says where the review will go', async () => {
+  await read(
+    { origin: 'o1', behindCount: 1, behind: [commit('m')] },
+    { body: state({ base: 'dev', origin: 'o1', replaced: [commit('old')] }) }
+  )
+  expect(await branch.sources()).toEqual(['main', 'dev'])
+  expect(await branch.rebase('dev')).toBe(true)
+  expect(sent[0]).toMatchObject({ path: 'branch/rebase', body: { base: 'dev' } })
+  expect(branch.base).toBe('dev')
+
+  branch.review = {
+    reference: '#12',
+    host: 'GitHub',
+    title: '',
+    draft: false,
+    state: 'open',
+    awaited: false,
+    checks: { running: 0, passed: 0, failed: 0 },
+    items: []
+  }
+  branch.retargets = 'dev'
+  expect(footOf(branch)?.words).toMatch(/ Points review #12 at `dev`\.$/)
+})
+
+test('a conflict pauses everything but asking, going on, and canceling', async () => {
+  await read({ commits: [commit('c')], canRewrite: false, canChange: false }, { body: state() })
+  answers = [{ body: state({ paused: paused(), files: [file('src/a.ts')], origin: 'o1' }) }]
+  expect(await branch.rebase()).toBe(false)
+  expect(footOf(branch)).toMatchObject({
+    words: 'Rebase paused. Until it finishes, your branch is unchanged.',
+    main: { label: 'Ask Claude to resolve', step: 'resolve' },
+    other: { label: 'Cancel rebase', step: 'cancel' }
+  })
+  expect(canOpenReview(branch)).toBe(false)
+  expect(isCommitting(branch)).toBe(false)
+  branch.askToResolve()
+  expect(told).toEqual([
+    'Resolve the conflict in `src/a.ts`. The branch is being rebased on main. Leave the rebase itself to me.'
+  ])
+
+  await read({ paused: paused({ files: [], number: 2, total: 3 }) })
+  expect(footOf(branch)?.main).toEqual({ label: 'Continue rebase', step: 'continue' })
+  await branch.continueRebase()
+  await read({ paused: paused({ what: 'move', base: undefined, number: 2, total: 3 }) })
+  expect(footOf(branch)).toMatchObject({
+    words: 'Move paused at commit 2 of 3. Until it finishes, your branch is unchanged.',
+    other: { label: 'Cancel' }
+  })
+  await branch.cancelRebase()
+  expect(sent.slice(1).map(({ path }) => path)).toEqual([
+    'branch/rebase/continue',
+    'branch/rebase/cancel'
+  ])
+})
+
+test('a rebase that was lost blocks everything but forgetting it', async () => {
+  await read({ blocked: 'It was ended elsewhere.', pauseLost: true }, { body: state() })
+  await branch.rebase()
+  expect(sent).toEqual([])
+  expect(footOf(branch)?.main).toEqual({ label: 'Forget the rebase', step: 'cancel' })
+  expect(await branch.cancelRebase()).toBe(true)
+  expect(branch.blocked).toBe('')
+})
+
+test('asks about uncommitted changes that conflict after a rebase', async () => {
+  const problem = { kind: 'put_back' as const, message: 'Done, but', output: '', files: ['b.ts'] }
+  await read({ problem })
+  branch.askToResolve()
+  expect(told[0]).toContain('Resolve the conflict in `b.ts`. My uncommitted changes')
 })

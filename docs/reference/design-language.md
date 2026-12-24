@@ -75,8 +75,10 @@ Regions are told apart by a small step in background and a 1px line. Only things
 | Needs the person | A still amber dot, a bold name, and an amber line that says why | An approval turns the strip amber |
 | Working, setting up | A pulsing neutral dot | The same dot, the time so far, and Stop |
 | Merged | A check | Archive |
+| A paused rebase | An amber dot, "Rebase paused" | How many files conflict, with Ask Claude to resolve, or Continue rebase |
+| New feedback | An amber dot, and how much there is | The same, with View feedback |
 | Stopped | No mark | The state in words, with the next step if there is one |
-| Something to do on the branch | No mark | What has changed, or how many commits wait, with the next step: Commit, Push, Bring it in, or Ask Claude to fix |
+| Something to do on the branch | No mark | What has changed, or how many commits wait, with the next step: Commit, Push, Create review, Open on GitHub, Bring it in, or Ask Claude to fix |
 | Idle | No mark | No strip |
 
 - The strip floats over the end of the conversation and takes no room, so nothing moves when it appears, grows, or goes away. The conversation ends above a strip of one line, and scrolls further when the strip is taller.
@@ -144,14 +146,16 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 | Files | The worktree as a tree. A [file](files.md) opens in a window of its own and follows the disk. In the sample data, marks show where it changed |
 | Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
 | Terminal | A shell in the sandbox |
-| Pull request | Checks, reviews, and comments to pick and send to Claude |
+| Code review | Checks, reviews, and comments to pick and send to Claude. The host's page is one button away |
 | Environment | Whether the sandbox runs, where the worktree is, its servers, and facts that fold |
 
 - A window is open at most once. Opening it again brings it to the front.
 - Tabs can be dragged to a new place, or to the lower half to split the sidebar in two.
-- A step that needs a message opens Branch from the strip, with what to do next focused: Commit, Create PR, and the first push of several commits. Push, Force push, Bring it in, and Ask Claude to fix happen at once.
+- A step that needs a message opens Branch from the strip, with what to do next focused: Commit, Create review, and the first push of several commits. Push, Force push, Bring it in, and Ask Claude to fix happen at once.
 - Branch says what a push does to origin before its button is pressed. One row is open at a time.
-- Dragging in Branch always has a button that does the same.
+- Dragging in Branch always has a button or an item in the commit's ⋯ menu that does the same. While dragging, every target is outlined and says what a drop does. Near a row's edge, a line shows where the commit goes.
+- After an action in Branch, the focus goes to the next button, or stays with the commit that moved.
+- **Say "code review", not "pull request".** The host's own name appears only where a button leads there. A new action must not merge.
 - A window starts with a 36px bar that names what it shows. Its actions sit in that bar or in one at the bottom.
 - On a tab, the arrow keys move between tabs, Alt with an arrow key moves the tab, and Delete closes it.
 

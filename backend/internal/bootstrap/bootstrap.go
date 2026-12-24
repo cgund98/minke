@@ -6,6 +6,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
+	"github.com/cgund98/minke/backend/internal/domain/codereview"
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
@@ -14,6 +15,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/branches"
 	chatapi "github.com/cgund98/minke/backend/internal/presentation/httpapi/chat"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/codereviews"
 	eventsapi "github.com/cgund98/minke/backend/internal/presentation/httpapi/events"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/files"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/health"
@@ -30,6 +32,7 @@ type Services struct {
 	SandboxConfigs *sandboxconfig.Service
 	Sessions       *session.Service
 	Branches       *branch.Service
+	Reviews        *codereview.Service
 	Files          *worktreefiles.Service
 	// Events carries what happens to every open window.
 	Events *events.Bus
@@ -42,9 +45,10 @@ func NewRouter(opts httpapi.Options, services Services) *httpapi.Router {
 	eventsapi.NewController(bus).RegisterRoutes(router.API())
 	health.NewController(opts.Version, bus).RegisterRoutes(router.API())
 	projects.NewController(services.Projects, services.Sessions, services.SandboxConfigs).RegisterRoutes(router.API())
-	sessions.NewController(services.Sessions).RegisterRoutes(router.API())
+	sessions.NewController(services.Sessions, services.Reviews).RegisterRoutes(router.API())
 	branches.NewController(services.Branches).RegisterRoutes(router.API())
 	files.NewController(services.Files).RegisterRoutes(router.API())
+	codereviews.NewController(services.Reviews).RegisterRoutes(router.API())
 	chatapi.NewController(services.Chats, services.Overview).RegisterRoutes(router.API())
 	return router
 }

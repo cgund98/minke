@@ -8,6 +8,7 @@
     "core:window:allow-start-dragging",
     "allow-api",
     "allow-choose-folder",
-    "allow-open"
+    "allow-open",
+    "allow-open-in-browser"
   ]
 }

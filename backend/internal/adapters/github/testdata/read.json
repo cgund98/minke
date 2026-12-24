@@ -1,0 +1,211 @@
+{
+  "data": {
+    "viewer": {
+      "login": "person-1"
+    },
+    "repository": {
+      "pullRequest": {
+        "number": 15293,
+        "title": "A title",
+        "url": "https://github.com/cli/cli/pull/15293",
+        "isDraft": false,
+        "state": "OPEN",
+        "isCrossRepository": false,
+        "baseRefName": "trunk",
+        "headRefOid": "b0c7667e97d824e98b07c67592e9c5c385cb757d",
+        "updatedAt": "2026-12-16T19:19:57Z",
+        "reviewDecision": "CHANGES_REQUESTED",
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "BLOCKED",
+        "reviewThreads": {
+          "nodes": [
+            {
+              "isResolved": false,
+              "isOutdated": true,
+              "path": ".github/workflows/record-bug-fixer-outcomes.yml",
+              "line": null,
+              "comments": {
+                "nodes": [
+                  {
+                    "id": "PRRC_kwDODKw3uc8AAAABIJO5Xg",
+                    "body": "Some text.",
+                    "createdAt": "2026-12-08T13:32:13Z",
+                    "authorAssociation": "CONTRIBUTOR",
+                    "author": {
+                      "login": "person-2",
+                      "__typename": "Bot"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "reviews": {
+          "nodes": [
+            {
+              "id": "PRR_kwDODKw3uc8AAAABdAcAJQ",
+              "body": "Some text.",
+              "state": "COMMENTED",
+              "submittedAt": "2026-12-08T13:32:13Z",
+              "authorAssociation": "CONTRIBUTOR",
+              "author": {
+                "login": "person-2",
+                "__typename": "Bot"
+              }
+            },
+            {
+              "id": "PRR_kwDODKw3uc8AAAABdjlSQA",
+              "body": "Some text.",
+              "state": "CHANGES_REQUESTED",
+              "submittedAt": "2026-12-10T10:57:44Z",
+              "authorAssociation": "CONTRIBUTOR",
+              "author": {
+                "login": "person-3",
+                "__typename": "User"
+              }
+            }
+          ]
+        },
+        "comments": {
+          "nodes": [
+            {
+              "id": "IC_kwDODKw3uc8AAAAByy1cLw",
+              "body": "Some text.",
+              "createdAt": "2026-12-14T15:12:55Z",
+              "authorAssociation": "CONTRIBUTOR",
+              "author": {
+                "login": "person-4",
+                "__typename": "User"
+              }
+            }
+          ]
+        },
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "contexts": {
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "id": "CR_kwDODKw3uc8AAAAiwjpY0g",
+                        "databaseId": 149287491794,
+                        "name": "integration-tests (windows-latest)",
+                        "status": "COMPLETED",
+                        "conclusion": "FAILURE",
+                        "completedAt": "2026-12-10T15:48:51Z",
+                        "detailsUrl": "https://github.com/cli/cli/actions/runs/48584637926/job/149287491794",
+                        "title": null,
+                        "checkSuite": {
+                          "app": {
+                            "slug": "github-actions"
+                          }
+                        },
+                        "annotations": {
+                          "nodes": [
+                            {
+                              "path": ".github",
+                              "annotationLevel": "FAILURE",
+                              "message": "Process completed with exit code 1.",
+                              "location": {
+                                "start": {
+                                  "line": 16
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "steps": {
+                          "nodes": [
+                            {
+                              "name": "Set up job",
+                              "conclusion": "SUCCESS"
+                            },
+                            {
+                              "name": "Check out code",
+                              "conclusion": "SUCCESS"
+                            },
+                            {
+                              "name": "Set up Go",
+                              "conclusion": "SUCCESS"
+                            },
+                            {
+                              "name": "Build executable",
+                              "conclusion": "SUCCESS"
+                            },
+                            {
+                              "name": "Run attestation command set integration tests",
+                              "conclusion": "FAILURE"
+                            },
+                            {
+                              "name": "Post Set up Go",
+                              "conclusion": "SUCCESS"
+                            },
+                            {
+                              "name": "Post Check out code",
+                              "conclusion": "SUCCESS"
+                            },
+                            {
+                              "name": "Complete job",
+                              "conclusion": "SUCCESS"
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "id": "CR_kwDODKw3uc8AAAAiwjpVuQ",
+                        "databaseId": 149287491001,
+                        "name": "CodeQL-Build (go, manual, ./.github/codeql/codeql-config.yml)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "completedAt": "2026-12-10T15:50:14Z",
+                        "detailsUrl": "https://github.com/cli/cli/actions/runs/48584638075/job/149287491001",
+                        "title": null,
+                        "checkSuite": {
+                          "app": {
+                            "slug": "github-actions"
+                          }
+                        },
+                        "annotations": {
+                          "nodes": []
+                        },
+                        "steps": {
+                          "nodes": []
+                        }
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "id": "CR_kwDODKw3uc8AAAAiwjpZSA",
+                        "databaseId": 149287491912,
+                        "name": "build (ubuntu-latest)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "completedAt": "2026-12-10T15:50:07Z",
+                        "detailsUrl": "https://github.com/cli/cli/actions/runs/48584637926/job/149287491912",
+                        "title": null,
+                        "checkSuite": {
+                          "app": {
+                            "slug": "github-actions"
+                          }
+                        },
+                        "annotations": {
+                          "nodes": []
+                        },
+                        "steps": {
+                          "nodes": []
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

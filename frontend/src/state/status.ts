@@ -1,6 +1,6 @@
 import type { Schemas } from '../api/events'
 import { shortError, shortWorktreeError } from './session-error'
-import type { Changes, SessionState } from './types'
+import type { Changes, CodeReview, SessionState } from './types'
 
 export type Mark = 'needs' | 'working' | 'done'
 
@@ -30,7 +30,7 @@ export function statusOf(state: SessionState, sandbox: string): Status {
     case 'committed':
       return { text: 'Committed, not pushed' }
     case 'pushed':
-      return { text: 'Pushed, no PR' }
+      return { text: 'Pushed, no review' }
     case 'hook':
       return { mark: 'needs', label: 'Needs you', text: 'Lint hook failed' }
     case 'moved':
@@ -44,13 +44,13 @@ export function statusOf(state: SessionState, sandbox: string): Status {
     case 'review': {
       const news = feedback(state)
       return news
-        ? { mark: 'needs', label: 'Needs you', text: `${news} · PR #${state.pr}` }
-        : { text: `PR #${state.pr} open` }
+        ? { mark: 'needs', label: 'Needs you', text: `${news} · review ${state.reference}` }
+        : { text: `Review ${state.reference} open` }
     }
-    case 'approved':
-      return { text: `PR #${state.pr} approved` }
+    case 'ready':
+      return { text: `Review ${state.reference} ${state.approved ? 'approved' : 'open'}` }
     case 'merged':
-      return { mark: 'done', label: 'Done', text: `PR #${state.pr} merged` }
+      return { mark: 'done', label: 'Done', text: `Review ${state.reference} merged` }
   }
 }
 
@@ -58,11 +58,20 @@ export function statusOf(state: SessionState, sandbox: string): Status {
 export const many = (count: number, one: string): string =>
   `${count} ${count === 1 ? one : `${one}s`}`
 
-/** What is new on a pull request, or nothing: "2 new comments, 1 failed check". */
+/** What is new on a code review, or nothing: "2 new comments, 1 failed check". */
 export function feedback({ comments = 0, failed = 0 }: { comments?: number; failed?: number }) {
   return [comments && many(comments, 'new comment'), failed && many(failed, 'failed check')]
     .filter(Boolean)
     .join(', ')
+}
+
+/** What an open code review waits for, or nothing. */
+export function waitsFor({ awaited, checks }: Pick<CodeReview, 'awaited' | 'checks'>): string {
+  if (checks.waiting) return 'waiting for checks'
+  if (checks.running) return 'checks running'
+  if (checks.failed) return many(checks.failed, 'failed check')
+  if (awaited) return 'waiting for review'
+  return checks.passed ? 'checks passed' : ''
 }
 
 const MINUTE = 60_000
@@ -92,7 +101,8 @@ export const terms = (text: string): string[] => text.toLowerCase().split(/\s+/)
 export function liveStatus(
   summary?: Schemas['SessionSummary'],
   issue?: Schemas['AppIssue'],
-  worktree?: Schemas['WorktreeStatus']
+  worktree?: Schemas['WorktreeStatus'],
+  review?: Schemas['CodeReviewSummary']
 ): Status {
   const needs = (text: string): Status => ({ mark: 'needs', label: 'Needs you', text })
   const gone = shortWorktreeError(worktree)
@@ -114,8 +124,19 @@ export function liveStatus(
       return { mark: 'working', label: 'Starting', text: summary.activity ?? 'Starting' }
   }
   const branch = worktree?.summary
+  if (branch?.paused) return needs('Rebase paused')
   if (branch?.problem) return needs('Git stopped')
   if (branch?.files) return { changes: branch }
-  if (branch?.toPush || branch?.replaced) return { text: 'Committed, not pushed' }
+  if (review?.status === 'merged')
+    return { mark: 'done', label: 'Done', text: `Review ${review.reference} merged` }
+  if (branch?.toPush || branch?.replaced)
+    return { text: branch.rebased ? 'Rebased · not pushed' : 'Committed, not pushed' }
+  if (review && review.status !== 'closed' && !summary.hold) {
+    const { reference, status, approved, comments, failed } = review
+    const news = feedback({ comments, failed })
+    if (news) return needs(`${news} · review ${reference}`)
+    return { text: `Review ${reference} ${approved && status === 'open' ? 'approved' : status}` }
+  }
+  if (branch?.pushed && !summary.hold) return { text: 'Pushed, no review' }
   return { text: summary.hold ? 'Stopped' : 'Idle' }
 }

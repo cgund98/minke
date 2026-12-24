@@ -1,7 +1,11 @@
 package fakeagent
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -87,7 +91,7 @@ func TestWhatAMessageMakesItDo(t *testing.T) {
 	for text, test := range tests {
 		t.Run(text, func(t *testing.T) {
 			t.Parallel()
-			a := start(t, New(t.TempDir(), true), "")
+			a := start(t, New(t.TempDir(), true, nil), "")
 			require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m1", Text: text}))
 			said, _ := reported(a)
 			assert.Equal(t, append([]string{"began", "> " + text}, test.said...), said)
@@ -107,7 +111,7 @@ func TestWhatAMessageMakesItDo(t *testing.T) {
 
 func TestAnswers(t *testing.T) {
 	t.Parallel()
-	a := start(t, New(t.TempDir(), true), "")
+	a := start(t, New(t.TempDir(), true, nil), "")
 	send := func(id agent.MessageID, text string) *agent.Request {
 		require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: id, Text: text}))
 		_, open := reported(a)
@@ -137,7 +141,7 @@ func TestAnswers(t *testing.T) {
 
 func TestCrash(t *testing.T) {
 	t.Parallel()
-	r := New(t.TempDir(), true)
+	r := New(t.TempDir(), true, nil)
 	a := start(t, r, "")
 	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m1", Text: "crash"}))
 	said, _ := reported(a)
@@ -152,13 +156,13 @@ func TestCrash(t *testing.T) {
 func TestTheConversationOutlivesTheRuntime(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
-	a := start(t, New(folder, true), "gone")
+	a := start(t, New(folder, true, nil), "gone")
 	id := a.ConversationID()
 	assert.NotEqual(t, agent.ConversationID("gone"), id, "an unknown conversation begins anew")
 	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m1", Text: "say Before", Files: []string{"a.txt"}}))
 	require.NoError(t, a.Stop(t.Context()))
 
-	r := New(folder, true)
+	r := New(folder, true, nil)
 	a = start(t, r, id)
 	require.Equal(t, id, a.ConversationID())
 	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m2", Continue: true}))
@@ -204,6 +208,25 @@ func TestTheConversationOutlivesTheRuntime(t *testing.T) {
 
 func TestNotInstalled(t *testing.T) {
 	t.Parallel()
-	_, err := New(t.TempDir(), false).Start(t.Context(), agent.StartOptions{})
+	_, err := New(t.TempDir(), false, nil).Start(t.Context(), agent.StartOptions{})
 	assert.ErrorIs(t, err, agent.ErrNotInstalled)
+}
+
+func TestAnswersWhatMinkeWrites(t *testing.T) {
+	folder := t.TempDir()
+	shell := func(ctx context.Context, sessionID, script string) error {
+		assert.Equal(t, "s1", sessionID)
+		command := exec.CommandContext(ctx, "sh", "-c", script)
+		command.Dir = folder
+		return command.Run()
+	}
+	file := filepath.Join(folder, "a file.txt")
+	require.NoError(t, os.WriteFile(file, []byte("1\n<<<<<<< main\n2\n=======\n3\n>>>>>>> Ours\n"), 0o600))
+	a := start(t, New(t.TempDir(), true, shell), "")
+	require.NoError(t, a.SendMessage(t.Context(), agent.Message{Text: "Resolve the conflict in `a file.txt`. Leave the rest."}))
+	content, err := os.ReadFile(file) //nolint:gosec // The test's own.
+	require.NoError(t, err)
+	assert.Equal(t, "1\n2\n3\n", string(content))
+	require.NoError(t, a.SendMessage(t.Context(), agent.Message{Text: "Address this feedback"}))
+	assert.FileExists(t, filepath.Join(folder, "addressed.txt"))
 }

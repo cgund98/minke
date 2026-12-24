@@ -4,12 +4,16 @@
   import Counts from '../../components/ui/Counts.svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import { fold, shortSha, sum } from '../../state/branch.svelte'
+  import { edgeAt, type Drop, type Edge } from '../../state/commit-drop'
   import type { Commit } from '../../state/types'
+  import CommitMenu, { type Choices } from './CommitMenu.svelte'
 
   interface Props {
     commit: Commit
     /** Said under it, such as who made it. */
     note?: string
+    /** A button after the note. */
+    noted?: { label: string; run: () => void }
     /** The note is about something the person has to deal with. */
     needs?: boolean
     /** On origin until the next push. */
@@ -17,10 +21,12 @@
     open: boolean
     ontoggle: () => void
     onshow: () => void
-    /** Set for the one commit whose message can change. */
+    /** Set if its message can change. */
     onedit?: () => void
     /** What can be done with it. Takes the place of the facts when the row is pointed at or focused. */
     action?: { label: string; run: () => void }
+    /** The rest of what can be done with it, in a menu beside that. */
+    choices?: Choices
     /** Always shows. */
     undo?: { what: string; run: () => void }
     /** It can be dragged. */
@@ -28,7 +34,8 @@
     ondragend?: () => void
     lifted?: boolean
     /** What dropping here would do, while something that fits is dragged. */
-    drop?: { label: string; run: () => void }
+    drop?: (edge: Edge) => Pick<Drop, 'label' | 'edge'> | undefined
+    ondropped?: (edge: Edge) => void
     /** A message to write, in place of what is in the commit. */
     form?: Snippet
   }
@@ -36,6 +43,7 @@
   let {
     commit,
     note,
+    noted,
     needs = false,
     replaced = false,
     open,
@@ -43,39 +51,50 @@
     onshow,
     onedit,
     action,
+    choices = [],
     undo,
     ondragstart,
     ondragend,
     lifted = false,
     drop,
+    ondropped,
     form
   }: Props = $props()
 
   const id = $props.id()
   const files = $derived(fold(commit.files))
-  let over = $state(false)
+  const acts = $derived(!!action || choices.some((group) => group.length))
+  /** Where the pointer is while something is dragged over the row. */
+  let over = $state.raw<{ edge: Edge }>()
+  const dropping = $derived(over && drop?.(over.edge))
+  const edgeOf = (event: DragEvent & { currentTarget: HTMLElement }) =>
+    edgeAt(event.clientY, event.currentTarget.getBoundingClientRect())
 </script>
 
 <li>
-  <!-- Dragging is the same as the button in the row. -->
+  <!-- Whatever dragging does is in the row's buttons and menu too. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    class={['row', { lifted, target: drop, over: over && drop, acts: action }]}
+    class={[
+      'row',
+      dropping?.edge,
+      { lifted, target: drop?.(undefined), over: dropping && !dropping.edge, acts }
+    ]}
     draggable={!!ondragstart}
     {ondragstart}
     {ondragend}
     ondragover={(event) => {
-      if (!drop) return
+      if (!drop?.(undefined)) return
       event.preventDefault()
-      over = true
+      over = { edge: edgeOf(event) }
     }}
     ondragleave={(event) => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) over = false
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) over = undefined
     }}
     ondrop={(event) => {
       event.preventDefault()
-      over = false
-      drop?.run()
+      over = undefined
+      ondropped?.(edgeOf(event))
     }}
   >
     <button
@@ -99,14 +118,22 @@
     <span class="facts">
       <code>{shortSha(commit)}</code><span><Counts {...sum(files)} /></span>
     </span>
-    {#if action}
+    {#if acts}
       <span class="action">
-        <Button size="small" kind="plain" onclick={action.run}>{action.label}</Button>
+        {#if action}
+          <Button size="small" kind="plain" onclick={action.run}>{action.label}</Button>
+        {/if}
+        {#if choices.length}<CommitMenu sha={commit.sha} subject={commit.subject} {choices} />{/if}
       </span>
     {/if}
-    {#if over && drop}<b>{drop.label}</b>{/if}
+    {#if dropping && !dropping.edge}<b>{dropping.label}</b>{/if}
   </div>
-  {#if note}<p class={['note', { needs }]}>{note}</p>{/if}
+  {#if note}
+    <p class={['note', { needs }]}>
+      {note}
+      {#if noted}<button type="button" onclick={noted.run}>{noted.label}</button>{/if}
+    </p>
+  {/if}
 
   {#if open}
     <div class="inside" {id}>
@@ -208,12 +235,14 @@
   }
 
   .row:hover .action,
-  .row:has(:focus-visible) .action {
+  .row:has(:focus-visible) .action,
+  .row:has(:global([data-state='open'])) .action {
     opacity: 1;
   }
 
   .acts:hover .facts,
-  .acts:has(:focus-visible) .facts {
+  .acts:has(:focus-visible) .facts,
+  .acts:has(:global([data-state='open'])) .facts {
     visibility: hidden;
   }
 
@@ -229,6 +258,26 @@
   .over {
     background: var(--selected);
     box-shadow: inset 0 0 0 1px var(--accent);
+  }
+
+  /* Between two commits, a line shows where it goes. */
+  .newer::after,
+  .older::after {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 2px;
+    background: var(--accent);
+    content: '';
+    pointer-events: none;
+  }
+
+  .newer::after {
+    top: -1px;
+  }
+
+  .older::after {
+    bottom: -1px;
   }
 
   .over > :not(b) {
@@ -259,6 +308,12 @@
 
   .needs {
     color: var(--needs);
+  }
+
+  .note button {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 
   .inside {

@@ -13,6 +13,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
+	"github.com/cgund98/minke/backend/internal/domain/codereview"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
@@ -39,6 +40,8 @@ var known = []struct {
 	{worktree.ErrNoBaseBranch, http.StatusUnprocessableEntity, apiv1.TypeBaseBranchMissing, "Source branch is missing"},
 	{worktree.ErrInUse, http.StatusConflict, apiv1.TypeWorktreeInUse, "Worktree is in use"},
 	{branch.ErrBranchChanged, http.StatusConflict, apiv1.TypeBranchChanged, "Branch has changed"},
+	{codereview.ErrReviewChanged, http.StatusConflict, apiv1.TypeCodeReviewChanged, "Code review has changed"},
+	{codereview.ErrNoReview, http.StatusConflict, apiv1.TypeCodeReviewChanged, "Code review has changed"},
 	{branch.ErrNoCommit, http.StatusNotFound, apiv1.TypeCommitNotFound, "Commit not found"},
 	{worktree.ErrNotFound, http.StatusNotFound, apiv1.TypeSessionNotFound, "Session not found"},
 	{worktree.ErrClosing, http.StatusServiceUnavailable, apiv1.TypeMinkeStopping, "Minke is stopping"},
@@ -132,6 +135,20 @@ func From(ctx context.Context, err error) error {
 		return &huma.ErrorModel{
 			Type: apiv1.TypeBranchStepImpossible, Title: "Step does not fit the branch",
 			Status: http.StatusConflict, Detail: err.Error(),
+		}
+	}
+	var unavailable *codereview.UnavailableError
+	if errors.As(err, &unavailable) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeReviewHostUnavailable, Title: "Review host is unavailable",
+			Status: http.StatusServiceUnavailable, Detail: unavailable.Hint,
+		}
+	}
+	var hostRefused *codereview.RefusedError
+	if errors.As(err, &hostRefused) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeReviewHostRefused, Title: "Review host refused",
+			Status: http.StatusConflict, Detail: hostRefused.Message,
 		}
 	}
 	var refused *worktree.RefusedError

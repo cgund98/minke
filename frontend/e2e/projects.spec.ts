@@ -238,8 +238,10 @@ test.describe('without Claude', () => {
 })
 
 test.describe('after a crash', () => {
-  // The browser logs that the event stream broke off.
-  test.use({ expectedErrors: /Failed to load resource/ })
+  // The browser logs that the event stream broke off, and whatever else it was asking for.
+  test.use({
+    expectedErrors: /Failed to load resource|Could not connect to the server|access control checks/
+  })
 
   test('goes on after the API crashed', async ({ page, shell, repository }) => {
     await page.goto('/')

@@ -3,7 +3,6 @@
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import type { BranchGit } from '../../state/branch-steps'
-  import { feedback } from '../../state/status'
   import type { WindowId } from '../../state/sidebar.svelte'
   import type { SampleSession } from '../../state/types'
   import Approval from './Approval.svelte'
@@ -20,16 +19,26 @@
     git: BranchGit
     /** A step on the branch has begun. */
     ondone: () => void
-    onmerge: () => void
+    /** Opens the code review on its host. */
+    onhost: () => void
     onarchive: () => void
     onrestore: () => void
   }
 
-  let { session, git, onstop, onanswer, onwindow, ondone, onmerge, onarchive, onrestore }: Props =
+  let { session, git, onstop, onanswer, onwindow, ondone, onhost, onarchive, onrestore }: Props =
     $props()
 
   /** What the branch itself says and does. */
-  const BRANCH = ['uncommitted', 'hook', 'moved', 'committed', 'pushed']
+  const BRANCH = [
+    'uncommitted',
+    'hook',
+    'moved',
+    'committed',
+    'pushed',
+    'review',
+    'ready',
+    'merged'
+  ]
 
   const state = $derived(session.state)
   const place = $derived(session.environment.place)
@@ -50,7 +59,15 @@
     In the {place}, with network access to <code>{state.access}</code>
   </Approval>
 {:else if session.branch.busy || BRANCH.includes(state.kind)}
-  <BranchStrip branch={session.branch} {git} sidebar={session.sidebar} {onwindow} {ondone} />
+  <BranchStrip
+    branch={session.branch}
+    {git}
+    sidebar={session.sidebar}
+    {onwindow}
+    {ondone}
+    {onhost}
+    {onarchive}
+  />
 {:else}
   <StripFrame>
     {#if state.kind === 'setup' || state.kind === 'working'}
@@ -64,24 +81,6 @@
       <Button size="small" kind="second" onclick={onstop}>
         <Icon name="stop" size={12} />Stop
       </Button>
-    {:else if state.kind === 'review'}
-      {const news = $derived(feedback(state))}
-      <p>
-        {news ? `${news} on PR #${state.pr}` : `PR #${state.pr} open, waiting for review`}
-      </p>
-      {#if news}
-        {@render next(
-          'View feedback',
-          () => onwindow('pr'),
-          session.sidebar.shows('pr') ? 'second' : 'primary'
-        )}
-      {/if}
-    {:else if state.kind === 'approved'}
-      <p>PR #{state.pr} approved, checks passed</p>
-      {@render next('Merge', onmerge)}
-    {:else if state.kind === 'merged'}
-      <p>PR #{state.pr} merged</p>
-      {@render next('Archive', onarchive, 'second')}
     {:else}
       <!-- What broke is in the chat. -->
       <p>{['stopped', 'broken'].includes(state.kind) ? 'Stopped' : 'No changes'}</p>

@@ -4,9 +4,15 @@
   import Dot from '../../components/ui/Dot.svelte'
   import Inline from '../../components/ui/Inline.svelte'
   import type { Branch, Row } from '../../state/branch.svelte'
-  import { opens, theirsOf, type BranchGit } from '../../state/branch-steps'
+  import {
+    opens,
+    pausedLabels,
+    pausedName,
+    theirsOf,
+    type BranchGit
+  } from '../../state/branch-steps'
   import type { Sidebar, WindowId } from '../../state/sidebar.svelte'
-  import { many } from '../../state/status'
+  import { feedback, many, waitsFor } from '../../state/status'
   import StripFrame from './StripFrame.svelte'
 
   interface Props {
@@ -18,9 +24,12 @@
     onwindow: (id: WindowId) => void
     /** A step has begun here, and its button may be gone. */
     ondone: () => void
+    /** Shows the code review in the browser. */
+    onhost: () => void
+    onarchive: () => void
   }
 
-  let { branch, git, sidebar, onwindow, ondone }: Props = $props()
+  let { branch, git, sidebar, onwindow, ondone, onhost, onarchive }: Props = $props()
 
   const rest = $derived(branch.rest)
   const problem = $derived(branch.problem)
@@ -33,7 +42,7 @@
   }
 
   /** Steps that need a message open Branch, ready to go on. The others happen at once. */
-  function go(step: 'commit' | 'push' | 'pr') {
+  function go(step: 'commit' | 'push' | 'review') {
     const row = opens(branch, step)
     if (row !== undefined) return open(row)
     act(() => git.ship({ push: true }))
@@ -59,8 +68,25 @@
   <StripFrame>
     <p role="status"><Dot kind="working" />{branch.busy}</p>
   </StripFrame>
+{:else if branch.paused}
+  {const { paused } = $derived(branch)}
+  {const name = $derived(pausedName(paused!))}
+  <StripFrame>
+    {#if paused!.files.length}
+      <p>{name} paused by a conflict in {many(paused!.files.length, 'file')}</p>
+      {@render next('Ask Claude to resolve', () => act(() => git.askToResolve?.()))}
+    {:else}
+      <p>Conflict resolved, {name.toLowerCase()} paused</p>
+      {@render next(pausedLabels(paused!).goOn, () => act(() => git.continueRebase?.()))}
+    {/if}
+  </StripFrame>
 {:else if branch.blocked}
-  <StripFrame><p>{branch.blocked}</p></StripFrame>
+  <StripFrame>
+    <p><Inline text={branch.blocked} /></p>
+    {#if branch.pauseLost}
+      <Button size="small" {kind} onclick={() => open()}>View branch</Button>
+    {/if}
+  </StripFrame>
 {:else if problem?.kind === 'hook'}
   <StripFrame>
     <p>{problem.push ? 'Push' : 'Commit'} stopped by a hook</p>
@@ -80,7 +106,9 @@
 {:else if problem}
   <StripFrame>
     <p><Inline text={problem.message} /></p>
-    {@render next('View branch', () => open())}
+    {#if problem.files?.length}
+      {@render next('Ask Claude to resolve', () => act(() => git.askToResolve?.()))}
+    {:else}{@render next('View branch', () => open())}{/if}
   </StripFrame>
 {:else if rest.kind === 'uncommitted'}
   <StripFrame>
@@ -102,9 +130,43 @@
     </p>
     {@render next(rest.replaces ? 'Force push' : 'Push', () => go('push'))}
   </StripFrame>
-{:else if rest.kind === 'pushed' && branch.hasPullRequests}
+{:else if rest.kind === 'pushed' && (branch.hasCodeReviews || branch.review)}
   <StripFrame>
-    <p>Pushed, no pull request yet</p>
-    {@render next('Create PR', () => go('pr'))}
+    <p>
+      {branch.review ? `Review ${branch.review.reference} closed` : 'Pushed, no code review yet'}
+    </p>
+    {#if branch.hasCodeReviews}{@render next('Create review', () => go('review'))}{/if}
+  </StripFrame>
+{:else if rest.kind === 'review'}
+  {const news = $derived(feedback(rest))}
+  {const waits = $derived(branch.review && waitsFor(branch.review))}
+  <StripFrame>
+    <p>
+      {news
+        ? `${news} on review ${rest.reference}`
+        : [`Review ${rest.reference} open`, waits].filter(Boolean).join(', ')}
+    </p>
+    {#if news}
+      <Button
+        size="small"
+        kind={sidebar.shows('review') ? 'second' : 'primary'}
+        onclick={() => onwindow('review')}
+      >
+        View feedback
+      </Button>
+    {/if}
+  </StripFrame>
+{:else if rest.kind === 'ready'}
+  <StripFrame>
+    <p>
+      Review {rest.reference}
+      {rest.approved ? 'approved' : 'open'}{branch.review?.checks.passed ? ', checks passed' : ''}
+    </p>
+    <Button size="small" onclick={() => act(onhost)}>Open on {rest.host}</Button>
+  </StripFrame>
+{:else if rest.kind === 'merged'}
+  <StripFrame>
+    <p>Review {rest.reference} merged</p>
+    <Button size="small" kind="second" onclick={onarchive}>Archive</Button>
   </StripFrame>
 {/if}

@@ -19,6 +19,12 @@ type Repository interface {
 	GetByID(ctx context.Context, sessionID string) (Stored, error)
 	UpdateBroughtIn(ctx context.Context, sessionID, commit string) error
 	UpdateUndo(ctx context.Context, sessionID string, undo Undo) error
+	// UpdateRewritten stores all of it at once, and forgets a paused rebase.
+	UpdateRewritten(ctx context.Context, sessionID string, rewritten Rewritten) error
+	// UpdatePaused stores nil when there is none.
+	UpdatePaused(ctx context.Context, sessionID string, paused *Paused) error
+	// UpdateLooked sets Looked, unless something else is stored by now.
+	UpdateLooked(ctx context.Context, sessionID string, paused Paused) error
 	UpdateStep(ctx context.Context, sessionID string, step UnfinishedStep) error
 	// ListUnfinished returns the sessions with a step.
 	ListUnfinished(ctx context.Context) ([]string, error)
@@ -52,6 +58,8 @@ const (
 	ScopeAll         Scope = "all" // Since the base.
 	ScopeUncommitted Scope = "uncommitted"
 	ScopePush        Scope = "push" // Since the last push.
+	// ScopeConflict is what differs from the commit that a paused rebase stands on.
+	ScopeConflict Scope = "conflict"
 )
 
 // FileDiff is a file with what changed in it.
@@ -70,6 +78,7 @@ type Hunk struct {
 // Git does the work. What stops a command is a *StoppedError.
 type Git interface {
 	Read(ctx context.Context, w worktree.Worktree, stored Stored) (Snapshot, error)
+	Position(ctx context.Context, w worktree.Worktree) (Position, error)
 	// Diff returns ErrNoCommit when the scope is a hash that Git does not know.
 	Diff(ctx context.Context, w worktree.Worktree, scope Scope) ([]FileDiff, error)
 
@@ -99,7 +108,53 @@ type Git interface {
 	RebaseOntoOrigin(ctx context.Context, w worktree.Worktree) error
 	CherryPick(ctx context.Context, w worktree.Worktree, commits []string) error
 
+	Rewriter
+	Rebaser
+
 	// CleanUp ends what is left of a step that was cut off, and takes back what it left
 	// half done. A rebase or a lock of the person stays.
 	CleanUp(ctx context.Context, w worktree.Worktree, step UnfinishedStep) error
+}
+
+// Rewriter changes commits that are not the newest. It plans in memory, so a conflict is
+// known before anything has changed.
+type Rewriter interface {
+	// Rewrite makes the commits of a plan on top of onto. It returns what each pick became,
+	// or "" for one whose changes are there already. A conflict is a *ConflictError.
+	Rewrite(ctx context.Context, w worktree.Worktree, onto string, picks []Pick) ([]string, error)
+	SameContent(ctx context.Context, w worktree.Worktree, a, b string) (bool, error)
+	// MoveBranch leaves every file as it is.
+	MoveBranch(ctx context.Context, w worktree.Worktree, from, to string) error
+	// PrepareCarry plans a move for which files change, with uncommitted changes on top.
+	PrepareCarry(ctx context.Context, w worktree.Worktree, from, to string) (Carry, error)
+	Carry(ctx context.Context, w worktree.Worktree, c Carry) error
+	// FinishCarry goes on after a crash. left are files that were edited since, and stay.
+	FinishCarry(ctx context.Context, w worktree.Worktree, c Carry) (landed bool, left []string, err error)
+}
+
+// Rebaser knows the source branch, and pauses at conflicts.
+type Rebaser interface {
+	FetchBase(ctx context.Context, w worktree.Worktree, base string) error
+	// BaseTip returns the newest commit of a source branch, here or on origin, or "".
+	BaseTip(ctx context.Context, w worktree.Worktree, base string) (string, error)
+
+	SetAside(ctx context.Context, w worktree.Worktree) (string, error)
+	SetAsideRef(w worktree.Worktree, setAside string) string
+	StartRebase(ctx context.Context, w worktree.Worktree, setAside, onto string, picks []Pick) error
+	// ContinueRebase leaves out what the person's own rules ignore, which are in setAside.
+	ContinueRebase(ctx context.Context, w worktree.Worktree, setAside string) error
+	// CancelRebase puts back what was set aside. Files that were written since stay, and are
+	// returned, unless overwrite is set.
+	CancelRebase(ctx context.Context, w worktree.Worktree, head, setAside string, overwrite bool) (left []string, err error)
+	// PausedAt returns nil when no rebase that began at head is under way.
+	PausedAt(ctx context.Context, w worktree.Worktree, head string, before []ConflictFile) (*PausedAt, error)
+	PutBack(ctx context.Context, w worktree.Worktree, setAside string) (PutBack, error)
+	ForgetSetAside(ctx context.Context, w worktree.Worktree, setAside string) error
+}
+
+// PutBack is what became of files that could not simply be put back.
+type PutBack struct {
+	Conflicts []string // They have conflict markers now.
+	Mine      []string // They cannot have markers, such as binary ones, and are the person's version.
+	Left      []string // They were edited in the meantime, and stay as they are.
 }

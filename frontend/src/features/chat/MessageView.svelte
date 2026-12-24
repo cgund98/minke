@@ -46,7 +46,7 @@
     {#if message.note}<small>{message.note}</small>{/if}
   </div>
 {:else if message.kind === 'feedback'}
-  <Feedback pr={message.pr} items={message.items} {linkTo} />
+  <Feedback lead={message.text} note={message.note} items={message.items} {linkTo} />
 {:else if message.kind === 'record'}
   <p class="record">
     {message.text}

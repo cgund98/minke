@@ -27,6 +27,10 @@ func (Branches) Diff(ctx context.Context, w worktree.Worktree, scope branch.Scop
 	from := "HEAD"
 	switch scope {
 	case branch.ScopeUncommitted:
+	case branch.ScopeConflict: // While a rebase is paused, HEAD is what it stands on.
+		if !operationIn(w) {
+			return nil, branch.ErrNoCommit
+		}
 	case branch.ScopeAll:
 		bases, _, err := basesOf(ctx, w)
 		if err != nil {

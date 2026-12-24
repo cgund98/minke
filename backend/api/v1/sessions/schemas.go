@@ -13,10 +13,11 @@ type Session struct {
 	Archived  bool      `json:"archived"`
 	CreatedAt time.Time `json:"createdAt"`
 	// Branch does not change when the session is renamed.
-	Branch     string         `json:"branch" doc:"The branch that was made for it"`
-	BaseBranch string         `json:"baseBranch" doc:"The branch that it started from"`
-	Worktree   WorktreeStatus `json:"worktree"`
-	Isolated   bool           `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
+	Branch     string             `json:"branch" doc:"The branch that was made for it"`
+	BaseBranch string             `json:"baseBranch" doc:"The branch that it started from"`
+	Worktree   WorktreeStatus     `json:"worktree"`
+	CodeReview *CodeReviewSummary `json:"codeReview,omitempty" doc:"Missing when none is known"`
+	Isolated   bool               `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
 }
 
 // WorktreeStatus is whether a session's worktree can be used, and what it holds.
@@ -35,6 +36,19 @@ type BranchSummary struct {
 	ToPush   int  `json:"toPush" doc:"Commits that origin does not have"`
 	Replaced int  `json:"replaced" doc:"Commits on origin that the next push replaces"`
 	Problem  bool `json:"problem" doc:"The last step was stopped"`
+	Pushed   bool `json:"pushed" doc:"Origin has exactly the commits that are here"`
+	Paused   bool `json:"paused" doc:"A rebase waits at a conflict"`
+	Rebased  bool `json:"rebased" doc:"It was rebased, and not pushed since"`
+	Behind   int  `json:"behind" doc:"New commits of the source branch"`
+}
+
+// CodeReviewSummary is the state of a session's code review in a few words.
+type CodeReviewSummary struct {
+	Reference string `json:"reference" doc:"Such as #219"`
+	Status    string `json:"status" enum:"open,merged,closed"`
+	Approved  bool   `json:"approved"`
+	Comments  int    `json:"comments" doc:"That the agent was not sent"`
+	Failed    int    `json:"failed" doc:"Failed checks that the agent was not sent"`
 }
 
 // NewSession says what a new session is.

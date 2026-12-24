@@ -56,13 +56,22 @@ func (Branches) Read(ctx context.Context, w worktree.Worktree, stored branch.Sto
 		return s, err
 	}
 	s.HasOrigin = origin != ""
+	if s.CanEdit, err = canRewrite(ctx, w); err != nil {
+		return s, err
+	}
+	if err := readPause(ctx, w, stored.Paused, &s); err != nil {
+		return s, err
+	}
 
 	bases, exists, err := basesOf(ctx, w)
 	if err != nil {
 		return s, err
 	}
 	s.BaseExists = exists
-	if s.Commits, err = listCommits(ctx, w, "HEAD", bases); err != nil {
+	if s.Commits, err = listCommits(ctx, w, s.Head, bases); err != nil {
+		return s, err
+	}
+	if err := readBase(ctx, w, &s); err != nil {
 		return s, err
 	}
 	if s.Origin, err = commitOf(ctx, w.Folder, originRefs+w.Branch); err != nil {
@@ -88,6 +97,96 @@ func (Branches) Read(ctx context.Context, w worktree.Worktree, stored branch.Sto
 	return s, nil
 }
 
+// readPause looks at a rebase that Minke has paused. Until it is done, the branch is where it
+// was, and HEAD is somewhere on the way.
+func readPause(ctx context.Context, w worktree.Worktree, paused *branch.Paused, s *branch.Snapshot) (err error) {
+	if paused == nil {
+		return nil
+	}
+	if s.PausedAt, err = (Branches{}).PausedAt(ctx, w, paused.Head, paused.Files); err != nil {
+		return err
+	}
+	if s.PausedAt != nil {
+		if at, err := commitOf(ctx, w.Folder, headRefs+w.Branch); err != nil || at != "" {
+			s.Head = at
+			return err
+		}
+		return nil
+	}
+	if s.Operation || s.CheckedOut != w.Branch {
+		return nil
+	}
+	if s.HasOldHead, err = isAncestor(ctx, w, paused.Head, s.Head); err != nil || s.HasOldHead {
+		return err
+	}
+	s.RebasedTo, err = finishedRebase(ctx, w, paused.Head, paused.Onto)
+	return err
+}
+
+// finishedRebase returns the commit at which a rebase of the branch onto a commit has ended,
+// or "". Git notes that in the reflog. Where the branch is says too little: when only its own
+// commits change places, it is on that commit before and after. What is older than head was
+// there before the rebase began.
+func finishedRebase(ctx context.Context, w worktree.Worktree, head, onto string) (string, error) {
+	out, err := optional(run(ctx, w.Folder, "log", "--walk-reflogs", "--format=%H %gs", headRefs+w.Branch, "--"))
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(out) {
+		commit, reason, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if commit == head {
+			return "", nil
+		}
+		if reason == "rebase (finish): "+headRefs+w.Branch+" onto "+onto {
+			if still, err := isAncestor(ctx, w, commit, headRefs+w.Branch); err != nil || !still {
+				return "", err // It was thrown away again.
+			}
+			return commit, nil
+		}
+	}
+	return "", nil
+}
+
+// maxBehind is how many new commits of the source are listed. There can be thousands.
+const maxBehind = 50
+
+func readBase(ctx context.Context, w worktree.Worktree, s *branch.Snapshot) error {
+	baseOnOrigin, err := commitOf(ctx, w.Folder, originRefs+w.BaseBranch)
+	if err != nil {
+		return err
+	}
+	s.BaseOnOrigin = baseOnOrigin != ""
+	if s.BaseTip, err = baseTip(ctx, w, w.BaseBranch); err != nil || s.BaseTip == "" {
+		return err
+	}
+	out, err := run(ctx, w.Folder, "rev-list", "--count", s.BaseTip, "^"+s.Head)
+	if err != nil {
+		return refused(err)
+	}
+	if s.BehindCount, err = strconv.Atoi(strings.TrimSpace(out)); err != nil || s.BehindCount == 0 {
+		return err
+	}
+	s.Behind, err = listCommits(ctx, w, s.BaseTip, []string{s.Head}, "--max-count="+strconv.Itoa(maxBehind))
+	return err
+}
+
+// Position reads only refs and the reflog.
+func (Branches) Position(ctx context.Context, w worktree.Worktree) (p branch.Position, err error) {
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
+	if p.Origin, err = commitOf(ctx, w.Folder, originRefs+w.Branch); err != nil {
+		return p, err
+	}
+	p.Held, err = heldBy(ctx, w)
+	return p, err
+}
+
+// heldBy returns every commit that the branch has ever been at.
+func heldBy(ctx context.Context, w worktree.Worktree) ([]string, error) {
+	out, err := optional(run(ctx, w.Folder, "log", "--walk-reflogs", "--format=%H", headRefs+w.Branch, "--"))
+	return strings.Fields(out), err
+}
+
 // optional turns what Git has no answer for into an empty answer.
 func optional(out string, err error) (string, error) {
 	if isRefusal(err) {
@@ -109,26 +208,29 @@ func exists(path string) bool {
 
 // basesOf returns the commits whose history does not belong to the branch.
 func basesOf(ctx context.Context, w worktree.Worktree) (commits []string, exists bool, err error) {
-	base, err := commitOf(ctx, w.Folder, headRefs+w.BaseBranch)
-	if err != nil {
-		return nil, false, err
+	for _, ref := range []string{headRefs, originRefs} {
+		base, err := commitOf(ctx, w.Folder, ref+w.BaseBranch)
+		if err != nil {
+			return nil, false, err
+		}
+		if base != "" {
+			commits = append(commits, base)
+			exists = exists || ref == headRefs
+		}
 	}
-	if base == "" {
-		return []string{w.BaseCommit}, false, nil
-	}
-	return []string{base, w.BaseCommit}, true, nil
+	return append(commits, w.BaseCommit), exists, nil
 }
 
 // listCommits returns what tip reaches and none of without does, the newest first.
-func listCommits(ctx context.Context, w worktree.Worktree, tip string, without []string) ([]branch.Commit, error) {
+func listCommits(ctx context.Context, w worktree.Worktree, tip string, without []string, options ...string) ([]branch.Commit, error) {
 	log := func(args ...string) (string, error) {
 		args = append([]string{"log", "-z", "--topo-order", "--no-show-signature", "--encoding=UTF-8", "--no-ext-diff", "--no-textconv"}, args...)
-		args = append(append(args, tip, "--not"), without...)
+		args = append(append(append(args, options...), tip, "--not"), without...)
 		out, err := run(ctx, w.Folder, append(args, "--")...)
 		return strings.TrimSuffix(out, "\x00"), refused(err)
 	}
-	const fields = 6
-	out, err := log("--format=%H%x00%P%x00%an%x00%ae%x00%s%x00%b")
+	const fields = 7
+	out, err := log("--format=%H%x00%P%x00%an%x00%ae%x00%at%x00%s%x00%b")
 	if err != nil || out == "" {
 		return nil, err
 	}
@@ -142,8 +244,8 @@ func listCommits(ctx context.Context, w worktree.Worktree, tip string, without [
 	for part := range slices.Chunk(parts, fields) {
 		places[part[0]] = len(commits)
 		commits = append(commits, branch.Commit{
-			SHA: part[0], Parents: strings.Fields(part[1]), AuthorName: part[2], AuthorEmail: part[3],
-			Message: branch.Message{Subject: part[4], Body: strings.TrimSpace(part[5])},
+			SHA: part[0], Parents: strings.Fields(part[1]), AuthorName: part[2], AuthorEmail: part[3], AuthorDate: part[4],
+			Message: branch.Message{Subject: part[5], Body: strings.TrimSpace(part[6])},
 		})
 	}
 	out, err = log("--numstat", "--no-renames", "--format=%H")
@@ -181,7 +283,7 @@ func compareWithOrigin(ctx context.Context, w worktree.Worktree, broughtIn strin
 		}
 		return nil
 	}
-	ahead, err := listHashes(ctx, w, "", "HEAD", "^"+s.Origin)
+	ahead, err := listHashes(ctx, w, "", s.Head, "^"+s.Origin)
 	if err != nil {
 		return err
 	}
@@ -190,22 +292,22 @@ func compareWithOrigin(ctx context.Context, w worktree.Worktree, broughtIn strin
 			s.AheadOfOrigin = append(s.AheadOfOrigin, commit.SHA)
 		}
 	}
-	if s.OnlyOnOrigin, err = listCommits(ctx, w, s.Origin, []string{"HEAD"}); err != nil || len(s.OnlyOnOrigin) == 0 {
+	if s.OnlyOnOrigin, err = listCommits(ctx, w, s.Origin, []string{s.Head}); err != nil || len(s.OnlyOnOrigin) == 0 {
 		return err
 	}
 	// Everything the branch has ever been at. Without a reflog all of it counts as not
 	// ours, which is the safe side.
-	held, err := optional(run(ctx, w.Folder, "log", "--walk-reflogs", "--format=%H", headRefs+w.Branch, "--"))
+	held, err := heldBy(ctx, w)
 	if err != nil {
 		return err
 	}
 	var not strings.Builder
-	for _, commit := range append(strings.Fields(held), broughtIn) {
+	for _, commit := range append(held, broughtIn) {
 		if commit != "" {
 			not.WriteString("^" + commit + "\n")
 		}
 	}
-	s.NeverOurs, err = listHashes(ctx, w, not.String(), "--ignore-missing", s.Origin, "^HEAD", "--stdin")
+	s.NeverOurs, err = listHashes(ctx, w, not.String(), "--ignore-missing", s.Origin, "^"+s.Head, "--stdin")
 	return err
 }
 
@@ -380,12 +482,11 @@ func commitProblem(err error, skipHooks bool) error {
 // Squash makes the commit without touching anything, and then moves the branch.
 func (Branches) Squash(ctx context.Context, w worktree.Worktree, head, parent string, message branch.Message) error {
 	args := []string{"commit-tree", head + "^{tree}", "-p", parent, "-F", "-"}
-	// Unlike git commit, it does not look at this setting.
-	signs, err := optional(run(ctx, w.Folder, "config", "--type=bool", "--get", "commit.gpgSign"))
+	signs, err := signsCommits(ctx, w)
 	if err != nil {
 		return err
 	}
-	if signs == "true" {
+	if signs {
 		args = append(args, "-S")
 	}
 	made, err := step(ctx, w, message.Text(), args...)
@@ -461,12 +562,16 @@ func (Branches) Push(ctx context.Context, w worktree.Worktree, origin string, fo
 
 // Fetch asks origin about this one branch.
 func (Branches) Fetch(ctx context.Context, w worktree.Worktree) error {
-	ref := originRefs + w.Branch
+	return fetchBranch(ctx, w, w.Branch)
+}
+
+func fetchBranch(ctx context.Context, w worktree.Worktree, name string) error {
+	ref := originRefs + name
 	_, err := step(ctx, w, "", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60",
-		"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", "+"+headRefs+w.Branch+":"+ref)
+		"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", "+"+headRefs+name+":"+ref)
 	var command *commandError
 	if errors.As(err, &command) && strings.Contains(command.output, "couldn't find remote ref") {
-		_, err = step(ctx, w, "", "update-ref", "-d", ref) // Somebody has deleted it there.
+		return dropRef(ctx, w, ref) // Somebody has deleted it there.
 	}
 	return refused(err)
 }
@@ -527,12 +632,16 @@ func giveUp(ctx context.Context, w worktree.Worktree, err error, operation strin
 	if unmerged == "" {
 		return stopped(branch.ProblemCommit, "Git could not bring it in. Nothing was changed.", command.output)
 	}
+	return stopped(branch.ProblemConflict, nameFiles(files), command.output)
+}
+
+func nameFiles(files []string) string {
 	const named = 3
 	words := "`" + strings.Join(files[:min(len(files), named)], "`, `") + "`"
 	if len(files) > named {
 		words += fmt.Sprintf(" and %d more", len(files)-named)
 	}
-	return stopped(branch.ProblemConflict, words, command.output)
+	return words
 }
 
 // CleanUp ends what a step has left here. The person may have worked in a terminal since,

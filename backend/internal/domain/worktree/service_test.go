@@ -316,6 +316,25 @@ func TestDeletedWorktreeStopsTheSandboxAlsoWhenOthersLookFirst(t *testing.T) {
 	})
 }
 
+// It is gone and back between two looks of the watcher, but a window saw that it was gone.
+func TestWorktreeThatOnlyAWindowMissedIsReadyAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(Worktree{State: StateCreated})
+		s := w.start(t)
+		defer s.Close()
+		synctest.Wait()
+		var before Facts
+		w.change(func() { before, w.facts = w.facts, deletedFacts })
+		stored, status, err := s.Check(t.Context(), "s1")
+		require.NoError(t, err)
+		require.Equal(t, ConditionMissing, status.Condition)
+		w.change(func() { w.facts = before })
+
+		time.Sleep(lookInterval + confirmDelay + time.Second)
+		assert.Equal(t, ConditionReady, s.Overview(stored).Condition)
+	})
+}
+
 func TestRestore(t *testing.T) {
 	pruned, disconnected, used := deletedFacts, readyFacts, deletedFacts
 	pruned.Registered = false

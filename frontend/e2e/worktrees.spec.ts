@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { chmod, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import { addOrigin, button, comeBack, git, openWindow, sidebar, start, subjects } from './branches'
 import {
   chat,
   expect,
@@ -13,50 +13,11 @@ import {
   strip,
   test
 } from './projects'
-import type { Shell } from './shell'
 
 // Worktrees and branches of real repositories. The test plays the agent and the colleagues.
 
 // The browser itself logs each request that the API refuses.
 test.use({ expectedErrors: /status of (409|502)/ })
-
-const git = (folder: string, ...args: string[]) =>
-  execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: 'pipe' }).trim()
-
-const sidebar = (page: Page) => page.getByRole('complementary')
-const button = (page: Page, name: string) =>
-  sidebar(page).getByRole('button', { name, exact: true })
-
-/** An empty repository beside the project, as its origin. */
-function addOrigin(repository: string): string {
-  const origin = join(repository, '..', 'origin.git')
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin])
-  git(repository, 'remote', 'add', 'origin', origin)
-  git(repository, 'push', '-q', 'origin', 'main')
-  return origin
-}
-
-/** Starts the session "first", and returns the folder of its worktree. */
-async function start(page: Page, shell: Shell, repository: string): Promise<string> {
-  await page.goto('/')
-  await openProject(page, shell, repository)
-  await startSession(page, 'first', 'say hi')
-  await expectIdle(page, 'first')
-  return join(repository, '.minke', 'worktrees', 'first')
-}
-
-async function openWindow(page: Page, name: 'Branch' | 'Changes') {
-  await page.getByRole('button', { name: 'Show sidebar' }).click()
-  await sidebar(page)
-    .getByRole('button', { name: new RegExp(`^${name}`) })
-    .click()
-}
-
-/** Minke looks at the branch again when the person comes back to its window. */
-const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
-
-const subjects = (folder: string, of: string) =>
-  git(folder, 'log', '--format=%s', `main..${of}`).split('\n')
 
 test('a session works in a worktree of its own, from the branch that was chosen', async ({
   page,

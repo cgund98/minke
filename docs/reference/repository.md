@@ -51,6 +51,7 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `sqlite/` | The [database](storage.md), with the repositories in `repo/` |
 | `folders/` | The user's folders: checks, and the files in worktrees |
 | `git/` | Git: folders, worktrees, branches, and ignore rules |
+| `github/` | GitHub as the host of [code reviews](code-reviews.md), through `gh` |
 
 ## Frontend
 
@@ -74,13 +75,13 @@ Screens get their projects and sessions from a `Workspace`, an abstract class in
 
 ## Sample data
 
-With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: pull requests, terminals, and the choice of a sandbox. It plays out replies with timers, and forgets everything on a reload.
+With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: terminals and the choice of a sandbox. It plays out replies with timers, and forgets everything on a reload.
 
 Each sample session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace. When the API gets an area, its part of `mock/` goes.
 
 | File in `frontend/src/mock/` | Stands in for |
 | --- | --- |
-| `git.ts` | Git on the sample sessions, and pull requests, checks, and reviews. What the buttons say comes from `state/branch-steps.ts`, for live sessions too |
+| `git.ts` | Git on the sample sessions, and code reviews with their checks. What the buttons say comes from `state/branch-steps.ts`, for live sessions too |
 | `sandbox.ts` | Starting and stopping a container or VM, and its facts |
 | `files.ts` | The files of the sample worktrees. Live sessions have [real ones](files.md) |
 

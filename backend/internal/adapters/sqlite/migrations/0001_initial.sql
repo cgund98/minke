@@ -51,11 +51,30 @@ CREATE TABLE sessions (
   -- The Git step under way, and what can be undone. JSON.
   git_step          TEXT NOT NULL DEFAULT '',
   undo              TEXT NOT NULL DEFAULT '',
+  -- A rebase that waits for a person at a conflict. JSON.
+  paused_rewrite    TEXT NOT NULL DEFAULT '',
+
+  -- 0: none is known.
+  code_review_number INTEGER NOT NULL DEFAULT 0,
+  -- Only what is final. Whether one is open, the host is asked.
+  code_review_status TEXT NOT NULL DEFAULT ''
+    CHECK (code_review_status IN ('', 'merged', 'closed')),
+  -- The source branch was changed, and the code review follows with the next push.
+  code_review_retarget INTEGER NOT NULL DEFAULT 0 CHECK (code_review_retarget IN (0, 1)),
   UNIQUE (project_id, name)
 ) STRICT;
 
 -- A disk may not tell apart names that differ only in case.
 CREATE UNIQUE INDEX session_branch ON sessions (project_id, branch) WHERE branch <> '';
+
+-- Remarks and failed checks of code reviews that the agent was sent.
+CREATE TABLE sent_feedback (
+  session_id TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+  item_id    TEXT NOT NULL, -- The host's.
+  message_id TEXT NOT NULL,
+  sent_at    INTEGER NOT NULL,
+  PRIMARY KEY (session_id, item_id)
+) STRICT;
 
 -- Without a foreign key: a sandbox may outlive its session until it is removed.
 CREATE TABLE sandboxes (

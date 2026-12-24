@@ -16,7 +16,8 @@ pub fn run() {
             commands::restart_api,
             commands::choose_folder,
             commands::open_folder,
-            commands::open_server
+            commands::open_server,
+            commands::open_in_browser
         ])
         .setup(|app| {
             sidecar::start(app.handle());

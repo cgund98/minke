@@ -33,6 +33,7 @@ nav = [
     "reference/worktrees.md",
     "reference/branches.md",
     "reference/files.md",
+    "reference/code-reviews.md",
     "reference/agent-runner.md",
     "reference/sandbox.md",
     "reference/sandbox-config.md",

@@ -1,0 +1,70 @@
+query ($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      number
+      title
+      url
+      isDraft
+      state
+      isCrossRepository
+      baseRefName
+      baseRef { target { oid } }
+      headRefOid
+      updatedAt
+      reviewDecision
+      mergeable
+      mergeStateStatus
+      reviewThreads(last: 100) {
+        nodes {
+          isResolved
+          isOutdated
+          path
+          line
+          comments(last: 50) {
+            totalCount
+            nodes { id body createdAt authorAssociation author { login __typename } }
+          }
+        }
+      }
+      reviews(last: 100) {
+        nodes { id body state submittedAt authorAssociation author { login __typename } }
+      }
+      comments(last: 100) {
+        nodes { id body createdAt authorAssociation author { login __typename } }
+      }
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              state
+              contexts(first: 100) {
+                pageInfo { hasNextPage }
+                nodes {
+                  __typename
+                  ... on CheckRun {
+                    id
+                    databaseId
+                    name
+                    status
+                    conclusion
+                    startedAt
+                    completedAt
+                    detailsUrl
+                    title
+                    checkSuite { app { slug } workflowRun { event workflow { name } } }
+                    annotations(first: 10) {
+                      nodes { path annotationLevel message location { start { line } } }
+                    }
+                    steps(first: 100) { nodes { name conclusion } }
+                  }
+                  ... on StatusContext { id context state description createdAt targetUrl }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

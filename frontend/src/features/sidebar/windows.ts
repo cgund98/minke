@@ -18,7 +18,7 @@ const TOOLS: Record<ToolId, Tool> = {
   files: { title: 'Files', icon: 'folder' },
   branch: { title: 'Branch', icon: 'branch' },
   terminal: { title: 'Terminal', icon: 'terminal' },
-  pr: { title: 'Pull request', icon: 'pr' },
+  review: { title: 'Code review', icon: 'pr' },
   environment: { title: 'Environment', icon: 'sandbox' }
 }
 

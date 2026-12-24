@@ -1,6 +1,6 @@
 # Minke
 
-A desktop workbench for agent CLIs. Minke prepares an isolated place for an agent such as Claude Code to work, runs it there, and takes the result through git to a merged pull request.
+A desktop workbench for agent CLIs. Minke prepares an isolated place for an agent such as Claude Code to work, runs it there, and takes the result through git to a code review.
 
 Early days: the app opens, starts its local API, and connects to it.
 

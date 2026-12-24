@@ -170,6 +170,13 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       this.#sessions
         .get(event.subject ?? '')
         ?.environment.apply(event.data as Schemas['SandboxChangedPayload'])
+    if (event.type === 'minke.code_review.v1.changed') {
+      const session = this.#sessions.get(event.subject ?? '')
+      if (!session) return
+      const { codeReview } = event.data as Schemas['CodeReviewChangedPayload']
+      session.info = { ...session.info, codeReview }
+      if (session === this.#shown) void session.branch.codeReview.load()
+    }
     if (event.type === 'minke.overview.v1.changed') {
       const change = event.data as Schemas['OverviewChangedPayload']
       const next = this.#overview && applyChange(this.#overview, change)
@@ -186,7 +193,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
   /** Keeps the chat of a session up to date until the returned function is called. */
   show(session: LiveSession): () => void {
     this.#shown = session
-    session.readBranch()
+    session.readBranch(true)
     void session.environment.load()
     void session.load().then(() => {
       if (session.models.length) this.models = session.models
@@ -199,7 +206,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
   }
 
   status(session: LiveSession): Status {
-    return liveStatus(session.summary, this.issue, session.worktree)
+    return liveStatus(session.summary, this.issue, session.worktree, session.info.codeReview)
   }
 
   /** The issue keeps this session from going on. */

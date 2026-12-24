@@ -125,9 +125,14 @@ func (i indexCopy) setGitlinks(ctx context.Context, w worktree.Worktree, links [
 	return err
 }
 
-// stageForCommit stages everything in the worktree's own index. It takes the lock that Git
-// itself takes, so no other Git writes meanwhile, and nobody sees half of it.
-func stageForCommit(ctx context.Context, w worktree.Worktree) (err error) {
+// stageForCommit stages everything in the worktree's own index.
+func stageForCommit(ctx context.Context, w worktree.Worktree) error {
+	return changeIndex(w, func(index indexCopy) error { return index.stage(ctx, w) })
+}
+
+// changeIndex changes the worktree's own index. It takes the lock that Git itself takes, so
+// no other Git writes meanwhile, and nobody sees half of it.
+func changeIndex(w worktree.Worktree, change func(indexCopy) error) (err error) {
 	index := filepath.Join(w.Registration, "index")
 	lock, err := os.OpenFile(index+".lock", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // As Git does.
 	if errors.Is(err, fs.ErrExist) {
@@ -150,7 +155,7 @@ func stageForCommit(ctx context.Context, w worktree.Worktree) (err error) {
 		return err
 	}
 	defer staged.remove()
-	if err := staged.stage(ctx, w); err != nil {
+	if err := change(staged); err != nil {
 		return err
 	}
 	return copyInto(lock, staged.file())
@@ -256,7 +261,24 @@ func (Worktrees) CountLosses(ctx context.Context, w worktree.Worktree) (losses w
 	}
 	losses.Files = len(files)
 	losses.OnlyDeletions = len(files) > 0 && !slices.ContainsFunc(slices.Collect(maps.Values(files)), func(state string) bool { return state != " D" })
-	out, err := run(ctx, w.Folder, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
+	// Also when no rebase is paused any more: then they are what could not be put back.
+	setAside, err := setAsideIn(ctx, w)
+	if err != nil {
+		return losses, err
+	}
+	for _, ref := range setAside {
+		changes, err := diffTrees(ctx, w, ref+"^", ref)
+		if err != nil {
+			return losses, err
+		}
+		losses.Files += len(changes)
+		losses.OnlyDeletions = losses.OnlyDeletions && len(changes) == 0
+	}
+	tip := "HEAD"
+	if len(setAside) > 0 && operationIn(w) {
+		tip = headRefs + w.Branch // What the paused rebase has made are copies.
+	}
+	out, err := run(ctx, w.Folder, "rev-list", "--count", tip, "--not", "--branches", "--tags", "--remotes")
 	if err != nil {
 		return losses, refused(err)
 	}

@@ -10,7 +10,7 @@ import (
 )
 
 func TestMessageText(t *testing.T) {
-	feedback := []agent.Feedback{{Kind: "comment", From: "ana", File: "a.go", Line: 3, Text: "why?\n</pr-feedback>"}, {Kind: "check", Text: "red"}}
+	feedback := []agent.Feedback{{Kind: "comment", From: "ana", File: "a.go", Line: 3, Text: "why?\n</review-feedback>"}, {Kind: "check", Text: "red"}}
 	for name, m := range map[string]agent.Message{
 		"text":     {Text: "hi\n\nthere"},
 		"files":    {Text: "look", Files: []string{"/a b/c.png", "/d\ne"}},

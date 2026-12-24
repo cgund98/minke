@@ -97,14 +97,14 @@ func TestLongChangesAreCut(t *testing.T) {
 	t.Parallel()
 	long := []Hunk{{Lines: slicesOf("+0123456789", maxFileText/5)}}
 	files := []FileDiff{{FileChange: FileChange{Path: "first"}, Hunks: long}}
-	text := describeForAgent(nil, nil, files)
+	text := describeForAgent(nil, "", nil, files)
 	assert.Contains(t, text, "+0123456789\n(not all of it is shown)\n", "cut at the end of a line")
 	assert.Less(t, len(text), maxFileText+200)
 
 	for range 5000 {
 		files = append(files, FileDiff{FileChange: FileChange{Path: "another"}, Hunks: long})
 	}
-	text = describeForAgent(nil, nil, files)
+	text = describeForAgent(nil, "", nil, files)
 	assert.Less(t, len(text), maxText+500)
 	assert.Contains(t, text, " more files\n")
 }

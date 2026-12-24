@@ -72,6 +72,7 @@ func startServerIn(t *testing.T, appPath string, env ...string) *server {
 	return s.start(t, append([]string{
 		"MINKE_CLAUDE_TOKEN_FILE=" + tokenFile,
 		fakeClaudeVariable + "=1", "CLAUDE_CONFIG_DIR=" + filepath.Join(appPath, "claude"),
+		fakeGHVariable + "=" + filepath.Join(appPath, "host.json"),
 		// The tests that need Docker say so.
 		"DOCKER_HOST=unix:///minke-test/none.sock",
 	}, env...), appPath)
@@ -86,7 +87,7 @@ func (s *server) useContainers(t *testing.T) {
 func (s *server) start(t *testing.T, env []string, appPath string) *server {
 	t.Helper()
 	cmd := exec.Command(binary, "--allow-origin", origin, "--log-file", s.logFile,
-		"--app-path", appPath, "--claude-command", os.Args[0])
+		"--app-path", appPath, "--claude-command", os.Args[0], "--gh-command", os.Args[0])
 	cmd.Env = append(os.Environ(), env...)
 	stderr := new(bytes.Buffer)
 	cmd.Stderr = stderr

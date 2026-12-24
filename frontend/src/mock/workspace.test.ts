@@ -7,7 +7,7 @@ import type { SampleSession } from '../state/types'
 import { NAVBAR_LIMIT } from '../state/workspace.svelte'
 import { REPLY_MS, SETUP_MS, SampleWorkspace } from './workspace.svelte'
 
-const pr = { subject: 'Retry webhooks', body: '', draft: false }
+const text = { subject: 'Retry webhooks', body: '', draft: false }
 
 let workspace: SampleWorkspace
 const get = (id: string): SampleSession => workspace.find(id)!
@@ -59,16 +59,16 @@ test('a message sent during an approval does not answer it', () => {
   expect(session.state.kind).toBe('approval')
 })
 
-test('commits, pushes, and opens a pull request with a new number', async () => {
+test('commits, pushes, and opens a code review with a new number', async () => {
   const session = get('harbor-api/HAR-142')
   const { git } = workspace
-  for (const steps of [{ shape: 'add' }, { push: true }, { pr }] as Ship[]) {
+  for (const steps of [{ shape: 'add' }, { push: true }, { review: text }] as Ship[]) {
     const done = git.ship(session, steps)
     await vi.advanceTimersByTimeAsync(STEP_MS)
     expect(await done).toBe(true)
   }
 
-  expect(session.state).toMatchObject({ kind: 'review', pr: 218 })
+  expect(session.state).toMatchObject({ kind: 'review', reference: '#218' })
 })
 
 test('every sample session shows what its branch and sandbox say', () => {
@@ -84,9 +84,13 @@ test('every sample session shows what its branch and sandbox say', () => {
 
 test('feedback goes to Claude once, and its fix is what changed since the last push', () => {
   const session = get('harbor-api/HAR-138')
-  workspace.sendFeedback(session, [1])
-  expect(session.messages.at(-1)).toMatchObject({ kind: 'feedback', pr: 214, items: [{ id: 1 }] })
-  expect(session.branch.fresh.map(({ id }) => id)).toEqual([2])
+  workspace.sendFeedback(session, ['1'])
+  expect(session.messages.at(-1)).toMatchObject({
+    kind: 'feedback',
+    text: 'Address this feedback on review #214',
+    items: [{ id: '1' }]
+  })
+  expect(session.branch.fresh.map(({ id }) => id)).toEqual(['2'])
 
   vi.advanceTimersByTime(REPLY_MS)
 

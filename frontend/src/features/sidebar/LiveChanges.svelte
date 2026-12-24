@@ -9,6 +9,7 @@
   const { branch, sidebar } = $derived(session)
   const scope = $derived.by(() => {
     if (sidebar.scope === 'uncommitted' || branch.commitOf(sidebar.scope)) return sidebar.scope
+    if (sidebar.scope === 'conflict' && branch.paused) return 'conflict'
     return sidebar.scope === 'push' && branch.remote ? 'push' : 'all'
   })
   let diff = $state.raw<{ scope: string; files: Schemas['DiffFile'][] }>()

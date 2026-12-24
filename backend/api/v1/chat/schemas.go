@@ -13,16 +13,18 @@ import (
 type MessageDraft struct {
 	Text     string          `json:"text,omitempty"`
 	Files    []string        `json:"files,omitempty" maxItems:"100" doc:"Paths that the agent can read"`
-	Feedback []FeedbackDraft `json:"feedback,omitempty" maxItems:"200" doc:"Remarks and failed checks of a pull request"`
+	Feedback []FeedbackDraft `json:"feedback,omitempty" maxItems:"200" doc:"Remarks and failed checks of a code review"`
 }
 
-// FeedbackDraft is one remark or failed check of a pull request.
+// FeedbackDraft is one remark or failed check of a code review.
 type FeedbackDraft struct {
 	Kind string `json:"kind" enum:"comment,check"`
 	From string `json:"from"`
 	File string `json:"file,omitempty"`
 	Line int    `json:"line,omitempty"`
 	Text string `json:"text"`
+	// Output is the end of what a failed check wrote.
+	Output string `json:"output,omitempty"`
 }
 
 // ChatRow is one row of a chat. Exactly one of Item and Head is set.

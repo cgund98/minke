@@ -6,7 +6,7 @@
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import Branch from './Branch.svelte'
   import SampleEnvironment from './SampleEnvironment.svelte'
-  import PullRequest from './PullRequest.svelte'
+  import CodeReview from './CodeReview.svelte'
   import SampleChanges from './SampleChanges.svelte'
   import SampleFiles from './SampleFiles.svelte'
   import SampleFileWindow from './SampleFileWindow.svelte'
@@ -25,7 +25,7 @@
 
   const offers = $derived.by((): Offer[] => {
     const { branch, environment } = session
-    const { pr, rest, all, commits } = branch
+    const { review, rest, all, commits } = branch
     const running = {
       setup: 'setting up',
       running: 'running',
@@ -35,13 +35,13 @@
       crashed: 'out of memory',
       offline: 'unavailable'
     }[environment.condition]
-    const review = (rest.kind === 'review' && feedback(rest)) || pr?.state
+    const news = (rest.kind === 'review' && feedback(rest)) || review?.state
     return [
       { id: 'changes', about: all.length ? sum(all) : 'none yet' },
       { id: 'files', about: '' },
       { id: 'branch', about: commits.length ? many(commits.length, 'commit') : '' },
       { id: 'terminal', about: `in the ${environment.place}` },
-      { id: 'pr', about: review ?? 'none yet' },
+      { id: 'review', about: news ?? 'none yet' },
       { id: 'environment', about: running }
     ]
   })
@@ -55,7 +55,14 @@
     {:else if id === 'branch'}
       <Branch branch={session.branch} sidebar={session.sidebar} git={workspace.gitOf(session)} />
     {:else if id === 'terminal'}<Terminal {session} />
-    {:else if id === 'pr'}<PullRequest {workspace} {session} />
+    {:else if id === 'review'}
+      <CodeReview
+        branch={session.branch}
+        sidebar={session.sidebar}
+        locked={workspace.git.locked(session)}
+        onsend={(ids) => workspace.sendFeedback(session, ids)}
+        onhost={() => void workspace.git.mergeOnHost(session)}
+      />
     {:else}<SampleEnvironment {workspace} {session} />{/if}
   {/snippet}
 </Sidebar>

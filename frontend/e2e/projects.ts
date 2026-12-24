@@ -27,7 +27,7 @@ export const test = base.extend<{ repository: string }>({
     await use(folder)
     // The page still reads branches. Without their repository, that would be an error.
     await page.goto('about:blank')
-    // The API may still be making a worktree in it.
+    // The API may still be making a worktree in it, or Git may write the last thing that the page asked.
     await rm(parent, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })

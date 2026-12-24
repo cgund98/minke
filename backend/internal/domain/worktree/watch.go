@@ -64,7 +64,9 @@ func (s *Service) lookAtAll(ctx context.Context) error {
 	return errors.Join(failures...)
 }
 
-// look compares a glance with the last one that was dealt with.
+// look compares a glance with the last one that was dealt with. Somebody else may have found
+// a worktree missing that came back before the next look. That glance is not new, but what
+// everybody was told is wrong.
 func (s *Service) look(w Worktree) (glance Glance, surprising bool) {
 	if w.State != StateCreated {
 		return glance, false
@@ -80,7 +82,8 @@ func (s *Service) look(w Worktree) (glance Glance, surprising bool) {
 		s.glances[w.SessionID] = glance
 		return glance, false
 	}
-	return glance, !known || glance != before
+	isBack := glance.looksReady() && s.overviews[w.SessionID].Condition == ConditionMissing
+	return glance, !known || glance != before || isBack
 }
 
 // confirm looks again, and stops what runs in a worktree that is gone. A program whose

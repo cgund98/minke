@@ -5,6 +5,7 @@
   import type { Schemas } from '../../api/events'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
+  import { openInBrowser } from '../../infra/shell'
   import { hasNews } from '../../state/branch-steps'
   import type { WindowId } from '../../state/sidebar.svelte'
   import Approval from './Approval.svelte'
@@ -20,9 +21,10 @@
     ondone: () => void
     /** Opens a window in the sidebar. */
     onwindow: (id: WindowId) => void
+    onarchive: () => void
   }
 
-  let { workspace, session, ondone, onwindow }: Props = $props()
+  let { workspace, session, ondone, onwindow, onarchive }: Props = $props()
 
   const head = $derived(session.head)
   const request = $derived(head?.requests?.[0])
@@ -112,6 +114,14 @@
     {:else if session.held}{@render next('Send again', () => session.release())}{/if}
   </StripFrame>
 {:else if news}
-  <BranchStrip {branch} git={branch} sidebar={session.sidebar} {onwindow} {ondone} />
+  <BranchStrip
+    {branch}
+    git={branch}
+    sidebar={session.sidebar}
+    {onwindow}
+    {ondone}
+    onhost={() => void openInBrowser(branch.codeReview.url)}
+    {onarchive}
+  />
 {/if}
 <!-- When Claude is idle and the branch needs nothing, there is no strip. -->

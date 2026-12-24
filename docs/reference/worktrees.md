@@ -8,7 +8,7 @@ Where each session's Git worktree is, how it is made and removed, and what happe
 | --- | --- | --- |
 | Worktree | `<project>/.minke/worktrees/<name>` | No. Claude Code finds its conversations by folder |
 | Branch | The session's name, as typed | Not by Minke. Renaming the session leaves it |
-| Source branch | A local branch, chosen on the new-session screen. Its commit is stored | No |
+| Source branch | A local branch, chosen on the new-session screen. Its commit is stored | With a [rebase](branches.md#the-source-branch) onto another one |
 
 - `.minke/.gitignore` leaves out everything but the project's [`sandbox.toml`](sandbox-config.md), so Git in the project sees nothing of the worktrees. Minke writes it again when it is missing.
 - A session is refused when `.minke` or `.minke/worktrees` is a link or a file, or when the repository tracks something else than `sandbox.toml` in `.minke`.

@@ -91,6 +91,18 @@ A type is an identifier. It does not change, also when this page moves.
 
 409. The step does not fit the [branch](branches.md), such as a squash of somebody else's commits. `detail` says why. Nothing was done.
 
+### code-review-changed
+
+409. The [code review](code-reviews.md) is not as it was shown: an item of feedback is gone or was sent already, or there is no open one. Nothing was sent. Get it again.
+
+### review-host-refused
+
+409. The review host refused. `detail` holds its words.
+
+### review-host-unavailable
+
+503. The review host cannot be asked: its CLI is missing or not signed in, or it did not answer. `detail` says what to do. Only actions get this. Reading a code review says it in [`availability`](code-reviews.md#availability).
+
 ### commit-not-found
 
 404. The branch has no such commit, or was never pushed.

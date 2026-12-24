@@ -10,6 +10,10 @@
 //	limit     fails because of a usage limit, which ends in an hour
 //	retry     says that it tries a failed request again, and works until it is interrupted
 //	crash     ends in the middle of its turn
+//	Resolve … keeps both sides of each conflict in the files between backticks
+//	Address … writes the file addressed.txt
+//
+// The last two begin messages that Minke itself writes.
 //
 // Only a build with the tag "fakeagent" contains it.
 package fakeagent
@@ -27,18 +31,22 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 )
 
-// Runtime is an agent.Runtime without programs.
+// Shell runs a script in the folder of a session.
+type Shell func(ctx context.Context, sessionID, script string) error
+
+// Runtime is an agent.Runtime without programs of its own.
 type Runtime struct {
 	folder    string
 	installed bool
+	shell     Shell
 }
 
 var _ agent.Runtime = (*Runtime)(nil)
 
 // New returns a Runtime that keeps its conversations in folder. One that is not
 // installed cannot start.
-func New(folder string, installed bool) *Runtime {
-	return &Runtime{folder: folder, installed: installed}
+func New(folder string, installed bool, shell Shell) *Runtime {
+	return &Runtime{folder: folder, installed: installed, shell: shell}
 }
 
 // Name returns the name that is stored with a session.
@@ -93,6 +101,7 @@ func (r *Runtime) Start(_ context.Context, options agent.StartOptions) (agent.Ru
 		return nil, err
 	}
 	a := &running{id: id, path: r.path(id), events: make(chan agent.Event, eventBuffer)}
+	a.shell = func(ctx context.Context, script string) error { return r.shell(ctx, options.SessionID, script) }
 	a.events <- agent.Event{Models: []agent.Model{
 		{ID: "opus", Name: "Opus", Efforts: []string{"low", "high"}},
 		{ID: "haiku", Name: "Haiku"},

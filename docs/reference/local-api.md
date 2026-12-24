@@ -27,6 +27,7 @@ The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar
 | `--db-subpath` | `MINKE_DB_SUBPATH` | The database's folder inside it. `db` by default |
 | `--claude-command` | `MINKE_CLAUDE_COMMAND` | Name or path of Claude's CLI. `claude` by default |
 | `--claude-token-file` | `MINKE_CLAUDE_TOKEN_FILE` | Full path of your file with a token of Claude, for [containers](sandbox.md#signing-in). `~/.minke/secrets/claude-token` by default, which may be missing |
+| `--gh-command` | `MINKE_GH_COMMAND` | Name or path of GitHub's CLI, for [code reviews](code-reviews.md#the-host). `gh` by default |
 
 A flag wins over its variable. The shell passes `--app-path`.
 

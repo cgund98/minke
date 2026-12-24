@@ -9,7 +9,7 @@ import (
 
 func TestParse(t *testing.T) {
 	defaults := func(c Config) Config {
-		c.AppPath, c.DBSubpath, c.ClaudeCommand = "/minke", "db", "claude"
+		c.AppPath, c.DBSubpath, c.ClaudeCommand, c.GHCommand = "/minke", "db", "claude", "gh"
 		return c
 	}
 	tests := map[string]struct {
@@ -35,13 +35,13 @@ func TestParse(t *testing.T) {
 		"no host":        {args: []string{"--addr", ":5000"}, wantErr: true},
 		"no port":        {args: []string{"--addr", "127.0.0.1"}, wantErr: true},
 		"paths from the environment": {
-			env:  map[string]string{"MINKE_APP_PATH": "/dev/../app", "MINKE_DB_SUBPATH": "data/db", "MINKE_CLAUDE_COMMAND": "/bin/claude"},
-			want: Config{Addr: "127.0.0.1:0", AppPath: "/app", DBSubpath: "data/db", ClaudeCommand: "/bin/claude"},
+			env:  map[string]string{"MINKE_APP_PATH": "/dev/../app", "MINKE_DB_SUBPATH": "data/db", "MINKE_CLAUDE_COMMAND": "/bin/claude", "MINKE_GH_COMMAND": "/bin/gh"},
+			want: Config{Addr: "127.0.0.1:0", AppPath: "/app", DBSubpath: "data/db", ClaudeCommand: "/bin/claude", GHCommand: "/bin/gh"},
 		},
 		"a flag beats the environment": {
 			args: []string{"--app-path", "/flag", "--db-subpath", "store"},
 			env:  map[string]string{"MINKE_APP_PATH": "/env", "MINKE_DB_SUBPATH": "env"},
-			want: Config{Addr: "127.0.0.1:0", AppPath: "/flag", DBSubpath: "store", ClaudeCommand: "claude"},
+			want: Config{Addr: "127.0.0.1:0", AppPath: "/flag", DBSubpath: "store", ClaudeCommand: "claude", GHCommand: "gh"},
 		},
 		"a file with Claude's token": {
 			env:  map[string]string{"MINKE_APP_PATH": "/minke", "MINKE_CLAUDE_TOKEN_FILE": "/home/claude-token"},

@@ -7,7 +7,8 @@ import type {
   Commit,
   FeedbackItem,
   Message,
-  PullItem,
+  ReviewChecks,
+  ReviewItem,
   RestingState,
   Sandbox,
   SampleSession,
@@ -33,8 +34,8 @@ const agent = (...parts: (AgentPart | string)[]): Message => ({
   kind: 'agent',
   parts: parts.map((part) => (typeof part === 'string' ? { kind: 'text', text: part } : part))
 })
-const merged = (pr: number): RestingState => ({ kind: 'merged', pr })
-const review = (pr: number): RestingState => ({ kind: 'review', pr })
+const merged = (number: number): RestingState => ({ kind: 'merged', reference: `#${number}` })
+const review = (number: number): RestingState => ({ kind: 'review', reference: `#${number}` })
 const edited = (files: number, added: number, removed: number): RestingState => ({
   kind: 'uncommitted',
   files,
@@ -104,9 +105,9 @@ const FEEDBACK: FeedbackItem[] = [
   }
 ]
 
-const REVIEW: PullItem[] = [
+const REVIEW: ReviewItem[] = [
   {
-    id: 1,
+    id: '1',
     kind: 'comment',
     from: 'priya-n',
     when: '18m ago',
@@ -115,7 +116,7 @@ const REVIEW: PullItem[] = [
     text: 'A deleted customer gets an empty list here. Should that be a 404?'
   },
   {
-    id: 2,
+    id: '2',
     kind: 'comment',
     from: 'tomasz-k',
     when: '6m ago',
@@ -125,9 +126,9 @@ const REVIEW: PullItem[] = [
   }
 ]
 
-const WEBHOOK_REVIEW: PullItem[] = [
+const WEBHOOK_REVIEW: ReviewItem[] = [
   {
-    id: 1,
+    id: '1',
     kind: 'comment',
     from: 'priya-n',
     when: 'just now',
@@ -136,7 +137,7 @@ const WEBHOOK_REVIEW: PullItem[] = [
     text: 'Some endpoints send Retry-After with a 429. Can we wait that long when it is longer than our own delay?'
   },
   {
-    id: 2,
+    id: '2',
     kind: 'comment',
     from: 'tomasz-k',
     when: 'just now',
@@ -145,7 +146,7 @@ const WEBHOOK_REVIEW: PullItem[] = [
     text: 'nextAttempt looks rows up by event. This needs an index or it scans the table.'
   },
   {
-    id: 3,
+    id: '3',
     kind: 'check',
     from: 'lint',
     when: 'just now',
@@ -186,22 +187,26 @@ const scripts = (): Record<string, Script> => ({
   }
 })
 
+const PASSED: ReviewChecks = { running: 0, passed: 6, failed: 0 }
+
 /** A branch that leaves its session in this state. */
 function branchFor(name: string, asked: string, state: SessionState): SampleBranch {
   const branch = new SampleBranch(name.toLowerCase())
   const rest = 'next' in state ? state.next : state
   if (rest.kind === 'uncommitted')
     branch.files = unknownChanges(rest.files, rest.added, rest.removed)
-  if (!['pushed', 'review', 'approved', 'merged'].includes(rest.kind)) return branch
+  if (!['pushed', 'review', 'merged'].includes(rest.kind)) return branch
   branch.commits = [commit(`${name}: ${asked.split(/[.,?]/)[0]}`, 3, 64, 12)]
   branch.remote = branch.commits
-  if ('pr' in rest)
-    branch.pr = {
-      number: rest.pr,
+  if ('reference' in rest)
+    branch.review = {
+      reference: rest.reference,
+      host: 'GitHub',
       title: branch.commits[0]!.subject,
       draft: false,
-      state: rest.kind === 'merged' || rest.kind === 'approved' ? rest.kind : 'open',
-      checks: 'passed',
+      state: rest.kind === 'merged' ? 'merged' : 'open',
+      awaited: true,
+      checks: PASSED,
       items: rest.kind === 'review' && rest.comments ? REVIEW : []
     }
   return branch
@@ -256,12 +261,14 @@ function dress(sessions: SampleSession[]): void {
   const addressed = get('tidepool-web/TID-56').branch
   addressed.commits = [commit('TID-56: Show units on chart labels', 2, 33, 9)]
   addressed.remote = addressed.commits
-  addressed.pr = {
-    number: 84,
+  addressed.review = {
+    reference: '#84',
+    host: 'GitHub',
     title: 'TID-56: Show units on chart labels',
     draft: false,
     state: 'open',
-    checks: 'passed',
+    awaited: true,
+    checks: PASSED,
     items: [{ ...REVIEW[1]!, text: 'Put a space before the unit.', when: '2h ago', sent: true }]
   }
 }
@@ -281,7 +288,7 @@ const rows = (now: number): Record<string, Row[]> => ({
     [
       'HAR-138',
       0.01,
-      { kind: 'review', pr: 214, comments: 2 },
+      { kind: 'review', reference: '#214', comments: 2 },
       "Add an endpoint that lists a customer's invoices, newest first, 50 to a page.",
       'Added `GET /invoices` with cursor paging. 22 tests pass.',
       { tokens: 288 }
@@ -330,7 +337,11 @@ const rows = (now: number): Record<string, Row[]> => ({
           agent(
             'Limits now count per API key. Requests over the limit get a 429 with `Retry-After`.'
           ),
-          { kind: 'feedback', pr: 216, items: FEEDBACK },
+          {
+            kind: 'feedback',
+            text: 'Address this feedback on review #216',
+            items: FEEDBACK
+          },
           agent('Each key can now have its own limit, and the console statement is gone.')
         ]
       }

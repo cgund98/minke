@@ -26,9 +26,10 @@ export type RestingState =
   | { kind: 'moved'; by: string }
   | { kind: 'pushed' }
   /** `comments` and `failed` checks that Claude has not been sent. */
-  | { kind: 'review'; pr: number; comments?: number; failed?: number }
-  | { kind: 'approved'; pr: number }
-  | { kind: 'merged'; pr: number }
+  | { kind: 'review'; reference: string; comments?: number; failed?: number }
+  /** Nothing is left to do here. The rest happens on the host, such as GitHub. */
+  | { kind: 'ready'; reference: string; host: string; approved: boolean }
+  | { kind: 'merged'; reference: string }
   /** The sandbox did not come up, or ran out of memory. */
   | { kind: 'broken'; problem: 'setup' | 'memory' }
 
@@ -61,9 +62,12 @@ export type AgentPart =
 export interface FeedbackItem {
   kind: 'comment' | 'check'
   from: string
-  file: string
-  line: number
+  /** Missing for a remark about everything, and the line for one about older code. */
+  file?: string
+  line?: number
   text: string
+  /** The end of what a failed check wrote. */
+  output?: string
 }
 
 /** A run of lines in a diff, each starting with a space, '+' or '-'. */
@@ -125,6 +129,29 @@ export interface Commit extends CommitMessage {
   files: FileChange[]
   /** Set when someone else made it. */
   by?: string
+  /** The branch has a newer version of it, such as after a rebase. Only for commits on origin. */
+  older?: boolean
+}
+
+/** What Undo takes back. */
+export interface Undoable {
+  what: string
+  /** The commit that has the button. Without one, the source branch has it. */
+  commit?: string
+}
+
+/** A rebase, or a change of a commit, that waits at a conflict. */
+export interface Paused {
+  /** What was asked for, such as "rebase" or "move". */
+  what: string
+  /** The branch that it goes onto. Empty if only the branch's own commits change. */
+  base: string
+  /** The commit that conflicts. */
+  commit: string
+  /** Files that still have a conflict. Without any, it can go on. */
+  files: string[]
+  number: number
+  total: number
 }
 
 export type GitProblem =
@@ -133,28 +160,49 @@ export type GitProblem =
   /** Someone else has pushed. `conflict` says why their commits could not be brought in. */
   | { kind: 'moved'; commits: Commit[]; conflict?: string }
   /** Git or origin refused. The person can go on as before. */
-  | { kind: 'failed'; message: string; output?: string }
+  /** `files` have conflict markers now, after a rebase that is done. */
+  | { kind: 'failed'; message: string; output?: string; files?: string[] }
 
-/** Feedback on a pull request. */
-export interface PullItem extends FeedbackItem {
-  id: number
+/** Feedback on a code review. */
+export interface ReviewItem extends FeedbackItem {
+  id: string
   when: string
   sent?: boolean
+  /** Its author does not belong to the project. Anyone can comment on a public repository. */
+  outside?: boolean
 }
 
-export interface PullRequest {
-  number: number
+export interface ReviewChecks {
+  running: number
+  passed: number
+  failed: number
+  /** None has reported on the newest commit yet. */
+  waiting?: boolean
+  /** What the failed ones are called. */
+  failing?: string[]
+}
+
+export interface CodeReview {
+  /** As its host writes it, such as "#219". */
+  reference: string
+  /** What the host is called, such as "GitHub". */
+  host: string
   title: string
   draft: boolean
-  state: 'open' | 'approved' | 'merged'
-  checks: 'running' | 'failed' | 'passed'
-  items: PullItem[]
+  state: 'open' | 'approved' | 'merged' | 'closed'
+  /** Whether somebody has to review it. */
+  awaited: boolean
+  checks: ReviewChecks
+  /** What keeps the host from merging it, and a rebase solves. */
+  needsRebase?: 'conflicts' | 'behind'
+  items: ReviewItem[]
 }
 
 export type Message =
   /** `note` says why Claude does not have it yet. */
   | { kind: 'user'; text: string; files: Attachment[]; note?: string }
-  | { kind: 'feedback'; pr: number; items: FeedbackItem[] }
+  /** Feedback on a code review, under the person's own words. */
+  | { kind: 'feedback'; text: string; items: FeedbackItem[]; note?: string }
   | { kind: 'agent'; parts: AgentPart[] }
   /** Something the person did that is not a message, such as allowing a command. */
   | { kind: 'record'; text: string; code?: string }

@@ -12,8 +12,8 @@ import (
 const (
 	filesOpen     = "\n\n<attached-files>\n"
 	filesClose    = "\n</attached-files>"
-	feedbackOpen  = "\n\n<pr-feedback>\n"
-	feedbackClose = "\n</pr-feedback>"
+	feedbackOpen  = "\n\n<review-feedback>\n"
+	feedbackClose = "\n</review-feedback>"
 	noteOpen      = "\n\n<minke-note>\n"
 	noteClose     = "\n</minke-note>"
 	continueText  = "<minke-continue>Continue.</minke-continue>"

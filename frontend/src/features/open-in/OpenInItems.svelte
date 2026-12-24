@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DropdownMenu } from 'bits-ui'
+  import { canOpenApps } from '../../infra/shell'
   import { APP_NAMES, type AppId } from '../../state/installed-apps.svelte'
 
   /** The part of a menu that opens something in another app. */
@@ -15,5 +16,10 @@
       </DropdownMenu.Item>
     {/each}
   </DropdownMenu.Group>
+  <DropdownMenu.Separator class="separator" />
+{:else if !canOpenApps()}
+  <DropdownMenu.Item class="item" disabled>
+    <span>Open in…</span> <small>Desktop app only</small>
+  </DropdownMenu.Item>
   <DropdownMenu.Separator class="separator" />
 {/if}

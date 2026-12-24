@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen } from '@testing-library/svelte'
 import { tick } from 'svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { LiveFile, POLL_MS } from '../../state/live-file.svelte'
@@ -16,7 +16,7 @@ beforeEach(async () => {
   text = 'one'
   sidebar = new Sidebar()
   const file = new LiveFile(read)
-  const session = { sidebar, branch: { all: [] }, file: () => file }
+  const session = { info: { folder: '/w' }, sidebar, branch: { all: [] }, file: () => file }
   render(LiveFileWindow, { session: session as unknown as LiveSession, path: 'a.ts' })
   await settle()
 })
@@ -45,4 +45,12 @@ test('a link to a line reads the file before it scrolls', async () => {
   await settle()
   expect(screen.getByText('three')).toBeTruthy()
   expect(sidebar.place).toBeUndefined()
+})
+
+test('a browser says that it cannot open the file in an app', async () => {
+  await fireEvent.keyDown(screen.getByRole('button', { name: 'File actions' }), { key: 'Enter' })
+  await settle()
+  const item = screen.getByRole('menuitem', { name: /^Open in…/ })
+  expect(item.getAttribute('aria-disabled')).toBe('true')
+  expect(item.textContent).toContain('Desktop app only')
 })

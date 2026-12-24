@@ -71,7 +71,7 @@ Archiving a session leaves its worktree as it is.
 
 ## Open in another app
 
-**Open in** starts another app with the worktree. It is in the session menu and in the [Environment window](sandbox.md#the-environment-window), while the worktree is `ready`. The [menu of a file](files.md#actions) opens that file in an editor, in the window of its worktree. All of them are only in the desktop app: a browser cannot start apps.
+**Open in** starts another app with the worktree. It is in the session menu and in the [Environment window](sandbox.md#the-environment-window), while the worktree is `ready`. The [menu of a file](files.md#actions) opens that file in an editor, in the window of its worktree. All of them work only in the desktop app: a browser cannot start apps. There, both menus show a grayed-out item instead, and the Environment window shows nothing.
 
 | App | Found by |
 | --- | --- |

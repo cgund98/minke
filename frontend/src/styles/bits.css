@@ -61,6 +61,11 @@
   color: var(--text);
 }
 
+.item[data-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+
 .item.danger {
   color: var(--error);
 }

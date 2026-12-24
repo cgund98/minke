@@ -134,7 +134,7 @@ func TestDelete(t *testing.T) {
 	next := w.service(t)
 	require.NoError(t, next.Repair(t.Context()))
 	next.deletions.Wait()
-	assert.Equal(t, []string{"sandbox delete", "worktree remove", "delete attachments", "delete session"}, slices.DeleteFunc(w.calls, func(call string) bool { return call == "start worktrees" }))
+	assert.Equal(t, []string{"sandbox delete", "worktree remove", "delete attachments", "delete agent settings", "delete session"}, slices.DeleteFunc(w.calls, func(call string) bool { return call == "start worktrees" }))
 	assert.Empty(t, w.sessions)
 }
 
@@ -148,7 +148,7 @@ func TestDeleteStopsEverythingFirst(t *testing.T) {
 	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalDiscard))
 	s.deletions.Wait()
 
-	assert.Equal(t, []string{"mark deleting", "remove agent", "sandbox delete", "worktree discard", "delete attachments", "delete session"}, w.calls)
+	assert.Equal(t, []string{"mark deleting", "remove agent", "sandbox delete", "worktree discard", "delete attachments", "delete agent settings", "delete session"}, w.calls)
 }
 
 func TestDeleteIsRefusedWhenSomethingWouldBeLost(t *testing.T) {
@@ -297,7 +297,7 @@ func TestStoppingTheSandboxHoldsTheMessagesFirst(t *testing.T) {
 	_, err = s.SandboxStatus(t.Context(), "s2")
 	require.ErrorIs(t, err, ErrNotFound)
 
-	assert.Equal(t, []string{"hold messages", "sandbox stop", "sandbox start"}, w.calls)
+	assert.Equal(t, []string{"hold messages", "sandbox stop", "sandbox start", "sandbox started"}, w.calls)
 }
 
 func newWorkspace(w *world) *Workspace {
@@ -305,7 +305,7 @@ func newWorkspace(w *world) *Workspace {
 		Folder: "/work/trees/one", Registration: "/work/.git/worktrees/one",
 	}}
 	return NewWorkspace(WorkspaceOptions{
-		Repository: repository{w}, Projects: projects{}, Worktrees: worktrees{w}, Configs: w, AgentFiles: w, Files: w, Git: w,
+		Repository: repository{w}, Projects: projects{}, Worktrees: worktrees{w}, Configs: w, AgentFiles: w, Files: w, Git: w, GitFiles: w,
 	})
 }
 
@@ -343,6 +343,7 @@ func TestWorkspaceInAContainer(t *testing.T) {
 	assert.Equal(t, []string{"make"}, setup)
 	assert.Contains(t, spec.Mounts, sandbox.Mount{Purpose: "Git history", Source: "/work/.git", Target: "/work/.git", ReadOnly: true})
 	assert.Contains(t, spec.Env, "FOR=s1/work")
+	assert.Contains(t, spec.Env, "SHARED=true")
 	assert.Equal(t, []string{"copy [.env] from /work to /work/trees/one"}, w.calls)
 
 	for _, step := range []string{"config", "secrets", "prepare agent"} {
@@ -356,6 +357,24 @@ func TestWorkspaceInAContainer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.RuntimeDocker, spec.Runtime, "it never loses its isolation")
 	assert.Equal(t, "app:1", spec.Image)
+}
+
+func TestWorkspaceInAVM(t *testing.T) {
+	w := newWorld()
+	workspace := newWorkspace(w)
+	w.config = sandboxconfig.Config{Image: "app:1", VMImage: "vm:1", Runtime: sandbox.RuntimeDocker}
+	spec, _, err := workspace.Plan(t.Context(), "s1", sandbox.RuntimeMicroVM)
+	require.NoError(t, err)
+	assert.Equal(t, sandbox.RuntimeMicroVM, spec.Runtime)
+	assert.Equal(t, "vm:1", spec.Image)
+	assert.Contains(t, spec.Env, "SHARED=false")
+
+	w.calls = nil
+	for _, runtime := range []sandbox.RuntimeName{sandbox.RuntimeDocker, sandbox.RuntimeHost, sandbox.RuntimeMicroVM} {
+		require.NoError(t, workspace.BeforeStart(t.Context(), "s1", runtime))
+		require.NoError(t, workspace.AfterStop(t.Context(), "s1", runtime))
+	}
+	assert.Equal(t, []string{"lock /work/trees/one", "unlock /work/trees/one"}, w.calls, "only a VM needs it")
 }
 
 func TestAddRefusesUnusableSandboxSettings(t *testing.T) {

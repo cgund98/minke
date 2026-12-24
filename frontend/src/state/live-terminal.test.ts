@@ -222,6 +222,26 @@ test('after input that nobody reads, only Ctrl+C goes on', async () => {
   expect(terminal.lost).toBe(false)
 })
 
+test('after earlier input that nobody read, what follows goes on, but not the rest of a paste', async () => {
+  send('replayed')
+  await settle()
+  let refuse!: () => void
+  const refused = { type: 'x#earlier-input-not-read', detail: 'nobody read it', status: 409 }
+  answer = (name) =>
+    name === 'POST /input'
+      ? new Promise((resolve) => (refuse = () => resolve(Response.json(refused, { status: 409 }))))
+      : undefined
+  const piece = 512 * 1024
+  type('a'.repeat(piece) + 'rest')
+  type('ls')
+  await settle()
+  answer = () => undefined
+  refuse()
+  await settle()
+  expect(typed()).toEqual(['a'.repeat(piece), 'ls'])
+  expect(terminal.lost).toBe(false)
+})
+
 test('keeps its shell while no window shows it', async () => {
   leave()
   await vi.advanceTimersByTimeAsync(10 * RETRY_MS)

@@ -131,7 +131,8 @@ func (c *Controller) toSession(s session.Listed) apiv1.Session {
 	return apiv1.Session{
 		ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Folder: s.Folder(), Archived: s.Archived, CreatedAt: s.CreatedAt,
 		Branch: s.Worktree.Branch, BaseBranch: s.Worktree.BaseBranch, Worktree: ToWorktreeStatus(s.Overview),
-		Isolated:   s.Isolated,
+		Isolated:   s.Runtime != "" && s.Runtime.Isolated(),
+		Runtime:    string(s.Runtime),
 		CodeReview: ToCodeReviewSummary(c.reviews.Summary(s.ID)),
 		Terminals:  terminals,
 	}
@@ -162,7 +163,7 @@ func toSandboxDetails(d session.SandboxDetails) apiv1.SandboxDetails {
 		RuntimeName: d.RuntimeName, Name: d.Name, Image: d.Spec.Image,
 		MemoryLimitMB: d.Spec.MemoryMB, CPUs: d.Spec.CPUs,
 		Ports: []apiv1.SandboxPort{}, Mounts: []apiv1.SandboxMount{}, Setup: []apiv1.SetupCommand{},
-		Settings: string(d.Settings), SettingsProblem: d.SettingsProblem,
+		Settings: string(d.Settings), SettingsProblem: d.SettingsProblem, DockerProblem: d.DockerProblem,
 	}
 	if d.Name != "" { // Otherwise it is Minke's own, and nobody can look for it.
 		details.ID = d.ID
@@ -192,8 +193,8 @@ func toSandboxDetails(d session.SandboxDetails) apiv1.SandboxDetails {
 // ToSandboxState returns the public form of a sandbox's status.
 func ToSandboxState(s sandbox.Status) apiv1.SandboxState {
 	state := apiv1.SandboxState{
-		Elsewhere: s.Elsewhere,
-		Phase:     string(s.Phase), Operation: string(s.Operation), Stage: string(s.Stage),
+		Elsewhere: s.Elsewhere, Reason: s.Reason,
+		Phase: string(s.Phase), Operation: string(s.Operation), Stage: string(s.Stage),
 		StopCause: string(s.StopCause), Runtime: string(s.Runtime), Isolated: s.Runtime.Isolated(),
 	}
 	if !s.Since.IsZero() {

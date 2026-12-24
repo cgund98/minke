@@ -22,13 +22,13 @@ import (
 	"github.com/cgund98/minke/backend/api/v1/sessions"
 )
 
-// buildImage puts this test binary, as Claude's CLI, into the image that
-// MINKE_TEST_DOCKER_IMAGE names. It pulls nothing.
-func buildImage(t *testing.T) string {
+// buildImage puts this test binary, as Claude's CLI, into the image that a variable names.
+// It pulls nothing.
+func buildImage(t *testing.T, variable string) string {
 	t.Helper()
-	base := os.Getenv("MINKE_TEST_DOCKER_IMAGE")
+	base := os.Getenv(variable)
 	if base == "" {
-		t.Skip("set MINKE_TEST_DOCKER_IMAGE to an image with git")
+		t.Skip("set " + variable + " to an image with git")
 	}
 	run := func(env []string, name string, args ...string) string {
 		command := exec.CommandContext(t.Context(), name, args...)
@@ -42,33 +42,138 @@ func buildImage(t *testing.T) string {
 	run([]string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + architecture}, "go", "test", "-c", "-o", filepath.Join(folder, "claude"), ".")
 	require.NoError(t, os.WriteFile(filepath.Join(folder, "Dockerfile"),
 		[]byte("FROM "+base+"\nENV "+fakeClaudeVariable+"=1\nRUN rm -f /usr/local/bin/claude\nCOPY claude /usr/local/bin/claude\n"), 0o600))
-	image := "minke-test-" + strings.ToLower(uuid.NewString())
+	image := "minke-test-" + strings.ToLower(uuid.NewString()) + ":1"
 	run(nil, "docker", "build", "-q", "--pull=false", "-t", image, folder)
 	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", image).Run() }) //nolint:usetesting // The test's context has ended.
 	return image
 }
 
+// isolatingRuntime is what differs between containers and VMs for the test of an agent.
+type isolatingRuntime struct {
+	name  string // In the settings.
+	image string
+	env   []string // Of the API.
+	// inspect prints all that the runtime tells about a sandbox.
+	inspect func(name string) (string, error)
+	// list prints the sandboxes of the session, and only those that run, if wanted.
+	list func(onlyRunning bool) (string, error)
+}
+
 func TestAgentInAContainer(t *testing.T) {
-	image := buildImage(t)
+	image := buildImage(t, "MINKE_TEST_DOCKER_IMAGE")
+	docker := func(args ...string) (string, error) {
+		out, err := exec.Command("docker", args...).CombinedOutput() //nolint:usetesting // Also at the end of the test.
+		return strings.TrimSpace(string(out)), err
+	}
+	t.Cleanup(func() {
+		if ids, _ := docker("ps", "-aq", "--filter", "label=dev.minke.id=s1"); ids != "" {
+			_, _ = docker(append([]string{"rm", "-f"}, strings.Fields(ids)...)...)
+		}
+	})
+	testIsolatedAgent(t, isolatingRuntime{
+		name: "docker", image: image, env: []string{"DOCKER_HOST=" + os.Getenv("DOCKER_HOST")},
+		inspect: func(name string) (string, error) { return docker("inspect", name) },
+		list: func(onlyRunning bool) (string, error) {
+			if onlyRunning {
+				return docker("ps", "-q", "--filter", "label=dev.minke.id=s1")
+			}
+			return docker("ps", "-aq", "--filter", "label=dev.minke.id=s1")
+		},
+	})
+}
+
+type msbCommand func(args ...string) (string, error)
+
+// microsandboxProgram returns where VMs are kept, and how to call the program that runs them.
+func microsandboxProgram(t *testing.T) (home string, msb msbCommand) {
+	t.Helper()
+	home = os.Getenv("MINKE_MICROSANDBOX_HOME")
+	if home == "" {
+		userHome, err := os.UserHomeDir()
+		require.NoError(t, err)
+		home = filepath.Join(userHome, ".minke", "microsandbox")
+	}
+	programs, err := filepath.Glob(filepath.Join(home, "runtime", "*", "msb"))
+	require.NoError(t, err)
+	require.NotEmpty(t, programs, "make microvm-runtime")
+	return home, func(args ...string) (string, error) {
+		c := exec.Command(programs[len(programs)-1], args...) //nolint:gosec,usetesting // Also at the end of the test.
+		c.Env = []string{"HOME=" + home, "MSB_HOME=" + home, "PATH=/usr/bin:/bin"}
+		out, err := c.CombinedOutput()
+		return strings.TrimSpace(string(out)), err
+	}
+}
+
+// loadForVMs gives an image of Docker's to microsandbox, unless that has it.
+func loadForVMs(t *testing.T, msb msbCommand, image string) {
+	t.Helper()
+	if _, err := msb("image", "inspect", image); err == nil {
+		return
+	}
+	saved := filepath.Join(t.TempDir(), "image.tar")
+	out, err := exec.CommandContext(t.Context(), "docker", "save", "-o", saved, image).CombinedOutput()
+	require.NoError(t, err, string(out))
+	printed, err := msb("load", "--quiet", "--tag", image, "--input", saved)
+	require.NoError(t, err, printed)
+}
+
+// removeVMs removes those of sessions that no person has, and their disks.
+func removeVMs(msb msbCommand, sessions ...string) {
+	for _, id := range sessions {
+		if names, _ := msb("list", "--quiet", "--label", "dev.minke.id="+id); names != "" {
+			_, _ = msb(append([]string{"remove", "--force"}, strings.Fields(names)...)...)
+		}
+		volumes, _ := msb("volume", "list", "--quiet")
+		for _, name := range strings.Fields(volumes) {
+			if strings.Contains(name, "."+id+".") {
+				_, _ = msb("volume", "remove", name)
+			}
+		}
+	}
+}
+
+func TestAgentInAVM(t *testing.T) {
+	image := buildImage(t, "MINKE_TEST_MICROVM_IMAGE")
+	home, msb := microsandboxProgram(t)
+	loadForVMs(t, msb, image)
+	list := func(onlyRunning bool) (string, error) {
+		args := []string{"list", "--quiet", "--label", "dev.minke.id=s1"}
+		if onlyRunning {
+			args = append(args, "--running")
+		}
+		return msb(args...)
+	}
+	t.Cleanup(func() {
+		removeVMs(msb, "s1")
+		printed, err := msb("image", "remove", "--force", image)
+		assert.NoError(t, err, printed)
+	})
+	testIsolatedAgent(t, isolatingRuntime{
+		name: "microvm", image: image, env: []string{"MINKE_MICROSANDBOX_HOME=" + home},
+		inspect: func(name string) (string, error) { return msb("inspect", name, "--format", "json") },
+		list:    list,
+	})
+	volumes, err := msb("volume", "list")
+	require.NoError(t, err)
+	assert.NotContains(t, volumes, ".s1.", "its disk is gone with the session")
+}
+
+func testIsolatedAgent(t *testing.T, runtime isolatingRuntime) {
+	t.Helper()
+	image := runtime.image
 	appPath, tokens := t.TempDir(), t.TempDir()
 	tokenFile := filepath.Join(tokens, "claude-token")
 	const secret = "fake-token-3141592"
 	require.NoError(t, os.WriteFile(tokenFile, []byte(secret+"\n"), 0o600))
-	env := []string{"DOCKER_HOST=" + os.Getenv("DOCKER_HOST"), "MINKE_CLAUDE_TOKEN_FILE=" + tokenFile}
+	env := append(runtime.env, "MINKE_CLAUDE_TOKEN_FILE="+tokenFile)
 	s := startServerIn(t, appPath, env...)
 	s.useContainers(t)
-	t.Cleanup(func() {
-		out, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=dev.minke.id=s1").Output() //nolint:usetesting // As above.
-		if ids := strings.Fields(string(out)); len(ids) > 0 {
-			_ = exec.Command("docker", append([]string{"rm", "-f"}, ids...)...).Run() //nolint:gosec,usetesting // As above.
-		}
-	})
 
 	folder := newRepository(t)
 	require.NoError(t, os.WriteFile(filepath.Join(folder, ".env.local"), []byte("LOCAL=1\n"), 0o600))
 	path := "/api/v1/projects/" + s.openProject(t, folder).ID + "/sandbox-config"
 	settings := projects.SandboxSettings{
-		Image: &image, MemoryMB: new(512), CPUs: new(1), Env: map[string]string{"FROM_FILE": "yes"},
+		Image: &image, Runtime: &runtime.name, MemoryMB: new(512), CPUs: new(1), Env: map[string]string{"FROM_FILE": "yes"},
 		Copy: []string{".env.local"}, Setup: []string{`echo "setup ${CLAUDE_CODE_OAUTH_TOKEN:-without a token}" > ~/setup`},
 	}
 	config := decode[projects.SandboxConfig](t, s.do(t, http.MethodPut, path, projects.SandboxConfigChange{Settings: settings}, nil), http.StatusOK)
@@ -142,7 +247,8 @@ func TestAgentInAContainer(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, reached.Body.Close())
 	assert.Equal(t, "from inside", string(body))
-	assert.Equal(t, "minke-s1-g1", details.Name)
+	assert.Regexp(t, "^minke-([a-z0-9]{8}-)?s1-g1$", details.Name)
+	assert.Empty(t, details.DockerProblem)
 	assert.Equal(t, 512, details.MemoryLimitMB)
 	assert.Positive(t, *details.MemoryUsedMB)
 	assert.Equal(t, "current", details.Settings)
@@ -150,9 +256,9 @@ func TestAgentInAContainer(t *testing.T) {
 	assert.Contains(t, details.Mounts, sessions.SandboxMount{Purpose: "Worktree", Path: worktree, Access: "write"})
 
 	// The token is where only the agent sees it.
-	inspected, err := exec.CommandContext(t.Context(), "docker", "inspect", "minke-s1-g1").CombinedOutput()
-	require.NoError(t, err, string(inspected))
-	assert.NotContains(t, string(inspected), secret)
+	inspected, err := runtime.inspect(details.Name)
+	require.NoError(t, err, inspected)
+	assert.NotContains(t, inspected, secret)
 	assert.NotContains(t, s.log(t), secret)
 	database, err := os.ReadFile(filepath.Join(appPath, "db/minke.db"))
 	require.NoError(t, err)
@@ -169,7 +275,8 @@ func TestAgentInAContainer(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.status, string(res.body))
 	assert.Equal(t, "changed", ask("echo $FROM_FILE"))
 	assert.Contains(t, w.texts(), "Linux "+worktree+" yes")
-	assert.Error(t, exec.CommandContext(t.Context(), "docker", "inspect", "minke-s1-g1").Run(), "the old one is gone")
+	_, err = runtime.inspect(details.Name)
+	require.Error(t, err, "the old one is gone")
 
 	// Edited by hand: nothing runs until somebody approves it.
 	res = s.do(t, http.MethodPost, session+"/sandbox/stop", nil, nil)
@@ -202,15 +309,15 @@ func TestAgentInAContainer(t *testing.T) {
 	s.send(t, `{"event":"shutdown"}`)
 	s.waitForCleanExit(t)
 	assert.Less(t, time.Since(begin), 6*time.Second)
-	running, err := exec.CommandContext(t.Context(), "docker", "ps", "-q", "--filter", "label=dev.minke.id=s1").Output()
+	running, err := runtime.list(true)
 	require.NoError(t, err)
-	assert.Empty(t, string(running))
+	assert.Empty(t, running)
 	s = startServerIn(t, appPath, env...)
 	s.useContainers(t)
 	assert.Equal(t, "twice", ask("echo $FROM_FILE"))
 	require.Equal(t, http.StatusNoContent, s.do(t, http.MethodDelete, session+"?worktree=discard", nil, nil).status)
 	require.Eventually(t, func() bool {
-		left, err := exec.CommandContext(t.Context(), "docker", "ps", "-aq", "--filter", "label=dev.minke.id=s1").Output()
-		return err == nil && len(left) == 0
+		left, err := runtime.list(false)
+		return err == nil && left == ""
 	}, 10*time.Second, 100*time.Millisecond)
 }

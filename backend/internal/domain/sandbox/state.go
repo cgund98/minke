@@ -43,6 +43,7 @@ const (
 	CauseOutside StopCause = "outside" // Something other than Minke ended it.
 	CauseRuntime StopCause = "runtime" // The runtime went away under it.
 	CauseMemory  StopCause = "out_of_memory"
+	CauseIdle    StopCause = "idle" // Nobody has used it for a while.
 )
 
 // Record is the stored row. It is written before the runtime is called, so
@@ -175,6 +176,8 @@ type Status struct {
 	// Elsewhere means that it is unavailable because another daemon answers than the one
 	// that has it. A rebuild makes a new one here.
 	Elsewhere bool
+	// Reason says why it is unavailable.
+	Reason string
 }
 
 // DeriveStatus alone decides what the user sees. It is never stored.
@@ -188,7 +191,7 @@ func DeriveStatus(r Record, h Health) Status {
 	case r.DeletedAt != nil:
 		return is(PhaseDeleting, *r.DeletedAt)
 	case !h.Up, r.Instance != "" && r.Instance != h.Info.Instance:
-		st.Elsewhere = h.Up
+		st.Elsewhere, st.Reason = h.Up, h.Reason
 		return is(PhaseUnavailable, h.Since)
 	case r.Operation != nil:
 		st.Operation, st.Stage = r.Operation.Kind, r.Operation.Stage

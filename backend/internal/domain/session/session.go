@@ -80,11 +80,17 @@ type Agents interface {
 	AddSession(id string)
 	RemoveSession(ctx context.Context, id string) error
 	PrepareSandboxStop(ctx context.Context, id string) error
+	SandboxStarted(ctx context.Context, id string) error
 }
 
 // Attachments are the copies of files that people attached to messages.
 type Attachments interface {
 	DeleteAll(sessionID string) error
+}
+
+// AgentSettings are those that the agent of one session has to itself in its sandbox.
+type AgentSettings interface {
+	DeleteSettings(sessionID string) error
 }
 
 const (
@@ -98,17 +104,18 @@ var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Service adds, changes, and deletes sessions, and stops their sandboxes.
 type Service struct {
-	repository  Repository
-	projects    Projects
-	folders     project.FolderChecker
-	configs     SandboxConfigs
-	worktrees   Worktrees
-	attachments Attachments
-	turns       *worktree.Turns
-	sandboxes   Sandboxes
-	agents      Agents
-	logger      *slog.Logger
-	deleted     func(id string)
+	repository    Repository
+	projects      Projects
+	folders       project.FolderChecker
+	configs       SandboxConfigs
+	worktrees     Worktrees
+	attachments   Attachments
+	agentSettings AgentSettings
+	turns         *worktree.Turns
+	sandboxes     Sandboxes
+	agents        Agents
+	logger        *slog.Logger
+	deleted       func(id string)
 
 	// changing lets one session be added or deleted at a time. Both are rare and
 	// short.
@@ -121,23 +128,24 @@ type Service struct {
 
 // Options is what a Service needs.
 type Options struct {
-	Repository  Repository
-	Projects    Projects
-	Folders     project.FolderChecker
-	Configs     SandboxConfigs
-	Worktrees   Worktrees
-	Attachments Attachments
-	Turns       *worktree.Turns
-	Sandboxes   Sandboxes
-	Agents      Agents
-	Logger      *slog.Logger
+	Repository    Repository
+	Projects      Projects
+	Folders       project.FolderChecker
+	Configs       SandboxConfigs
+	Worktrees     Worktrees
+	Attachments   Attachments
+	AgentSettings AgentSettings
+	Turns         *worktree.Turns
+	Sandboxes     Sandboxes
+	Agents        Agents
+	Logger        *slog.Logger
 }
 
 // NewService returns a Service.
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, attachments: opts.Attachments, turns: opts.Turns,
+		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, attachments: opts.Attachments, agentSettings: opts.AgentSettings, turns: opts.Turns,
 		sandboxes: opts.Sandboxes, agents: opts.Agents, logger: opts.Logger, ctx: ctx, cancel: cancel, deleted: func(string) {},
 	}
 }
@@ -236,7 +244,7 @@ func (s *Service) create(ctx context.Context, id string, in project.Project, nam
 		return Session{}, err // It was there when the project was opened.
 	}
 	// Now, while somebody looks, and not only when the sandbox starts.
-	if _, err := s.configs.ForProject(ctx, in); err != nil {
+	if _, err := s.configs.ForRuntime(ctx, in, ""); err != nil {
 		return Session{}, err
 	}
 	// First, because a session with this name has a branch with it too.
@@ -285,7 +293,7 @@ func (s *Service) Branches(ctx context.Context, projectID string) (names []strin
 type Listed struct {
 	Session
 	Overview worktree.Overview
-	Isolated bool // By its sandbox. This never changes.
+	Runtime  sandbox.RuntimeName // Of its sandbox. This never changes. Empty when there is none.
 }
 
 // Sessions returns all sessions, oldest first, without those being deleted.
@@ -306,10 +314,11 @@ func (s *Service) Sessions(ctx context.Context) ([]Listed, error) {
 // Describe adds what is known about the worktree and the sandbox. It never waits.
 func (s *Service) Describe(session Session) Listed {
 	status, err := s.sandboxes.Status(session.ID)
-	return Listed{
-		Session: session, Overview: s.worktrees.Overview(session.Worktree),
-		Isolated: err == nil && status.Runtime.Isolated(),
+	listed := Listed{Session: session, Overview: s.worktrees.Overview(session.Worktree)}
+	if err == nil {
+		listed.Runtime = status.Runtime
 	}
+	return listed
 }
 
 // get returns ErrNotFound also for a session that is being deleted.
@@ -370,8 +379,8 @@ func (s *Service) RestoreWorktree(ctx context.Context, id string) (Listed, error
 	return s.Describe(session), nil
 }
 
-// Delete forgets a session, with its attachments. The branch and the CLI's transcripts
-// stay. With
+// Delete forgets a session, with its attachments and its agent's settings. The branch and
+// the conversations stay. With
 // worktree.RemovalRemove, it returns a *worktree.LossesError and changes nothing when
 // something would be lost.
 //
@@ -455,7 +464,7 @@ func (s *Service) deleteEverything(ctx context.Context, session Session) error {
 	if err != nil {
 		return err
 	}
-	if err := s.attachments.DeleteAll(session.ID); err != nil {
+	if err := errors.Join(s.attachments.DeleteAll(session.ID), s.agentSettings.DeleteSettings(session.ID)); err != nil {
 		return err
 	}
 	return s.repository.Delete(ctx, session.ID)
@@ -473,7 +482,10 @@ func (s *Service) ControlSandbox(ctx context.Context, id string, kind sandbox.Co
 			return err
 		}
 	}
-	return s.sandboxes.Do(ctx, id, kind)
+	if err := s.sandboxes.Do(ctx, id, kind); err != nil || kind == sandbox.CommandStop {
+		return err
+	}
+	return s.agents.SandboxStarted(ctx, id)
 }
 
 // SandboxStatus says what the session's sandbox does.

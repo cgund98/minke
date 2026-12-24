@@ -197,6 +197,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sandbox-runtimes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Say what can run sandboxes on this computer now */
+        get: operations["list-sandbox-runtimes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -1735,6 +1752,17 @@ export interface components {
             /** @description Version of the minke-api binary */
             version: string;
         };
+        ImageArchive: {
+            /**
+             * Format: date-time
+             * @description When the file was written
+             */
+            builtAt: string;
+            /** @description Of the image: sha256 and its digest. The same image in another file has the same one */
+            id: string;
+            /** Format: int64 */
+            sizeBytes: number;
+        };
         MessageDraft: {
             /** @description The IDs of files that were copied before */
             attachments?: string[] | null;
@@ -1909,7 +1937,9 @@ export interface components {
             operation?: string;
             /** @enum {string} */
             phase: "unavailable" | "working" | "setting_up" | "setup_failed" | "failed" | "running" | "stopped" | "deleting";
-            /** @description What runs it: host, which is this computer itself, or docker */
+            /** @description Why it is unavailable, for people */
+            reason?: string;
+            /** @description What runs it: host, which is this computer itself, docker, or microvm */
             runtime: string;
             /**
              * Format: date-time
@@ -1918,7 +1948,7 @@ export interface components {
             since?: string;
             /** @description What the command is at */
             stage?: string;
-            /** @description Why it is not running */
+            /** @description Why it is not running: asked, idle, outside, runtime, or out_of_memory */
             stopCause?: string;
         };
         SandboxConfig: {
@@ -1930,9 +1960,13 @@ export interface components {
             effective?: components["schemas"]["EffectiveSandboxSettings"];
             /** @description False: every setting has its default */
             exists: boolean;
+            /** @description The image in the settings' imageArchive. Missing without one, or when it cannot be used */
+            imageArchive?: components["schemas"]["ImageArchive"];
+            /** @description A command that builds such a file, for this computer's processor */
+            imageArchiveCommand: string;
             /** @description Absolute path of the file, also when there is none */
             path: string;
-            /** @description Why the file cannot be used */
+            /** @description Why new sessions cannot start with these settings */
             problem?: string;
             /** @description Stands for the exact content. Empty without a file */
             revision: string;
@@ -1955,7 +1989,7 @@ export interface components {
             image?: string;
             /** Format: int64 */
             memoryMb?: number;
-            /** @description docker or host */
+            /** @description docker, microvm, or host */
             runtime?: string;
         };
         SandboxDefaults: {
@@ -1965,7 +1999,9 @@ export interface components {
             /** Format: int64 */
             memoryMb: number;
             /** @enum {string} */
-            runtime: "docker" | "host";
+            runtime: "docker" | "microvm" | "host";
+            /** @description The image in a VM. It is another one only when the user has named none */
+            vmImage: string;
         };
         SandboxDefaultsChange: {
             /** @description The revision that the change is based on. Empty when there was no file */
@@ -1992,6 +2028,8 @@ export interface components {
              * @description Missing: no limit
              */
             cpus?: number;
+            /** @description Why a VM that runs has no Docker of its own */
+            dockerProblem?: string;
             /** @description Its ID in the runtime */
             id?: string;
             image?: string;
@@ -2051,8 +2089,18 @@ export interface components {
              */
             outside: number;
         };
+        SandboxRuntime: {
+            available: boolean;
+            /** @description Why it cannot be used, for people */
+            reason?: string;
+            /** @enum {string} */
+            runtime: "docker" | "microvm" | "host";
+        };
+        SandboxRuntimeList: {
+            runtimes: components["schemas"]["SandboxRuntime"][];
+        };
         SandboxSettings: {
-            /** @description Folders such as ~/.cache/app that the project's sandboxes share and keep */
+            /** @description Folders such as ~/.cache/app that outlive a sandbox. The containers of a project share them, and each VM has its own */
             caches?: string[] | null;
             /** @description Files that Git ignores, copied from the project into each new worktree */
             copy?: string[] | null;
@@ -2064,12 +2112,14 @@ export interface components {
             };
             /** @description An image with git and claude in it. By default, a small one of Minke's own */
             image?: string;
+            /** @description A .tar file with an image, for VMs, where it wins over image. A path that starts at the project, or a full one */
+            imageArchive?: string;
             /**
              * Format: int64
              * @description The most memory it can use
              */
             memoryMb?: number;
-            /** @description docker, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is */
+            /** @description docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is */
             runtime?: string;
             /** @description Shell commands that run once in each new sandbox, in order */
             setup?: string[] | null;
@@ -2084,7 +2134,9 @@ export interface components {
             operation?: string;
             /** @enum {string} */
             phase: "unavailable" | "working" | "setting_up" | "setup_failed" | "failed" | "running" | "stopped" | "deleting";
-            /** @description What runs it: host, which is this computer itself, or docker */
+            /** @description Why it is unavailable, for people */
+            reason?: string;
+            /** @description What runs it: host, which is this computer itself, docker, or microvm */
             runtime: string;
             /**
              * Format: date-time
@@ -2093,7 +2145,7 @@ export interface components {
             since?: string;
             /** @description What the command is at */
             stage?: string;
-            /** @description Why it is not running */
+            /** @description Why it is not running: asked, idle, outside, runtime, or out_of_memory */
             stopCause?: string;
         };
         SearchMatch: {
@@ -2125,6 +2177,8 @@ export interface components {
             isolated: boolean;
             name: string;
             projectId: string;
+            /** @description What runs its sandbox: host, docker, or microvm. It never changes */
+            runtime?: string;
             /** @description Those that are open, by number */
             terminals: components["schemas"]["SessionTerminal"][];
             worktree: components["schemas"]["WorktreeStatus"];
@@ -2761,6 +2815,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SandboxDefaultsFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-sandbox-runtimes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxRuntimeList"];
                 };
             };
             /** @description Error */

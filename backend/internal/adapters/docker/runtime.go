@@ -21,6 +21,7 @@ import (
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
 
+	"github.com/cgund98/minke/backend/internal/adapters/guest"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 )
 
@@ -30,7 +31,6 @@ const (
 	idLabel         = "dev.minke.id"
 	generationLabel = "dev.minke.generation"
 
-	markVariable = "MINKE_PROCESS"
 	// processLimit stops a fork bomb, and no build.
 	processLimit = 2048
 	// forceTimeout is how long minke-guest tries force once the grace is over.
@@ -159,7 +159,7 @@ func containerOptions(ref sandbox.Ref, spec sandbox.Spec) client.ContainerCreate
 		Config: &container.Config{
 			Image: spec.Image, Labels: labels, Env: spec.Env, WorkingDir: spec.Dir,
 			User:       fmt.Sprintf("%d:%d", spec.User.UID, spec.User.GID),
-			Entrypoint: []string{GuestCommand, "hold"}, Cmd: []string{},
+			Entrypoint: []string{guest.Command, "hold"}, Cmd: []string{},
 			Healthcheck: &container.HealthConfig{Test: []string{"NONE"}},
 		},
 	}
@@ -236,7 +236,7 @@ func (r *Runtime) prepare(ctx context.Context, ref sandbox.Ref, found container.
 		return err
 	}
 	home := homeOf(found)
-	args := []string{GuestCommand, "prepare", strconv.Itoa(user.UID), strconv.Itoa(user.GID), home}
+	args := []string{guest.Command, "prepare", strconv.Itoa(user.UID), strconv.Itoa(user.GID), home}
 	for _, m := range found.HostConfig.Mounts {
 		if m.Type == mount.TypeVolume && strings.HasPrefix(m.Target, home+"/") {
 			args = append(args, m.Target)
@@ -393,7 +393,7 @@ func (r *Runtime) Watch(ctx context.Context, look func(id string)) error {
 // Exec implements sandbox.Runtime.
 func (r *Runtime) Exec(ctx context.Context, ref sandbox.Ref, id sandbox.ProcessID, command sandbox.Command) (sandbox.Stream, error) {
 	options := client.ExecCreateOptions{
-		WorkingDir: command.Dir, Cmd: append([]string{GuestCommand, "run"}, command.Args...), Env: append(command.Env[:len(command.Env):len(command.Env)], markVariable+"="+string(id)),
+		WorkingDir: command.Dir, Cmd: append([]string{guest.Command, "run"}, command.Args...), Env: append(command.Env[:len(command.Env):len(command.Env)], guest.ProcessVariable+"="+string(id)),
 	}
 	if size := command.Terminal; size != nil {
 		options.TTY, options.ConsoleSize = true, client.ConsoleSize{Height: uint(size.Rows), Width: uint(size.Columns)}
@@ -403,14 +403,14 @@ func (r *Runtime) Exec(ctx context.Context, ref sandbox.Ref, id sandbox.ProcessI
 			return nil, errors.New("docker: no program to run")
 		}
 		// Docker refuses a folder that is gone. minke-guest looks for itself.
-		options.WorkingDir, options.Cmd = "", []string{GuestCommand, "shell", command.Dir}
+		options.WorkingDir, options.Cmd = "", []string{guest.Command, "shell", command.Dir}
 	}
 	running, err := r.exec(ctx, ref, options)
 	if err != nil {
 		return nil, err // Not running, which would make an interface that is not nil.
 	}
 	running.askGuest = func(ctx context.Context, question string) (string, error) {
-		return r.runGuest(ctx, ref, "", []string{GuestCommand, question, string(id)}, callTimeout)
+		return r.runGuest(ctx, ref, "", []string{guest.Command, question, string(id)}, callTimeout)
 	}
 	return running, nil
 }
@@ -443,7 +443,7 @@ func (r *Runtime) exec(ctx context.Context, ref sandbox.Ref, options client.Exec
 // KillProcesses implements sandbox.Runtime. Docker has no way to end a program that it
 // started in a container, so minke-guest does it from the inside.
 func (r *Runtime) KillProcesses(ctx context.Context, ref sandbox.Ref, id sandbox.ProcessID, grace time.Duration) error {
-	_, err := r.runGuest(ctx, ref, "", []string{GuestCommand, "kill", string(id), grace.String()}, grace+forceTimeout+callTimeout)
+	_, err := r.runGuest(ctx, ref, "", []string{guest.Command, "kill", string(id), grace.String()}, grace+forceTimeout+callTimeout)
 	if err == nil || errors.Is(err, sandbox.ErrNotRunning) || errors.Is(err, sandbox.ErrNotFound) {
 		return nil // Nothing runs where nothing can.
 	}
@@ -462,3 +462,6 @@ func (r *Runtime) KillProcesses(ctx context.Context, ref sandbox.Ref, id sandbox
 	}
 	return err
 }
+
+// RemoveVolumes implements sandbox.Runtime. All volumes here are for a whole project.
+func (r *Runtime) RemoveVolumes(context.Context, string, string) error { return nil }

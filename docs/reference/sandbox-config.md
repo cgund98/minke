@@ -21,13 +21,14 @@ SHOP_MODE = "dev"
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `image` | [Minke's own](sandbox.md#the-image) | A Linux image with `/bin/sh`, `git`, and `claude` on its `PATH`. Docker pulls it when it is missing |
-| `runtime` | `"docker"` | Where new sessions work. `"host"` is this computer, in the [host sandbox](sandbox.md#the-host-sandbox), which **restricts nothing** |
+| `image` | Minke's own, for [containers](sandbox.md#the-image) or [VMs](sandbox.md#the-image-for-vms) | A Linux image with `/bin/sh`, `git`, and `claude` on its `PATH`. It is pulled when it is missing |
+| `image_archive` | None | A `.tar` file with an [image that you built](../guides/own-vm-image.md), for VMs, where it wins over `image`. A path that starts at the project, or a full one |
+| `runtime` | `"docker"` | Where new sessions work. `"microvm"` is a [VM](sandbox.md#vms), which can run Docker and does not reach servers on this computer. `"host"` is this computer, in the [host sandbox](sandbox.md#the-host-sandbox), which **restricts nothing** |
 | `memory_mb` | 4096 | From 512 to 65536. There is no swap on top |
 | `cpus` | 2 | From 1 to as many as this computer has |
 | `setup` | None | Shell commands that run in each new sandbox, in order |
 | `copy` | None | Files that Git ignores, copied from the project into the worktree when they are missing there. Each by its name: patterns do not work |
-| `caches` | None | Folders in the sandbox's home, as `~/path`. The project's sandboxes share them, and they outlive each one |
+| `caches` | None | Folders in the sandbox's home, as `~/path`. They outlive the sandbox. The project's containers share them, and each session in a VM has its own |
 | `env` | None | Variables. **Not for secrets:** the file is often committed |
 
 The defaults are `GlobalDefaults` in `backend/internal/domain/sandbox/config/settings.go`, unless the user has [others](#the-users-defaults). A setting that is unknown or out of range is an error, never ignored. `env` cannot set what Minke relies on, or anything that starts with `CLAUDE_`, `ANTHROPIC_`, or `MINKE_`: a repository could send the token elsewhere with it.
@@ -47,9 +48,9 @@ Each setting is looked up on its own: first in the project's file, then in the u
 
 Minke reads both files each time it starts a sandbox or an agent, and when a session is created. It does not watch it. Work that is under way goes on with the old settings.
 
-When the result differs from what the sandbox was made of, the sandbox is deleted and made again, and `setup` runs again. The worktree, the conversation, and the caches stay. What else was in the container is lost, and its [shells](terminal.md) end.
+When the result differs from what the sandbox was made of, the sandbox is deleted and made again, and `setup` runs again. The worktree, the conversation, and the caches stay. What else was in the sandbox is lost, except for the images and volumes of a VM's [own Docker](sandbox.md#docker-in-a-vm). Its [shells](terminal.md) end.
 
-A session stays where it began, because `runtime` only counts for new ones. One that started in a container never moves to this computer, whatever the files say later. It takes the other settings as they are. One that started on this computer stays there too.
+A session stays where it began, because `runtime` only counts for new ones. One that started in a container or VM never moves to this computer, whatever the files say later. It takes the other settings as they are. One that started on this computer stays there too.
 
 ## Approval
 
@@ -63,6 +64,21 @@ The file names an image and commands that run with the user's token of Claude in
 
 An image is approved by its name. When somebody pushes another image under the same tag, Minke does not notice. A digest, `name@sha256:…`, rules that out.
 
+An `image_archive` is approved by its path, not by what is in it, so a new build needs no approval. That is safe because only the user can put a file there. Minke refuses one that Git tracks, since a `git pull` could replace it, and one in the worktree of a session, where an agent can write.
+
+## An image from a file
+
+`image_archive` names a file that `docker save` or `docker buildx build` wrote. [The guide](../guides/own-vm-image.md) shows how to use one.
+
+- Each time the settings are read, Minke looks which image is in the file. Its name is then `minke-local/<project>:<start of the image's ID>`. So a build that changed the image makes a new VM at the next start, and one that changed nothing does not, though the file differs.
+- The ID is the digest of the image's configuration, as in `docker images`.
+- The image is imported when the VM is made, and that also removes older ones of the project that no VM uses. So one old image usually stays until the next import. The file stays too.
+- Names in the file are left out of the import. One could be that of Minke's own image, and take its place for every project.
+- A file that is missing, not complete, compressed, for another processor, or that holds several images is an error that says what to do. Minke never takes another image instead.
+- A session in Docker does not use the file. If the project names no `image` for it, it does not start.
+
+`backend/internal/adapters/imagearchive/` reads the files.
+
 ## Changes through the API
 
 | Route under `/api/v1/projects/{projectId}/` | Does |
@@ -70,6 +86,8 @@ An image is approved by its name. When somebody pushes another image under the s
 | `GET sandbox-config` | Returns what the file says, the defaults, what counts of both, and what is wrong with it |
 | `PUT sandbox-config` | Writes the file, which is created if need be |
 | `POST sandbox-config/approve` | Approves a revision |
+
+`imageArchive` in the answer is the image that was found in the file, and `imageArchiveCommand` a command that builds one.
 
 `GET` and `PUT /api/v1/sandbox-defaults` do the same for the user's defaults.
 
@@ -82,6 +100,7 @@ Lines that do not change stay as they are, with their comments. A comment on a l
 Settings edits the files through these routes: the user's defaults under **Sandbox**, and each project's file under its name.
 
 - A file that waits for approval is shown for approval first. One that cannot be used has to be fixed in an editor.
+- "A VM" cannot be chosen while this computer [cannot run any](sandbox.md#vms). The reason is beside it.
 - An empty field is not in the file, and shows the default that counts.
 - When the file has changed since it was opened, nothing is written. What was typed stays until the user discards it.
 - Closing Settings with changes that are not saved asks first.
@@ -90,7 +109,8 @@ Settings edits the files through these routes: the user's defaults under **Sandb
 
 - `backend/internal/domain/sandbox/config/` has tests for the rules, defaults, approvals, and what a sandbox is made of.
 - `backend/internal/adapters/sandboxfile/` has tests with real files: links that lead out of the project, comments, and copies.
-- `backend/tests/api/sandbox_config_test.go` covers the routes. `docker_test.go` beside it changes the settings of a running container.
+- `backend/internal/adapters/imagearchive/` has tests for each way in which Docker writes an image, and for files that cannot be used. An import into a real VM is among the [tests with VMs](../guides/testing.md#tests-with-vms).
+- `backend/tests/api/sandbox_config_test.go` covers the routes. `docker_test.go` beside it changes the settings of a running container and VM.
 - `frontend/e2e/projects.spec.ts` covers a broken file and its approval on the new-session screen.
 - `frontend/src/features/settings/sandbox-form.test.ts` and `frontend/e2e/settings.spec.ts` cover Settings, down to the file on the disk.
-- Not covered: two programs that write the file in the same instant.
+- Not covered: archives from Podman, and two programs that write the file in the same instant.

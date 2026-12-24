@@ -25,6 +25,7 @@ const (
 	claudeCommandVariable = "MINKE_CLAUDE_COMMAND"
 	claudeTokenVariable   = "MINKE_CLAUDE_TOKEN_FILE"
 	ghCommandVariable     = "MINKE_GH_COMMAND"
+	microsandboxVariable  = "MINKE_MICROSANDBOX_HOME"
 
 	defaultDBSubpath     = "db"
 	defaultClaudeCommand = "claude"
@@ -33,6 +34,8 @@ const (
 	// defaultClaudeToken is in the user's home. All copies of Minke share it.
 	defaultClaudeToken = ".minke/secrets/claude-token"
 	defaultGHCommand   = "gh"
+	// defaultMicrosandbox is in the user's home too, so that each image is there once.
+	defaultMicrosandbox = ".minke/microsandbox"
 )
 
 // Config holds the settings the process starts with.
@@ -58,6 +61,8 @@ type Config struct {
 	ClaudeTokenIsDefault bool
 	// GHCommand is the name or path of GitHub's CLI.
 	GHCommand string
+	// MicrosandboxHome is the folder of the program that runs VMs, with its images and VMs.
+	MicrosandboxHome string
 }
 
 // DBPath returns the folder that holds the database.
@@ -87,6 +92,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"absolute path of your file with a token from claude setup-token, for sandboxes (or "+claudeTokenVariable+"; ~/"+defaultClaudeToken+" by default)")
 	flags.StringVar(&cfg.GHCommand, "gh-command", cmp.Or(getenv(ghCommandVariable), defaultGHCommand),
 		"name or path of GitHub's CLI (or "+ghCommandVariable+")")
+	flags.StringVar(&cfg.MicrosandboxHome, "microsandbox-home", getenv(microsandboxVariable),
+		"absolute folder for VMs, with a short path (or "+microsandboxVariable+"; ~/"+defaultMicrosandbox+" by default)")
 	flags.Func("allow-origin", "page origin that may call the API (repeatable)", func(origin string) error {
 		if origin == "" || origin == "*" {
 			return errors.New("must be one exact origin")
@@ -123,6 +130,12 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 	if cfg.ClaudeTokenFile != "" && !filepath.IsAbs(cfg.ClaudeTokenFile) {
 		// Without the value: somebody may have put the token itself here.
 		return Config{}, errors.New("--claude-token-file: must be the absolute path of a file")
+	}
+	if home := getenv("HOME"); cfg.MicrosandboxHome == "" && home != "" {
+		cfg.MicrosandboxHome = filepath.Join(home, defaultMicrosandbox)
+	}
+	if cfg.MicrosandboxHome != "" && !filepath.IsAbs(cfg.MicrosandboxHome) {
+		return Config{}, fmt.Errorf("--microsandbox-home %q: must be an absolute path", cfg.MicrosandboxHome)
 	}
 	if cfg.Dev && len(cfg.AllowedOrigins) == 0 {
 		cfg.AllowedOrigins = []string{DevOrigin}

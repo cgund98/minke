@@ -19,6 +19,7 @@ nav = [
   ] },
   { "Guides" = [
     "guides/development.md",
+    "guides/own-vm-image.md",
     "guides/testing.md",
     "guides/documentation.md",
   ] },

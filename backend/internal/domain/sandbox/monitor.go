@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -10,6 +11,9 @@ import (
 const (
 	probeInterval = 5 * time.Second  // While the runtime is down.
 	lookInterval  = 30 * time.Second // For a hint that got lost.
+	// idleVMTimeout is how long a VM may run without a program or a connection. It gives its
+	// memory back only when it stops, and an agent's CLI ends long before.
+	idleVMTimeout = 30 * time.Minute
 )
 
 // ErrOtherInstance is a kind of unavailable: another daemon answers than the one
@@ -21,7 +25,9 @@ type backend struct {
 	name      RuntimeName
 	runtime   Runtime
 	processes *Processes
-	recheck   chan struct{} // Holds one.
+	// idleTimeout is after how long an unused sandbox stops. 0 for never.
+	idleTimeout time.Duration
+	recheck     chan struct{} // Holds one.
 
 	mu     sync.Mutex
 	health Health
@@ -40,10 +46,15 @@ func (b *backend) setHealth(info Info, err error) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if err != nil {
-		next.Info, next.Reason = b.health.Info, err.Error() // Who it was, while it is away.
+		next.Info = b.health.Info // Who it was, while it is away.
+		// People read it.
+		next.Reason = strings.TrimPrefix(err.Error(), ErrUnavailable.Error()+": ")
 	}
 	if !b.health.Since.IsZero() && b.health.Up == next.Up && b.health.Info == next.Info {
-		return false
+		if b.health.Reason == next.Reason {
+			return false
+		}
+		next.Since = b.health.Since // It is still away, only for another reason.
 	}
 	b.health = next
 	return true
@@ -141,6 +152,10 @@ func (s *Service) resumeAll(ctx context.Context, b *backend, cause StopCause) {
 		}
 		if err := b.runtime.Remove(listCtx, facts.Ref); err != nil {
 			s.logger.Warn("could not remove a sandbox without a session", "sandbox", facts.Ref.ID, "error", err)
+			continue
+		}
+		if err := b.runtime.RemoveVolumes(listCtx, s.owner, facts.Ref.ID); err != nil {
+			s.logger.Warn("could not remove the volumes of a session that is gone", "sandbox", facts.Ref.ID, "error", err)
 		}
 	}
 }

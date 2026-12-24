@@ -20,26 +20,45 @@ import (
 	"github.com/cgund98/minke/backend/api/v1/terminals"
 )
 
-// Two sessions of one project each run a server on the same port, from a terminal.
 func TestDockerTerminals(t *testing.T) {
 	image := os.Getenv("MINKE_TEST_DOCKER_IMAGE")
 	if image == "" {
 		t.Skip("set MINKE_TEST_DOCKER_IMAGE to an image with git")
 	}
-	s := startServerIn(t, t.TempDir(), "DOCKER_HOST="+os.Getenv("DOCKER_HOST"))
-	s.useContainers(t)
-	ids := []string{"terminals1", "terminals2"}
 	t.Cleanup(func() {
-		for _, id := range ids {
+		for _, id := range terminalSessions {
 			out, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=dev.minke.id="+id).Output() //nolint:gosec,usetesting // The test's context has ended.
 			if found := strings.Fields(string(out)); len(found) > 0 {
 				_ = exec.Command("docker", append([]string{"rm", "-f"}, found...)...).Run() //nolint:gosec,usetesting // As above.
 			}
 		}
 	})
+	testIsolatedTerminals(t, isolatingRuntime{name: "docker", image: image, env: []string{"DOCKER_HOST=" + os.Getenv("DOCKER_HOST")}})
+}
+
+func TestMicroVMTerminals(t *testing.T) {
+	image := os.Getenv("MINKE_TEST_MICROVM_IMAGE")
+	if image == "" {
+		t.Skip("set MINKE_TEST_MICROVM_IMAGE to an image with git")
+	}
+	home, msb := microsandboxProgram(t)
+	loadForVMs(t, msb, image)
+	t.Cleanup(func() { removeVMs(msb, terminalSessions...) })
+	testIsolatedTerminals(t, isolatingRuntime{name: "microvm", image: image, env: []string{"MINKE_MICROSANDBOX_HOME=" + home}})
+}
+
+// terminalSessions are the IDs that testIsolatedTerminals uses.
+var terminalSessions = []string{"terminals1", "terminals2"}
+
+// Two sessions of one project each run a server on the same port, from a terminal.
+func testIsolatedTerminals(t *testing.T, runtime isolatingRuntime) {
+	t.Helper()
+	ids := terminalSessions
+	s := startServerIn(t, t.TempDir(), runtime.env...)
+	s.useContainers(t)
 	project := s.openProject(t, newRepository(t))
 	decode[projects.SandboxConfig](t, s.do(t, http.MethodPut, "/api/v1/projects/"+project.ID+"/sandbox-config",
-		projects.SandboxConfigChange{Settings: projects.SandboxSettings{Image: &image, MemoryMB: new(512), CPUs: new(1)}}, nil), http.StatusOK)
+		projects.SandboxConfigChange{Settings: projects.SandboxSettings{Image: &runtime.image, Runtime: &runtime.name, MemoryMB: new(512), CPUs: new(1)}}, nil), http.StatusOK)
 
 	var shells []*tab
 	for _, id := range ids {

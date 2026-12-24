@@ -11,6 +11,7 @@
     pathOf,
     type SidebarSize
   } from '../../state/sidebar.svelte'
+  import { isolationName } from '../../state/runtimes'
   import { many } from '../../state/status'
   import ActivityWindow from './ActivityWindow.svelte'
   import Blank from './Blank.svelte'
@@ -58,7 +59,12 @@
         ? `${calls}${session.hasOlder ? '+' : ''} ${calls === 1 ? 'call' : 'calls'}`
         : 'none yet'
     },
-    { id: 'terminal', about: session.info.isolated ? 'in the container' : 'on this computer' },
+    {
+      id: 'terminal',
+      about: session.info.isolated
+        ? `in the ${isolationName(session.info.runtime)}`
+        : 'on this computer'
+    },
     { id: 'environment', about: session.environment.short }
   ])
 </script>

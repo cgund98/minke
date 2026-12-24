@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"io"
 	"maps"
 	"slices"
 	"sync"
@@ -30,10 +31,13 @@ type Processes struct {
 }
 
 type openSandbox struct {
-	boot     string
-	running  int              // Programs that settings wait for, also those being started. Guarded by Processes.mu.
-	starting sync.WaitGroup   // Add only under Processes.mu, while it is in the map.
-	ports    map[int]HostPort // By the number inside. Guarded by Processes.mu.
+	boot        string
+	lastUsed    time.Time             // The last start or end of a program, end of a connection, or key. Guarded by Processes.mu.
+	connections int                   // Into its ports. As above.
+	running     int                   // Programs that settings wait for, also those being started. Guarded by Processes.mu.
+	terminals   map[*Process]struct{} // Programs with one. As above.
+	starting    sync.WaitGroup        // Add only under Processes.mu, while it is in the map.
+	ports       map[int]HostPort      // By the number inside. Guarded by Processes.mu.
 }
 
 func newProcesses(closing context.Context, runtime Runtime, hostPorts HostPorts) *Processes {
@@ -57,7 +61,7 @@ func (p *Processes) openFor(ctx context.Context, ref Ref, boot string) error {
 	}
 	p.mu.Lock()
 	old := p.open[ref].takePorts()
-	p.open[ref] = &openSandbox{boot: boot, ports: make(map[int]HostPort)}
+	p.open[ref] = &openSandbox{boot: boot, lastUsed: now(), terminals: make(map[*Process]struct{}), ports: make(map[int]HostPort)}
 	p.mu.Unlock()
 	closePorts(old)
 	return nil
@@ -87,6 +91,89 @@ func (p *Processes) busy(ref Ref) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.open[ref] != nil && p.open[ref].running > 0
+}
+
+// touch notes that somebody is about to use the sandbox.
+func (p *Processes) touch(ref Ref) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if known := p.open[ref]; known != nil {
+		known.lastUsed = now()
+	}
+}
+
+// closeIdle refuses new programs in a sandbox that nobody has used for a while, and says
+// whether that is so. A program either counts here, or finds the sandbox closed.
+//
+// A shell that waits for a command does not count, or one that somebody forgot would keep the
+// sandbox forever. What a shell runs does, and so does typing.
+func (p *Processes) closeIdle(ctx context.Context, ref Ref, timeout time.Duration) bool {
+	p.mu.Lock()
+	known := p.open[ref]
+	if !known.idleFor(timeout) {
+		p.mu.Unlock()
+		return false
+	}
+	shells := slices.Collect(maps.Keys(known.terminals))
+	p.mu.Unlock()
+	for _, shell := range shells {
+		callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+		runs, err := shell.RunsCommand(callCtx)
+		cancel()
+		if runs || err != nil { // Not known is no reason to cut something off.
+			p.touch(ref)
+			return false
+		}
+	}
+	p.mu.Lock()
+	if p.open[ref] != known || !known.idleFor(timeout) { // Such as a command typed since.
+		p.mu.Unlock()
+		return false
+	}
+	delete(p.open, ref)
+	ports := known.takePorts()
+	p.mu.Unlock()
+	closePorts(ports)
+	return true
+}
+
+// idleFor needs Processes.mu.
+func (o *openSandbox) idleFor(timeout time.Duration) bool {
+	return o != nil && o.running == 0 && o.connections == 0 && now().Sub(o.lastUsed) >= timeout
+}
+
+// dial connects to a port in the sandbox, which is in use until the connection closes.
+func (p *Processes) dial(ctx context.Context, ref Ref, number int) (Connection, error) {
+	p.mu.Lock()
+	known := p.open[ref]
+	if known == nil {
+		p.mu.Unlock()
+		return nil, ErrNotOpen
+	}
+	known.connections++
+	p.mu.Unlock()
+	done := sync.OnceFunc(func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		known.connections--
+		known.lastUsed = now()
+	})
+	connection, err := p.runtime.Dial(ctx, ref, number)
+	if err != nil {
+		done()
+		return nil, err
+	}
+	return countedConnection{connection, done}, nil
+}
+
+type countedConnection struct {
+	Connection
+	done func()
+}
+
+func (c countedConnection) Close() error {
+	defer c.done()
+	return c.Connection.Close()
 }
 
 // close refuses new programs, waits for starts under way, and ends the rest.
@@ -125,11 +212,13 @@ func (p *Processes) start(ctx context.Context, ref Ref, id ProcessID, command Co
 		command.Env = append(slices.Clip(command.Env), "TERM=xterm-256color", "COLORTERM=truecolor")
 	}
 	known.running += counted
+	known.lastUsed = now()
 	p.mu.Unlock()
 	ended := func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		known.running -= counted
+		known.lastUsed = now()
 	}
 	defer known.starting.Done()
 
@@ -144,9 +233,17 @@ func (p *Processes) start(ctx context.Context, ref Ref, id ProcessID, command Co
 		return nil, err
 	}
 	process := &Process{Stream: stream, processes: p, sandbox: known, ref: ref, id: id, done: make(chan struct{})}
+	if command.Terminal != nil {
+		p.mu.Lock()
+		known.terminals[process] = struct{}{}
+		p.mu.Unlock()
+	}
 	go func() { // Ends with the program, which every Stop ends.
 		process.exitCode, process.exitErr = stream.Wait()
 		ended()
+		p.mu.Lock()
+		delete(known.terminals, process)
+		p.mu.Unlock()
 		close(process.done)
 	}()
 	return process, nil
@@ -163,6 +260,26 @@ type Process struct {
 	done     chan struct{} // Closed once the two fields below are set.
 	exitCode int
 	exitErr  error
+}
+
+// Stdin is the program's input. Typing into a terminal counts as using the sandbox.
+func (p *Process) Stdin() io.WriteCloser {
+	p.processes.mu.Lock()
+	defer p.processes.mu.Unlock()
+	if _, ok := p.sandbox.terminals[p]; !ok {
+		return p.Stream.Stdin()
+	}
+	return typedInput{p.Stream.Stdin(), func() { p.processes.touch(p.ref) }}
+}
+
+type typedInput struct {
+	io.WriteCloser
+	touch func()
+}
+
+func (i typedInput) Write(data []byte) (int, error) {
+	i.touch()
+	return i.WriteCloser.Write(data)
 }
 
 // Done closes when the program itself has ended.

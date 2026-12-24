@@ -12,6 +12,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 
+	"github.com/cgund98/minke/backend/internal/adapters/guest"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 )
 
@@ -28,7 +29,7 @@ func (r *Runtime) Sample(ctx context.Context, ref sandbox.Ref) (sandbox.Sample, 
 	if err != nil {
 		return sandbox.Sample{}, translated(ctx, err)
 	}
-	printed, err := r.runGuest(ctx, ref, "", []string{GuestCommand, "ports"}, callTimeout)
+	printed, err := r.runGuest(ctx, ref, "", []string{guest.Command, "ports"}, callTimeout)
 	if err != nil {
 		return sandbox.Sample{}, err
 	}
@@ -68,7 +69,7 @@ func memoryUsed(ctx context.Context, api *client.Client, id string) (int64, erro
 // container is made, and does not reach a server that listens on localhost only.
 func (r *Runtime) Dial(ctx context.Context, ref sandbox.Ref, port int) (sandbox.Connection, error) {
 	running, err := r.exec(ctx, ref, client.ExecCreateOptions{
-		WorkingDir: "/", Cmd: []string{GuestCommand, "dial", strconv.Itoa(port)},
+		WorkingDir: "/", Cmd: []string{guest.Command, "dial", strconv.Itoa(port)},
 	})
 	if err != nil {
 		return nil, err

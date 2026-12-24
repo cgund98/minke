@@ -15,11 +15,6 @@ import (
 // call much slower, and stopping a sandbox takes many.
 const terminalColumn = "tdev"
 
-const getTerminalSettings = unix.TIOCGETA
-
-// dropInput has nothing to do: macOS drops the input itself with the signal.
-func dropInput(int) {}
-
 // terminalID names a terminal as ps does in terminalColumn.
 func terminalID(terminal *os.File) (string, error) {
 	var stat unix.Stat_t

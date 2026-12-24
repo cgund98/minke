@@ -75,6 +75,8 @@ func startServerIn(t *testing.T, appPath string, env ...string) *server {
 		fakeGHVariable + "=" + filepath.Join(appPath, "host.json"),
 		// The tests that need Docker say so.
 		"DOCKER_HOST=unix:///minke-test/none.sock",
+		// So do those that need VMs.
+		"MINKE_MICROSANDBOX_HOME=/minke-test/none",
 	}, env...), appPath)
 }
 

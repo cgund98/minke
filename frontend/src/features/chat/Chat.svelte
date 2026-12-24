@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { capitalized, isolationName } from '../../state/runtimes'
   import { DropdownMenu } from 'bits-ui'
   import { onMount } from 'svelte'
   import type { Call } from '../../state/calls'
@@ -44,7 +45,9 @@
 
   /** Which sandbox it is, and how it is when it is not as usual. */
   const sandbox = $derived.by(() => {
-    const kind = session.info.isolated ? 'Container' : 'This computer'
+    const kind = session.info.isolated
+      ? capitalized(isolationName(session.info.runtime))
+      : 'This computer'
     const { state, short } = session.environment
     const isUsual = !state || ['running', 'working', 'stopped'].includes(state.phase)
     return isUsual && short !== 'out of memory' ? kind : `${kind}, ${short}`

@@ -109,7 +109,19 @@ The tests with real containers are skipped, unless you name an image that you ha
 make test-docker IMAGE=cgundlach13/minke-docker-agent:0.2.0
 ```
 
-Run them when you change `backend/internal/adapters/docker/`, `backend/cmd/minke-guest/`, or the sandbox engine. They pull nothing, and remove the containers and images that they make.
+Run them when you change `backend/internal/adapters/docker/`, `backend/internal/adapters/runtimecontract/`, `backend/cmd/minke-guest/`, or the sandbox engine. They pull nothing, and remove the containers and images that they make.
+
+A test of what `sandbox.Runtime` promises goes in `runtimecontract/`, so that every runtime that isolates has to pass it. A test of what only Docker does goes in `docker/`.
+
+## Tests with VMs
+
+They need a Mac with Apple silicon, and an image with `git` and Docker in it. `make microvm-image` makes one:
+
+```bash
+make test-microvm IMAGE=cgundlach13/minke-vm-agent:0.1.0
+```
+
+Run them when you change `backend/internal/adapters/microsandbox/`, or what the tests with Docker are for. They use the VMs' folder in your home, and remove the VMs, disks, and images that they make. All other tests are kept away from it.
 
 ## End-to-end tests
 

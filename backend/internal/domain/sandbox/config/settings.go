@@ -21,19 +21,22 @@ const FilePath = ".minke/sandbox.toml"
 
 // Settings are what the file says. Nil means that it does not say.
 type Settings struct {
-	Image    *string
-	Runtime  *sandbox.RuntimeName
-	MemoryMB *int
-	CPUs     *int
-	Setup    []string
-	Copy     []string
-	Caches   []string
-	Env      map[string]string
+	Image *string
+	// ImageArchive is a file with an image, for VMs. There it wins over Image.
+	ImageArchive *string
+	Runtime      *sandbox.RuntimeName
+	MemoryMB     *int
+	CPUs         *int
+	Setup        []string
+	Copy         []string
+	Caches       []string
+	Env          map[string]string
 }
 
 // Defaults are for what a project does not say.
 type Defaults struct {
 	Image    string
+	VMImage  string // Instead of Image, in a VM.
 	Runtime  sandbox.RuntimeName
 	MemoryMB int
 	CPUs     int
@@ -42,13 +45,22 @@ type Defaults struct {
 // GlobalDefaults count for what the user's own file does not say either.
 var GlobalDefaults = Defaults{
 	// Built from resources/docker/, whose compose.yaml has the same tag.
-	Image:   "cgundlach13/minke-docker-agent:0.2.0",
+	Image: "cgundlach13/minke-docker-agent:0.2.0",
+	// The same, with Docker inside.
+	VMImage: "cgundlach13/minke-vm-agent:0.1.0",
 	Runtime: sandbox.RuntimeDocker, MemoryMB: 4096, CPUs: 2,
 }
 
 // Config is what counts for a project's sandboxes.
 type Config struct {
 	Image string
+	// VMImage is the one for VMs. It only differs when nobody has named an image.
+	VMImage string
+	// ImageArchive is the file that VMImage comes from, as the settings name it. Empty for an
+	// image with a name.
+	ImageArchive string
+	// Archive is that file, once it was found.
+	Archive ImageArchive
 	// Runtime is for new sessions. One that exists keeps its own, and only takes the rest.
 	Runtime  sandbox.RuntimeName
 	MemoryMB int
@@ -89,10 +101,18 @@ func invalid(format string, args ...any) error {
 // withDefaults fills in what the project does not say.
 func (s Settings) withDefaults(d Defaults) Config {
 	return Config{
-		Image: valueOr(s.Image, d.Image), Runtime: valueOr(s.Runtime, d.Runtime),
+		Image: valueOr(s.Image, d.Image), VMImage: valueOr(s.Image, d.VMImage), Runtime: valueOr(s.Runtime, d.Runtime),
 		MemoryMB: valueOr(s.MemoryMB, d.MemoryMB), CPUs: valueOr(s.CPUs, d.CPUs),
-		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env,
+		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, ImageArchive: valueOr(s.ImageArchive, ""),
 	}
+}
+
+// ImageFor returns the image for a sandbox of this runtime.
+func (c Config) ImageFor(runtime sandbox.RuntimeName) string {
+	if runtime == sandbox.RuntimeMicroVM {
+		return c.VMImage
+	}
+	return c.Image
 }
 
 func valueOr[T any](value *T, otherwise T) T {
@@ -122,14 +142,15 @@ func (c Config) check(maxCPUs int) error {
 		return invalid("image is empty. Name an image that has git and claude in it, or leave the line out for the default.")
 	case len(c.Image) > 512 || !imageReference.MatchString(c.Image):
 		return invalid("image %q is not the name of an image.", c.Image)
-	case c.Runtime == "microvm":
-		return invalid(`runtime "microvm" is not available yet. Use "docker".`)
-	case c.Runtime != sandbox.RuntimeDocker && c.Runtime != sandbox.RuntimeHost:
-		return invalid(`runtime has to be "docker", or "host" to work on this computer without a sandbox, not %q.`, c.Runtime)
+	case c.Runtime != sandbox.RuntimeDocker && c.Runtime != sandbox.RuntimeMicroVM && c.Runtime != sandbox.RuntimeHost:
+		return invalid(`runtime has to be "docker", "microvm", or "host" to work on this computer without a sandbox, not %q.`, c.Runtime)
 	case c.MemoryMB < minMemoryMB || c.MemoryMB > maxMemoryMB:
 		return invalid("memory_mb has to be between %d and %d, not %d.", minMemoryMB, maxMemoryMB, c.MemoryMB)
 	case c.CPUs < 1 || c.CPUs > maxCPUs:
 		return invalid("cpus has to be between 1 and %d on this computer, not %d.", maxCPUs, c.CPUs)
+	}
+	if err := checkImageArchive(c.ImageArchive); err != nil {
+		return err
 	}
 	for _, line := range c.Setup {
 		if strings.TrimSpace(line) == "" || strings.ContainsRune(line, 0) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeName } from '../../state/runtimes'
   import Button from '../../components/ui/Button.svelte'
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
@@ -90,7 +91,9 @@
       act(() => session.answer(request.id, { decision: decision[answer] }))
     }}
   >
-    {session.info.isolated ? 'In a container' : 'On this computer, without a sandbox'}, in
+    {session.info.isolated
+      ? `In ${placeName(session.info.runtime)}`
+      : 'On this computer, without a sandbox'}, in
     <code>{session.info.folder}</code>
   </Approval>
 {:else if head && ['working', 'setting_up'].includes(head.status)}

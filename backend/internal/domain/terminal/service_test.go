@@ -22,6 +22,7 @@ var size = sandbox.TerminalSize{Columns: 80, Rows: 24}
 
 // fakeShell writes what a test says, and keeps what is typed.
 type fakeShell struct {
+	inputErr   error  // Of each input, which arrives all the same.
 	id, folder string // Where it was started.
 	output     *io.PipeReader
 	writes     *io.PipeWriter
@@ -49,7 +50,8 @@ func (f *fakeShell) Wait() (int, error)    { <-f.done; return f.code, nil }
 func (f *fakeShell) Write(data []byte) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.typed.Write(data)
+	n, _ := f.typed.Write(data)
+	return n, f.inputErr
 }
 
 func (f *fakeShell) Resize(_ context.Context, size sandbox.TerminalSize) error {
@@ -318,6 +320,43 @@ func TestTheNextShellStartsInTheLastFolder(t *testing.T) {
 		assert.Equal(t, "/work/web", sandboxes.shell(1).folder)
 		open(t, s, "b")
 		assert.Empty(t, sandboxes.shell(2).folder, "each has its own")
+	})
+}
+
+// An agent that is root in a VM can answer anything there.
+func TestAnAnswerThatIsNoFolderCountsForNothing(t *testing.T) {
+	inService(t, func(t *testing.T, s *Service, sandboxes *fakeSandboxes) {
+		t.Helper()
+		opened := open(t, s, "a")
+		shell := sandboxes.shell(0)
+		for _, answer := range []string{"/work/web", "", "web", "/a\x00b", "/" + strings.Repeat("a", 5000)} {
+			shell.mu.Lock()
+			shell.now = answer
+			shell.mu.Unlock()
+			require.NoError(t, s.Write("s", "a", opened.ShellID, []byte("x\r")))
+			time.Sleep(folderDelay + time.Millisecond)
+			synctest.Wait()
+		}
+		shell.exit(0)
+		synctest.Wait()
+		open(t, s, "a")
+		assert.Equal(t, "/work/web", sandboxes.shell(1).folder)
+	})
+}
+
+func TestInputCountsAlthoughAnEarlierOneWasDropped(t *testing.T) {
+	inService(t, func(t *testing.T, s *Service, sandboxes *fakeSandboxes) {
+		t.Helper()
+		opened := open(t, s, "a")
+		shell := sandboxes.shell(0)
+		shell.now, shell.inputErr = "/work/web", sandbox.ErrEarlierInputNotRead
+		require.ErrorIs(t, s.Write("s", "a", opened.ShellID, []byte("cd web\r")), sandbox.ErrEarlierInputNotRead)
+		time.Sleep(folderDelay + time.Millisecond)
+		synctest.Wait()
+		shell.exit(0)
+		synctest.Wait()
+		open(t, s, "a")
+		assert.Equal(t, "/work/web", sandboxes.shell(1).folder)
 	})
 }
 

@@ -5,6 +5,8 @@ export interface Fields {
   /** What new sessions work in. Empty is the default. */
   runtime: string
   image: string
+  /** A file with an image, for VMs. */
+  imageArchive: string
   memoryMb: number | null
   cpus: number | null
   setup: string[]
@@ -16,6 +18,7 @@ export interface Fields {
 export const fieldsFrom = (settings: SandboxSettings): Fields => ({
   runtime: settings.runtime ?? '',
   image: settings.image ?? '',
+  imageArchive: settings.imageArchive ?? '',
   memoryMb: settings.memoryMb ?? null,
   cpus: settings.cpus ?? null,
   setup: [...(settings.setup ?? [])],
@@ -35,6 +38,7 @@ export function settingsFrom(fields: Fields): SandboxSettings {
     .filter(([name, value]) => name || value)
   return {
     image: fields.image.trim() || undefined,
+    imageArchive: fields.imageArchive.trim() || undefined,
     runtime: fields.runtime || undefined,
     memoryMb: fields.memoryMb ?? undefined,
     cpus: fields.cpus ?? undefined,
@@ -97,6 +101,11 @@ export class SandboxForm {
   async approve(): Promise<void> {
     if (this.config && this.project !== undefined)
       await this.#take(await this.#workspace.approveSandboxConfig(this.project, this.config))
+  }
+
+  /** Why this computer cannot run VMs, or nothing. */
+  async whyNoVMs(): Promise<string> {
+    return this.#workspace.whyUnavailable('microvm')
   }
 
   async #read(): Promise<SandboxConfig | undefined> {

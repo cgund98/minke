@@ -246,6 +246,10 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     return undefined // The sample lets the person choose instead.
   }
 
+  whyUnavailable(): string {
+    return ''
+  }
+
   approveSandboxConfig(): string {
     return ''
   }

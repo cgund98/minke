@@ -7,9 +7,11 @@
     value: T
     options: readonly T[]
     width: number
+    /** Options that are shown, but cannot be chosen. */
+    disabled?: readonly T[]
   }
 
-  let { label, value = $bindable(), options, width }: Props = $props()
+  let { label, value = $bindable(), options, width, disabled = [] }: Props = $props()
 </script>
 
 <Select.Root
@@ -30,7 +32,12 @@
       collisionPadding={8}
     >
       {#each options as option (option)}
-        <Select.Item class="item" value={option} label={option}>
+        <Select.Item
+          class="item"
+          value={option}
+          label={option}
+          disabled={disabled.includes(option)}
+        >
           <span>{option}</span>
           {#if option === value}<Icon name="check" size={14} />{/if}
         </Select.Item>

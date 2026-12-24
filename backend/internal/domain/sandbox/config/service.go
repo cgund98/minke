@@ -43,27 +43,24 @@ type Factory struct {
 	repository   Repository
 	builtIn      Defaults
 	maxCPUs      int
+	archives     ImageArchives
 }
 
 // NewFactory returns a Factory. maxCPUs is how many this computer has.
-func NewFactory(files Files, defaultsFile DefaultsFile, repository Repository, builtIn Defaults, maxCPUs int) *Factory {
+func NewFactory(files Files, defaultsFile DefaultsFile, repository Repository, builtIn Defaults, maxCPUs int, archives ImageArchives) *Factory {
 	builtIn.CPUs = min(builtIn.CPUs, maxCPUs)
-	return &Factory{files: files, defaultsFile: defaultsFile, repository: repository, builtIn: builtIn, maxCPUs: maxCPUs}
+	return &Factory{files: files, defaultsFile: defaultsFile, repository: repository, builtIn: builtIn, maxCPUs: maxCPUs, archives: archives}
 }
 
-// ForProject returns what counts for a new sandbox now. A project without a file gets the
-// defaults. For one with a file, it may return an *InvalidError or ErrNotApproved.
-func (f *Factory) ForProject(ctx context.Context, in project.Project) (Config, error) {
-	state, err := f.look(ctx, in)
+// usable returns the settings, or an *InvalidError or ErrNotApproved.
+func (s State) usable() (Config, error) {
 	switch {
-	case err != nil:
-		return Config{}, err
-	case state.Invalid != nil:
-		return Config{}, state.Invalid
-	case !state.Approved:
+	case s.Invalid != nil:
+		return Config{}, s.Invalid
+	case !s.Approved:
 		return Config{}, ErrNotApproved
 	}
-	return state.Config, nil
+	return s.Config, nil
 }
 
 // State is what there is to know about a project's settings.
@@ -74,6 +71,8 @@ type State struct {
 	Invalid  error    // An *InvalidError, or nil.
 	Approved bool     // Also without a file.
 	Defaults Defaults // Of the user, and the built-in ones for the rest.
+	// ArchiveProblem is why the ImageArchive cannot be used. An *InvalidError, or nil.
+	ArchiveProblem error
 }
 
 func (f *Factory) look(ctx context.Context, in project.Project) (State, error) {
@@ -103,6 +102,15 @@ func (f *Factory) look(ctx context.Context, in project.Project) (State, error) {
 		config := file.Settings.withDefaults(state.Defaults)
 		if state.Invalid = config.check(f.maxCPUs); state.Invalid == nil {
 			state.Config = config
+		}
+	}
+	if state.Invalid == nil && state.Config.ImageArchive != "" {
+		archive, err := f.archives.Look(ctx, in.Folder, state.Config.ImageArchive)
+		if err != nil && !errors.Is(err, ErrInvalid) {
+			return State{}, err
+		}
+		if state.ArchiveProblem = err; err == nil {
+			state.Config.Archive, state.Config.VMImage = archive, localImage(in.ID, archive.ID)
 		}
 	}
 	return state, nil

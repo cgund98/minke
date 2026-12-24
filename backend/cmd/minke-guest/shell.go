@@ -9,13 +9,13 @@ import (
 	"strings"
 )
 
-// shellSettings is what bash reads. The Docker adapter puts it beside this program.
+// shellSettings is what bash reads. The runtimes put it beside this program.
 const shellSettings = "/run/minke/shell.bashrc"
 
 // startShell becomes an interactive shell in the folder, or if that is gone, in the one
 // where it was started. It is no login shell: the files for those replace the image's PATH.
 func startShell(folder string) error {
-	worktree, err := os.Getwd() // The container starts everything there.
+	worktree, err := os.Getwd() // The runtimes start everything there.
 	if err != nil {
 		return err
 	}
@@ -54,11 +54,18 @@ func printRunsCommand(mark string, out io.Writer) error {
 	return err
 }
 
-// programItself tells the program that Docker started from those that it started itself,
-// which inherit its mark. Its parent is outside of the container, and so has no number.
+// programItself tells the program that a runtime started from those that it started itself,
+// which inherit its mark. In a container, its parent is outside, and so has no number. In a
+// VM, it is keep. An orphan gets another parent: the first process.
 func programItself(all []process, mark string) (process, bool) {
+	keepers := map[int]bool{0: true}
 	for _, p := range all {
-		if mark != "" && p.mark == mark && p.parent == 0 {
+		if p.keeps {
+			keepers[p.pid] = true
+		}
+	}
+	for _, p := range all {
+		if mark != "" && p.mark == mark && keepers[p.parent] {
 			return p, true
 		}
 	}

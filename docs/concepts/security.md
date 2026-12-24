@@ -6,7 +6,7 @@ What protects the local API, and from whom.
 
 The API acts for the user. It listens on a loopback port, and "only on this computer" is weaker than it sounds: any web page the user visits can send requests to such a port.
 
-So the API trusts nothing about where a request came from. It must be addressed to this computer, come from Minke's own window, and carry a secret that is new at every start. A development copy, started with `--dev`, asks for no secret: programs on this computer can use it, and so can those in a container. Each check covers a case the others miss. The exact rules are in [Local API](../reference/local-api.md#who-may-call-it).
+So the API trusts nothing about where a request came from. It must be addressed to this computer, come from Minke's own window, and carry a secret that is new at every start. A development copy, started with `--dev`, asks for no secret: programs on this computer can use it, and so can those in a container, though not those in a VM. Each check covers a case the others miss. The exact rules are in [Local API](../reference/local-api.md#who-may-call-it).
 
 ## Why it never outlives the window
 
@@ -24,15 +24,23 @@ That depends on the session's [sandbox](../reference/sandbox.md).
 
 Servers in a container are [opened on this computer](../reference/sandbox.md#servers), for this computer only. As with any development server, every program here can reach them, and a page that one of them serves comes from the agent's code.
 
-**The shells in the sidebar run where the agent does.** In a container, an agent can change what a shell there runs, such as the project's scripts and the shell's own start files. So treat such a shell as the agent's place, and do not type a password into it. On this computer, a shell is the user's own, as in any terminal, and is under a label that says so. What programs print is drawn, and never becomes markup. They cannot write to the clipboard, and only `http` and `https` addresses become links.
+**The shells in the sidebar run where the agent does.** In a container or VM, an agent can change what a shell there runs, such as the project's scripts and the shell's own start files. So treat such a shell as the agent's place, and do not type a password into it. On this computer, a shell is the user's own, as in any terminal, and is under a label that says so. What programs print is drawn, and never becomes markup. They cannot write to the clipboard, and only `http` and `https` addresses become links.
 
 A container shares the kernel of Docker's virtual machine with the user's other containers. It is a good fence, and not a perfect one.
+
+**In a VM,** an agent sees the same folders, and has the internet and the token too. Three things are different:
+
+- It has a kernel of its own, so a hole in the kernel does not lead to other sandboxes.
+- It does not reach this computer's servers or the local network. That is refused outside of the VM.
+- It can run Docker, and with that it is **as good as root in its VM**. So nothing that is only enforced inside counts. What is read-only is refused outside, and the worktree's `.git` file is [locked on this computer](../reference/sandbox.md#the-locked-git-file).
+
+Its caches and Claude settings belong to its session alone.
 
 **On this computer,** which the user or a project has to [choose](../reference/sandbox-config.md#the-file), nothing is isolated. An agent runs as the user. It can read and change all that the user can, and reach the network.
 
 There, what stands between an agent and the computer is the CLI's own rules and the user's approval of each call. That protects from mistakes one can see, not from a program that hides what it does. An approval for the session therefore covers only exactly the same call: a pattern that is a little too wide would approve what nobody has read.
 
-**Git hooks run on the computer too.** Minke commits and pushes with the project's hooks, and an agent can change those. `.git/hooks` is read-only in a container. But a project can keep its hooks in the worktree, as Husky does, and an agent can edit those. **That is a way out of the container** which is still open. Look at changes to hooks before you commit.
+**Git hooks run on the computer too.** Minke commits and pushes with the project's hooks, and an agent can change those. `.git/hooks` is read-only in a container or VM. But a project can keep its hooks in the worktree, as Husky does, and an agent can edit those. **That is a way out of the sandbox** which is still open. Look at changes to hooks before you commit.
 
 **So does Git itself.** The settings of a repository can name programs, and an agent can make a repository inside of its worktree, or in place of a submodule. Git would start those programs when it looks for changes there. Minke's own Git [never enters such a repository](../reference/branches.md#submodules), and does not follow a worktree's `.git` file that [names another place](../reference/worktrees.md#conditions). Yours does: `git status` in a terminal, an editor that shows changes, and a hook that calls Git. Look for a `.git` that you do not know before you use other tools in a worktree.
 
@@ -62,7 +70,7 @@ A message names attachments by their IDs. A path from the client would let it ha
 
 The window gets the bytes of images only, under their real type, and other files as text in JSON. It draws images from memory, so an attached page or SVG never runs. Pictures that an agent made are served by the same rules.
 
-A container cannot change the copies. On this computer an agent can, as it can everything else.
+A container or VM cannot change the copies. On this computer an agent can, as it can everything else.
 
 ## Code reviews
 
@@ -72,9 +80,11 @@ Minke holds no sign-in for the review host. It runs the person's own `gh` on thi
 
 ## Rejected alternatives
 
-- **Approvals in a container.** The container already keeps an agent from the computer. Who is asked about everything soon approves without reading. What an agent may do there, it could also do from inside a program that was approved.
+- **Approvals in a container or VM.** The sandbox already keeps an agent from the computer. Who is asked about everything soon approves without reading. What an agent may do there, it could also do from inside a program that was approved.
 - **Storing Claude's token.** Minke would have to protect it. The user keeps the file, and Minke knows its path.
-- **The user's `~/.claude` in the container.** An agent could plant a hook there, which then runs outside.
+- **The Docker of this computer for an agent.** Who can use it can read and change every file of the user. A VM has its own instead.
+- **A container when no VM can start.** The user chose the stronger fence, and would not notice.
+- **The user's `~/.claude` in the sandbox.** An agent could plant a hook there, which then runs outside.
 - **Signing in to the review host from Minke.** It would have to keep a token safe, and renew it. `gh` does both already.
 - **The token in an environment variable or argument.** Other processes can read arguments, and the API's child processes would inherit the environment.
 - **Markdown as HTML, with a sanitizer.** One mistake in it would let a file run code in Minke's window.

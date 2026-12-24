@@ -25,6 +25,9 @@ func (s *supervisor) perform(ctx context.Context, kind CommandKind, cause StopCa
 		err := s.lookAround(ctx, cause)
 		if err == nil {
 			s.markRecovered()
+			if s.row.running() && s.backend.idleTimeout > 0 && s.backend.processes.closeIdle(ctx, s.ref(), s.backend.idleTimeout) {
+				return s.stopIdle(ctx)
+			}
 		}
 		s.suspectIf(ctx, err)
 		return err
@@ -36,6 +39,7 @@ func (s *supervisor) perform(ctx context.Context, kind CommandKind, cause StopCa
 		// The usual case for a message, without showing "Starting" each time. If it
 		// does not run after all, or its settings are old, the full way does the rest.
 		if s.lookAround(ctx, CauseOutside) == nil && s.row.running() && s.hasCurrentSettings(ctx) {
+			s.backend.processes.touch(s.ref())
 			return nil
 		}
 	}
@@ -62,6 +66,19 @@ func (s *supervisor) perform(ctx context.Context, kind CommandKind, cause StopCa
 	return s.settle(ctx, kind, cause, err)
 }
 
+// stopIdle stops a sandbox that is closed to new programs already. The next message starts
+// it again.
+func (s *supervisor) stopIdle(ctx context.Context) error {
+	s.logger.Info("stopping a sandbox that nobody uses", "sandbox", s.id)
+	s.row.Operation = &Operation{ID: rand.Text(), Kind: CommandStop, Since: now()}
+	err := s.save(ctx)
+	if err == nil {
+		err = s.halt(ctx)
+	}
+	s.row.StopCause = CauseIdle
+	return s.settle(ctx, CommandStop, CauseIdle, err)
+}
+
 // unfinished says what a crash or an outage cut off. What tears down is finished;
 // what builds is marked, and waits for the user.
 func (s *supervisor) unfinished() CommandKind {
@@ -86,7 +103,10 @@ func (s *supervisor) steps(ctx context.Context, kind CommandKind) error {
 		if err := s.halt(ctx); err != nil {
 			return err
 		}
-		return s.removeAllBut(ctx, 0) // Also a half-finished rebuild's.
+		if err := s.removeAllBut(ctx, 0); err != nil { // Also a half-finished rebuild's.
+			return err
+		}
+		return s.backend.runtime.RemoveVolumes(ctx, s.owner, s.id)
 	case CommandRestart:
 		if err := s.halt(ctx); err != nil {
 			return err
@@ -121,6 +141,14 @@ func (s *supervisor) bringUp(ctx context.Context) error {
 	}
 	ref := s.ref()
 	facts, err := s.backend.runtime.Inspect(ctx, ref)
+	if err == nil && facts.State == StateMustStop { // BeforeStart needs a folder that nobody uses.
+		if err := s.backend.runtime.Stop(ctx, ref, 0); err != nil {
+			return err
+		}
+		if facts, err = s.backend.runtime.Inspect(ctx, ref); err == nil && facts.State == StateMustStop {
+			return notUsable(errors.New("the sandbox does not stop. Try again"))
+		}
+	}
 	if errors.Is(err, ErrNotFound) || err == nil && facts.State == StatePartial {
 		err = notUsable(s.backend.runtime.Create(ctx, ref, s.row.Spec))
 	}
@@ -128,6 +156,9 @@ func (s *supervisor) bringUp(ctx context.Context) error {
 		return err
 	}
 	if facts.State != StateRunning {
+		if err := s.workspace.BeforeStart(ctx, s.id, s.row.Spec.Runtime); err != nil {
+			return err
+		}
 		if err := s.backend.runtime.Start(ctx, ref); err != nil {
 			return notUsable(err)
 		}
@@ -140,6 +171,7 @@ func (s *supervisor) bringUp(ctx context.Context) error {
 	if err := s.backend.processes.openFor(ctx, ref, facts.Boot); err != nil {
 		return err
 	}
+	s.backend.processes.touch(ref)
 	s.markRecovered()
 	if err := s.check(ctx); err != nil {
 		return err
@@ -171,11 +203,13 @@ func (s *supervisor) hasCurrentSettings(ctx context.Context) bool {
 }
 
 func (s *supervisor) madeWith(spec Spec, setup []string) bool {
+	spec.ImageArchive = s.row.Spec.ImageArchive // The same image can come from another file.
 	return reflect.DeepEqual(spec, s.row.Spec) && slices.Equal(setup, s.row.Setup)
 }
 
 // withoutFiles leaves out which files are mounted.
 func withoutFiles(spec Spec) Spec {
+	spec.ImageArchive = ""
 	spec.Mounts = slices.Clone(spec.Mounts)
 	for i := range spec.Mounts {
 		spec.Mounts[i].File = ""
@@ -355,9 +389,21 @@ func (s *supervisor) halt(ctx context.Context) error {
 	s.row.StopCause = CauseAsked
 	closeErr := s.backend.processes.close(ctx, s.ref(), stopGrace)
 	if err := s.backend.runtime.Stop(ctx, s.ref(), stopGrace); !errors.Is(err, ErrNotFound) {
-		return errors.Join(err, closeErr)
+		err = errors.Join(err, closeErr)
+		if err != nil {
+			return err
+		}
 	}
+	s.releaseFolder(ctx)
 	return nil
+}
+
+// releaseFolder is not worth a failure: a folder that stays protected can be used, and the
+// next look tries again.
+func (s *supervisor) releaseFolder(ctx context.Context) {
+	if err := s.workspace.AfterStop(ctx, s.id, s.row.Spec.Runtime); err != nil && ctx.Err() == nil {
+		s.logger.Warn("could not take back the protection of a session's folder", "sandbox", s.id, "error", err)
+	}
 }
 
 // removeAllBut asks the runtime what there is, instead of counting generations.
@@ -410,6 +456,10 @@ func (s *supervisor) settle(ctx context.Context, kind CommandKind, cause StopCau
 	case !keep:
 		s.row.Failure = &Failure{Stage: stage, Message: err.Error(), Interrupted: cutOff, At: now()}
 	}
+	if f := s.row.Failure; f != nil && err != nil && !errors.Is(why, ErrReplaced) && !errors.Is(why, ErrClosing) {
+		// Not the output, which is the user's.
+		s.logger.Warn("a sandbox command did not work", "sandbox", s.id, "command", kind, "stage", f.Stage, "error", f.Message)
+	}
 	s.suspectIf(ctx, err)
 	return errors.Join(err, s.save(own))
 }
@@ -437,6 +487,9 @@ func (s *supervisor) lookAround(ctx context.Context, cause StopCause) error {
 		return s.backend.processes.openFor(ctx, s.ref(), s.row.Seen.Boot)
 	}
 	s.backend.processes.dropPorts(s.ref())
+	if s.row.Seen == nil || s.row.Seen.State != StateMustStop { // Programs may still run in that one.
+		s.releaseFolder(ctx)
+	}
 	return nil
 }
 

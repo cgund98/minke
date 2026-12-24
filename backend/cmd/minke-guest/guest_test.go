@@ -61,6 +61,20 @@ func TestProgramItself(t *testing.T) {
 	assert.False(t, found)
 }
 
+// In a VM, everything has a parent with a number. An orphan's is the first process.
+func TestProgramItselfInAVM(t *testing.T) {
+	all := []process{
+		{pid: 1}, {pid: 13, parent: 1, mark: "x"}, {pid: 12, parent: 10, mark: "x"}, {pid: 9, parent: 1, keeps: true}, {pid: 10, parent: 9, mark: "x"},
+	}
+	p, found := programItself(all, "x")
+	assert.True(t, found)
+	assert.Equal(t, 10, p.pid)
+	assert.True(t, isKeep([]byte("/run/minke/minke-guest\x00keep\x00501\x00")))
+	for _, other := range []string{"", "minke-guest\x00run\x00x\x00", "sh\x00keep\x00x\x00"} {
+		assert.False(t, isKeep([]byte(other)), other)
+	}
+}
+
 func TestPrepare(t *testing.T) {
 	folder := t.TempDir()
 	passwd, home := filepath.Join(folder, "passwd"), filepath.Join(folder, "home")
@@ -75,6 +89,10 @@ func TestPrepare(t *testing.T) {
 		assert.Regexp(t, `^root:.*\nminke:x:\d+:\d+::.*home:/bin/sh\n$`, string(content), "once")
 	}
 	require.Error(t, prepare(passwd, os.Getuid(), os.Getgid(), home, []string{folder}))
+
+	missing := filepath.Join(folder, "deep/home")
+	require.NoError(t, prepare(passwd, os.Getuid(), os.Getgid(), missing, nil))
+	assert.DirExists(t, missing, "as in a new VM")
 
 	require.NoError(t, os.Symlink(folder, filepath.Join(home, "link")))
 	require.Error(t, prepare(passwd, os.Getuid(), os.Getgid(), home, []string{filepath.Join(home, "link/passwd")}))

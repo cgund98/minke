@@ -29,6 +29,28 @@ func TestIgnored(t *testing.T) {
 	assert.Empty(t, ignored)
 }
 
+func TestIsTracked(t *testing.T) {
+	project := newRepository(t)
+	write(t, project, "Image.tar", "x")
+	write(t, project, "[a]*.tar", "x")
+	git(t, project, "add", "-A")
+	write(t, project, "new.tar", "x")
+	elsewhere := filepath.Join(t.TempDir(), "Image.tar")
+	require.NoError(t, os.WriteFile(elsewhere, nil, 0o600))
+	for path, want := range map[string]bool{
+		filepath.Join(project, "Image.tar"): true,
+		filepath.Join(project, "image.tar"): true, // The same file on a Mac.
+		filepath.Join(project, "[a]*.tar"):  true,
+		filepath.Join(project, "new.tar"):   false,
+		filepath.Join(project, "*.tar"):     false,
+		elsewhere:                           false,
+	} {
+		got, err := IsTracked(t.Context(), project, path)
+		require.NoError(t, err, path)
+		assert.Equal(t, want, got, path)
+	}
+}
+
 func TestNothingInASubmoduleIsIgnored(t *testing.T) {
 	library := newRepository(t)
 	write(t, library, "a.log", "x")

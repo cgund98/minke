@@ -72,7 +72,7 @@ A hold keeps waiting messages from being sent. Sending a message, or `POST .../m
 | `stopped` | The person stopped the turn |
 | `turn_failed` | A turn failed or was cut off |
 | `start_failed` | The sandbox runs, but the agent did not start in it. Often the CLI [was not found](#claude-code) |
-| `sandbox_stopped` | The sandbox stopped, whoever stopped it |
+| `sandbox_stopped` | The sandbox stopped, whoever stopped it. It also ends when a person starts the sandbox and no message waits |
 | `setup_failed` | The sandbox did not come up |
 | `minke_quit` | Minke ended while a turn ran or a message waited. No agent starts unasked at the next start |
 | `open_elsewhere` | Another program writes to the same conversation |

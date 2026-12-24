@@ -22,6 +22,8 @@ type Details struct {
 	SetupDone   int   // How many of Setup have succeeded in this sandbox.
 	MemoryUsed  int64 // In bytes. 0 when unknown.
 	Ports       []Port
+	// DockerProblem says why a VM has no Docker of its own.
+	DockerProblem string
 }
 
 // Details measures a sandbox that runs. It also opens the ports on this computer that
@@ -52,7 +54,7 @@ func (s *Service) Details(ctx context.Context, id string) (Details, error) {
 		}
 		return details, nil // It may just have stopped. The rest is still true.
 	}
-	details.MemoryUsed = sample.MemoryUsed
+	details.MemoryUsed, details.DockerProblem = sample.MemoryUsed, sample.DockerProblem
 	details.Ports, err = supervisor.backend.processes.forward(ref, sample.Listening)
 	if err != nil {
 		s.logger.Warn("could not open a port for a sandbox", "sandbox", id, "error", err)
@@ -114,7 +116,7 @@ func (p *Processes) forward(ref Ref, inside []int) (ports []Port, err error) {
 	for _, number := range inside {
 		if have[number] == nil {
 			opened, openErr := p.hostPorts.Open(p.usedBefore[usedPort{ref.ID, number}], func(ctx context.Context) (Connection, error) {
-				return p.runtime.Dial(ctx, ref, number)
+				return p.dial(ctx, ref, number)
 			})
 			if openErr != nil {
 				err = errors.Join(err, openErr)

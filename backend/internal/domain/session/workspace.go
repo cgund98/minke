@@ -13,12 +13,13 @@ import (
 
 // SandboxConfigs is the sandboxconfig.Factory.
 type SandboxConfigs interface {
-	ForProject(ctx context.Context, in project.Project) (sandboxconfig.Config, error)
+	ForRuntime(ctx context.Context, in project.Project, runtime sandbox.RuntimeName) (sandboxconfig.Config, error)
 }
 
 // AgentFiles prepares what the agent's CLI needs in a sandbox that isolates.
 type AgentFiles interface {
-	Prepare(ctx context.Context, sessionID, projectID string) (sandboxconfig.AgentNeeds, error)
+	// Prepare is told whether sandboxes of a project may share files.
+	Prepare(ctx context.Context, sessionID, projectID string, mayShare bool) (sandboxconfig.AgentNeeds, error)
 }
 
 // FileCopier copies files that Git ignores into a new worktree.
@@ -33,6 +34,12 @@ type RepositoryChecker interface {
 	CheckNoSecrets(ctx context.Context, repository string) error
 }
 
+// GitFileLocker keeps a worktree's .git file from being changed, also by root in a VM.
+type GitFileLocker interface {
+	LockGitFile(w worktree.Worktree) error
+	UnlockGitFile(w worktree.Worktree) (wasLocked bool, err error)
+}
+
 // WorkspaceOptions is what a Workspace needs.
 type WorkspaceOptions struct {
 	Repository Repository
@@ -42,6 +49,7 @@ type WorkspaceOptions struct {
 	AgentFiles AgentFiles
 	Files      FileCopier
 	Git        RepositoryChecker
+	GitFiles   GitFileLocker
 	User       sandbox.User // Who runs Minke.
 }
 
@@ -73,7 +81,7 @@ func (w *Workspace) ChooseRuntime(ctx context.Context, id string) (sandbox.Runti
 	if err != nil {
 		return "", err
 	}
-	config, err := w.Configs.ForProject(ctx, in)
+	config, err := w.Configs.ForRuntime(ctx, in, "")
 	return config.Runtime, err
 }
 
@@ -92,7 +100,7 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 			Env: []string{"GIT_CEILING_DIRECTORIES=" + filepath.Dir(session.Folder())},
 		}, nil, nil
 	}
-	config, err := w.Configs.ForProject(ctx, in)
+	config, err := w.Configs.ForRuntime(ctx, in, runtime)
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
@@ -106,15 +114,41 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 	if err := w.Files.CopyMissing(in.Folder, session.Folder(), config.Copy); err != nil {
 		return sandbox.Spec{}, nil, err
 	}
-	needs, err := w.AgentFiles.Prepare(ctx, id, in.ID)
+	// Locks on files do not work between VMs.
+	needs, err := w.AgentFiles.Prepare(ctx, id, in.ID, runtime != sandbox.RuntimeMicroVM)
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
-	spec, err := sandboxconfig.BuildSpec(config, sandboxconfig.SessionPaths{
+	spec, err := sandboxconfig.BuildSpec(config, runtime, sandboxconfig.SessionPaths{
 		ProjectID: in.ID, Worktree: session.Folder(), GitFolder: gitFolder,
 	}, needs, w.User)
-	spec.Runtime = runtime
 	return spec, config.Setup, err
+}
+
+// BeforeStart locks the worktree's .git file for a VM. An agent that is root in there can take
+// a read-only mount away.
+func (w *Workspace) BeforeStart(ctx context.Context, id string, runtime sandbox.RuntimeName) error {
+	if runtime != sandbox.RuntimeMicroVM {
+		return nil
+	}
+	session, err := w.Repository.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	return w.GitFiles.LockGitFile(session.Worktree)
+}
+
+// AfterStop unlocks it, so that the user can move and delete the folder.
+func (w *Workspace) AfterStop(ctx context.Context, id string, runtime sandbox.RuntimeName) error {
+	if runtime != sandbox.RuntimeMicroVM {
+		return nil
+	}
+	session, err := w.Repository.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	_, err = w.GitFiles.UnlockGitFile(session.Worktree)
+	return err
 }
 
 // gitFolderOf returns the repository's .git. A worktree's registration is in its

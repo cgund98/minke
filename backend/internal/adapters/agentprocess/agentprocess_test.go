@@ -39,6 +39,9 @@ func (w workspace) Plan(_ context.Context, _ string, runtime sandbox.RuntimeName
 	return sandbox.Spec{Runtime: runtime, Dir: w.dir}, nil, nil
 }
 
+func (w workspace) BeforeStart(context.Context, string, sandbox.RuntimeName) error { return nil }
+func (w workspace) AfterStop(context.Context, string, sandbox.RuntimeName) error   { return nil }
+
 // startEngine returns a real engine with a sandbox on this computer for "s1".
 func startEngine(t *testing.T) *sandbox.Service {
 	t.Helper()

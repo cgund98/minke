@@ -39,8 +39,9 @@ beforeEach(async () => {
   }
   config = {
     exists: true,
-    defaults: { runtime: 'docker', image: 'd:1', memoryMb: 4096, cpus: 2 },
+    defaults: { runtime: 'docker', image: 'd:1', vmImage: 'v:1', memoryMb: 4096, cpus: 2 },
     path: '',
+    imageArchiveCommand: '',
     approved: false,
     revision: 'r',
     settings: { image: 'app:2' }
@@ -79,6 +80,11 @@ beforeEach(async () => {
 })
 afterEach(() => stop())
 
+function asVM() {
+  details = { ...details, runtimeName: 'microsandbox' }
+  Object.assign(workspace.find('s1')!.info, { runtime: 'microvm' })
+}
+
 async function open() {
   const session = workspace.find('s1')!
   await session.environment.load()
@@ -116,6 +122,30 @@ test.each<[Partial<Schemas['SandboxState']>, string, string | undefined]>([
   expect(buttons.filter((name) => screen.queryByRole('button', { name }))).toEqual(
     button ? [button] : []
   )
+})
+
+test.each<[Partial<Schemas['SandboxState']>, string]>([
+  [{}, 'Running in a VM'],
+  [{ phase: 'stopped' }, 'VM stopped'],
+  [{ phase: 'stopped', stopCause: 'idle' }, 'Nothing had used it for a while'],
+  [{ phase: 'failed' }, 'VM did not start'],
+  [{ phase: 'unavailable', reason: 'VMs only work on Macs for now' }, 'VMs only work on Macs']
+])('a VM is called one: %o', async (changes, words) => {
+  state = { ...state, runtime: 'microvm', ...changes }
+  asVM()
+  await open()
+  expect(document.body.textContent).toContain(words)
+  expect(document.body.textContent).not.toMatch(/container/i)
+})
+
+test('a VM says whether it has a Docker, and what it does not reach', async () => {
+  asVM()
+  details = { ...details, dockerProblem: 'The image has no Docker' }
+  await open()
+  await fireEvent.click(screen.getByRole('button', { name: /^VM/ }))
+  expect(screen.getByText('None. The image has no Docker')).toBeTruthy()
+  await fireEvent.click(screen.getByRole('button', { name: /^What it can reach/ }))
+  expect(screen.getByText(/nothing on this computer/)).toBeTruthy()
 })
 
 test('a new container takes the place of one in another Docker', async () => {

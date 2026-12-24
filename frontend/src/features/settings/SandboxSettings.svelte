@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import Button from '../../components/ui/Button.svelte'
   import Select from '../../components/ui/Select.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
+  import { isolationName, placeName } from '../../state/runtimes'
   import SandboxApproval from '../new-session/SandboxApproval.svelte'
+  import Copyable from '../sidebar/Copyable.svelte'
   import Lines from './Lines.svelte'
   import type { SandboxForm } from './sandbox-form.svelte'
 
@@ -13,16 +15,30 @@
   const config = $derived(form.config)
   const fields = $derived(form.fields)
   const isProject = $derived(form.project !== undefined)
-  const onHost = $derived((fields.runtime || config?.defaults.runtime) === 'host')
+  const runtime = $derived(fields.runtime || config?.defaults.runtime)
+  const onHost = $derived(runtime === 'host')
+  const inVM = $derived(runtime === 'microvm')
+  /** Why this computer cannot run VMs, or nothing. */
+  let noVMs = $state('')
+  $effect(() => {
+    if (config) untrack(() => void form.whyNoVMs().then((reason) => (noVMs = reason)))
+  })
   /** Where new sessions can work, by the runtime. The defaults need no word for "default". */
   const places = $derived.by(() => {
-    const byDefault = config?.defaults.runtime === 'host' ? 'this computer' : 'a container'
+    const others = { microvm: 'A VM', host: 'This computer' }
     return isProject
-      ? { '': `Default: ${byDefault}`, docker: 'A container', host: 'This computer' }
-      : { '': 'A container', host: 'This computer' }
+      ? {
+          '': `Default: ${placeName(config?.defaults.runtime)}`,
+          docker: 'A container',
+          ...others
+        }
+      : { '': 'A container', ...others }
   })
   const place = $derived(places[fields.runtime as keyof typeof places] ?? places[''])
   let variables = $state<HTMLElement>()
+  /** What is in the image file, if it can be used. */
+  const found = $derived(config?.imageArchive)
+  const size = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
 
   async function addVariable() {
     fields.env.push({ name: '', value: '' })
@@ -76,10 +92,15 @@
               {#if onHost}
                 Nothing restricts Claude: it can reach all of your files. Sessions that exist stay
                 where they are.
+              {:else if inVM}
+                Claude sees the worktree, and not your other files. It has a Docker of its own, and
+                does not reach servers on this computer or its network. Sessions that exist stay
+                where they are.
               {:else}
                 Claude sees the worktree, and not your other files. Sessions that exist stay where
                 they are.
               {/if}
+              {#if noVMs}<span class="none">There can be no VM now: {noVMs}.</span>{/if}
             </small>
           </div>
           <div class="control">
@@ -87,6 +108,7 @@
               label="New sessions work in"
               options={Object.values(places)}
               width={200}
+              disabled={noVMs && !inVM ? ['A VM'] : []}
               bind:value={
                 () => place,
                 (next) =>
@@ -98,25 +120,61 @@
         </div>
         {#if !onHost || !isProject}
           <p class="when">
-            Containers get a change of what follows the next time Claude starts in them. They are
-            made again then, and what was installed by hand is lost.
+            {inVM ? 'VMs' : 'Containers'} get a change of what follows the next time Claude starts in
+            them. They are made again then, and what was installed by hand is lost.
           </p>
           <div class="row">
             <label for="{id}-image">
               Image
-              <small>With git and claude in it. Docker gets it when it is missing.</small>
+              <small>
+                {#if inVM}With git, claude, and Docker in it. It is downloaded when it is missing.
+                  VMs do not see the images of the Docker on this computer.
+                {:else}With git and claude in it. Docker gets it when it is missing.{/if}
+              </small>
             </label>
             <input
               id="{id}-image"
               class="image"
               type="text"
-              placeholder={config.defaults.image}
+              placeholder={inVM ? config.defaults.vmImage : config.defaults.image}
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
               bind:value={fields.image}
             />
           </div>
+          {#if isProject && (inVM || fields.imageArchive)}
+            <div class="row">
+              <label for="{id}-archive">
+                Image file for VMs
+                <small>
+                  An image that you built yourself, as a .tar file. In a VM, it is used in place of
+                  the one above.
+                  {#if found}
+                    The file has <code title={found.id}>{found.id.slice(7, 19)}</code>, {size(
+                      found.sizeBytes
+                    )}, from {new Date(found.builtAt).toLocaleString()}.
+                  {/if}
+                </small>
+              </label>
+              <input
+                id="{id}-archive"
+                class="image"
+                type="text"
+                placeholder=".minke/images/agent.tar"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                bind:value={fields.imageArchive}
+              />
+            </div>
+            {#if config.imageArchiveCommand}
+              <div class="command">
+                <small>To build it from a Dockerfile in the folder <code>sandbox</code>:</small>
+                <Copyable text={config.imageArchiveCommand} what="build command" />
+              </div>
+            {/if}
+          {/if}
           <div class="row">
             <label for="{id}-memory">
               Memory in MB<small>The most each session can use.</small>
@@ -142,7 +200,7 @@
           {#if isProject}
             <Lines
               title="Setup commands"
-              hint="Run once in each new container, in this order."
+              hint="Run once in each new {isolationName(runtime)}, in this order."
               one="command"
               placeholder="pnpm install"
               bind:lines={fields.setup}
@@ -156,7 +214,9 @@
             />
             <Lines
               title="Kept folders"
-              hint="Folders in the container’s home that the project’s sessions share, such as a package cache."
+              hint={inVM
+                ? 'Folders in the VM’s home that outlive it, such as a package cache. Each session has its own.'
+                : 'Folders in the container’s home that the project’s sessions share, such as a package cache.'}
               one="folder"
               placeholder="~/.cache/app"
               bind:lines={fields.caches}
@@ -264,6 +324,26 @@
   .control {
     flex: none;
     margin-right: -7px;
+  }
+
+  .command {
+    padding: 8px 0 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .command :global(.copyable) {
+    height: auto;
+    margin-top: 4px;
+  }
+
+  .command :global(.copyable code) {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .none {
+    display: block;
+    margin-top: 4px;
   }
 
   section .when {

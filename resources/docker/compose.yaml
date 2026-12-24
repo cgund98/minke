@@ -1,4 +1,4 @@
-# Builds and pushes the image for agents. It runs nothing. From the root of the repository:
+# Builds and pushes the images for agents. It runs nothing. From the root of the repository:
 #
 #   docker compose -f resources/docker/compose.yaml build
 #   docker compose -f resources/docker/compose.yaml push    (after docker login)
@@ -13,6 +13,16 @@ services:
       context: .
       dockerfile: agent.Dockerfile
       # Macs with Apple's processors, and PCs.
+      platforms:
+        - linux/arm64
+        - linux/amd64
+
+  # Also a default: GlobalDefaults.VMImage. It starts from the pushed agent image.
+  vm-agent:
+    image: cgundlach13/minke-vm-agent:0.1.0
+    build:
+      context: .
+      dockerfile: vm-agent.Dockerfile
       platforms:
         - linux/arm64
         - linux/amd64

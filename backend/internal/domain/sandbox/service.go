@@ -40,6 +40,11 @@ type SessionWorkspace interface {
 	// Plan returns the current settings and setup commands, once the folder is there.
 	// It is asked at every start, and the same settings give an equal answer.
 	Plan(ctx context.Context, id string, runtime RuntimeName) (Spec, []string, error)
+	// BeforeStart protects what a sandbox of this runtime could misuse in the folder. No
+	// program runs in the sandbox yet.
+	BeforeStart(ctx context.Context, id string, runtime RuntimeName) error
+	// AfterStop takes that back. It is also asked when nothing was protected.
+	AfterStop(ctx context.Context, id string, runtime RuntimeName) error
 }
 
 // Service finds the supervisor for a sandbox and holds nothing else. All that
@@ -83,6 +88,9 @@ func NewService(opts Options) *Service {
 			runtime:   runtime,
 			processes: newProcesses(ctx, runtime, opts.HostPorts),
 			recheck:   make(chan struct{}, 1),
+		}
+		if name == RuntimeMicroVM {
+			backends[name].idleTimeout = idleVMTimeout
 		}
 	}
 	return &Service{
@@ -232,6 +240,15 @@ func (s *Service) Starting() []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// Runtimes says for each runtime whether it can be used.
+func (s *Service) Runtimes() map[RuntimeName]Health {
+	all := make(map[RuntimeName]Health, len(s.backends))
+	for name, backend := range s.backends {
+		all[name] = backend.Health()
+	}
+	return all
 }
 
 // Subscribe returns the IDs of sandboxes whose status changes from now on. The

@@ -3,6 +3,8 @@ package projects
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -38,28 +40,32 @@ func (c *Controller) registerSandboxConfig(api huma.API) {
 		OperationID: "change-sandbox-defaults", Method: http.MethodPut, Path: defaults,
 		Summary: "Write the user's own defaults for the sandboxes of all projects", Tags: []string{"Projects"},
 	}, c.ChangeSandboxDefaults)
+	huma.Register(api, huma.Operation{
+		OperationID: "list-sandbox-runtimes", Method: http.MethodGet, Path: "/api/v1/sandbox-runtimes",
+		Summary: "Say what can run sandboxes on this computer now", Tags: []string{"Projects"},
+	}, c.SandboxRuntimes)
 }
 
 // SandboxConfig handles GET /api/v1/projects/{projectId}/sandbox-config.
 func (c *Controller) SandboxConfig(ctx context.Context, in *apiv1.ProjectInput) (*apiv1.SandboxConfigOutput, error) {
-	return toSandboxConfig(ctx)(c.configs.Get(ctx, in.ProjectID))
+	return c.toSandboxConfig(ctx)(c.configs.Get(ctx, in.ProjectID))
 }
 
 // ChangeSandboxConfig handles PUT /api/v1/projects/{projectId}/sandbox-config.
 func (c *Controller) ChangeSandboxConfig(ctx context.Context, in *apiv1.ChangeSandboxConfigInput) (*apiv1.SandboxConfigOutput, error) {
 	s := in.Body.Settings
-	return toSandboxConfig(ctx)(c.configs.Change(ctx, in.ProjectID, in.Body.ExpectedRevision, sandboxconfig.Settings{
-		Image: s.Image, Runtime: (*sandbox.RuntimeName)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
+	return c.toSandboxConfig(ctx)(c.configs.Change(ctx, in.ProjectID, in.Body.ExpectedRevision, sandboxconfig.Settings{
+		Image: s.Image, ImageArchive: s.ImageArchive, Runtime: (*sandbox.RuntimeName)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
 		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env,
 	}))
 }
 
 // ApproveSandboxConfig handles POST /api/v1/projects/{projectId}/sandbox-config/approve.
 func (c *Controller) ApproveSandboxConfig(ctx context.Context, in *apiv1.ApproveSandboxConfigInput) (*apiv1.SandboxConfigOutput, error) {
-	return toSandboxConfig(ctx)(c.configs.Approve(ctx, in.ProjectID, in.Body.Revision))
+	return c.toSandboxConfig(ctx)(c.configs.Approve(ctx, in.ProjectID, in.Body.Revision))
 }
 
-func toSandboxConfig(ctx context.Context) func(sandboxconfig.State, error) (*apiv1.SandboxConfigOutput, error) {
+func (c *Controller) toSandboxConfig(ctx context.Context) func(sandboxconfig.State, error) (*apiv1.SandboxConfigOutput, error) {
 	return func(state sandboxconfig.State, err error) (*apiv1.SandboxConfigOutput, error) {
 		if err != nil {
 			return nil, problems.From(ctx, err)
@@ -68,17 +74,22 @@ func toSandboxConfig(ctx context.Context) func(sandboxconfig.State, error) (*api
 		body := apiv1.SandboxConfig{
 			Path: state.Path, Exists: state.Exists, Revision: state.Revision, Approved: state.Approved,
 			Settings: apiv1.SandboxSettings{
-				Image: s.Image, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
+				Image: s.Image, ImageArchive: s.ImageArchive, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
 				Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env,
 			},
-			Defaults: toDefaults(state.Defaults),
+			Defaults:            toDefaults(state.Defaults),
+			ImageArchiveCommand: c.configs.BuildCommand(state),
 		}
-		if state.Invalid != nil {
-			body.Problem = state.Invalid.Error()
-		} else {
+		if problem := state.NewSessionProblem(); problem != nil {
+			body.Problem = problem.Error()
+		}
+		if found := state.Config.Archive; found.ID != "" {
+			body.ImageArchive = &apiv1.ImageArchive{ID: found.ID, SizeBytes: found.SizeBytes, BuiltAt: found.BuiltAt}
+		}
+		if state.Invalid == nil {
 			c := state.Config
 			body.Effective = &apiv1.EffectiveSandboxSettings{
-				Image: c.Image, Runtime: string(c.Runtime), MemoryMB: c.MemoryMB, CPUs: c.CPUs,
+				Image: c.ImageFor(c.Runtime), Runtime: string(c.Runtime), MemoryMB: c.MemoryMB, CPUs: c.CPUs,
 				Setup: orEmpty(c.Setup), Copy: orEmpty(c.Copy), Caches: orEmpty(c.Caches), Env: c.Env,
 			}
 			if body.Effective.Env == nil {
@@ -120,8 +131,18 @@ func toDefaultsFile(ctx context.Context) func(sandboxconfig.DefaultsState, error
 	}
 }
 
+// SandboxRuntimes handles GET /api/v1/sandbox-runtimes.
+func (c *Controller) SandboxRuntimes(context.Context, *struct{}) (*apiv1.SandboxRuntimesOutput, error) {
+	all := []apiv1.SandboxRuntime{}
+	for name, health := range c.runtimes.Runtimes() {
+		all = append(all, apiv1.SandboxRuntime{Runtime: string(name), Available: health.Up, Reason: health.Reason})
+	}
+	slices.SortFunc(all, func(a, b apiv1.SandboxRuntime) int { return strings.Compare(a.Runtime, b.Runtime) })
+	return &apiv1.SandboxRuntimesOutput{Body: apiv1.SandboxRuntimeList{Runtimes: all}}, nil
+}
+
 func toDefaults(d sandboxconfig.Defaults) apiv1.SandboxDefaults {
-	return apiv1.SandboxDefaults{Image: d.Image, Runtime: string(d.Runtime), MemoryMB: d.MemoryMB, CPUs: d.CPUs}
+	return apiv1.SandboxDefaults{Image: d.Image, VMImage: d.VMImage, Runtime: string(d.Runtime), MemoryMB: d.MemoryMB, CPUs: d.CPUs}
 }
 
 func orEmpty(list []string) []string {

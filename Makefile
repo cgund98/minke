@@ -1,12 +1,12 @@
 .DEFAULT_GOAL := help
-.PHONY: help setup dev dev-api dev-web build sidecar guest generate lint lint-go lint-web lint-rust lint-docs fix test test-go test-api test-docker test-web test-rust test-e2e up down status shot docs docs-serve
+.PHONY: help setup dev dev-api dev-web build sidecar guest microvm-runtime microvm-image generate lint lint-go lint-web lint-rust lint-docs fix test test-go test-api test-docker test-microvm test-web test-rust test-e2e up down status shot docs docs-serve
 
 TAURI := frontend/src-tauri
 ZENSICAL := uvx zensical@0.1.7
 DEV_ENV := root="$(CURDIR)" && . scripts/dev-env.sh
 
 help: ## List the commands
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
 
 setup: ## Install the frontend's dependencies and the test browser
 	cd frontend && pnpm install && pnpm exec playwright install webkit
@@ -38,8 +38,14 @@ build: ## Build the packaged app
 sidecar: ## Build the API where Tauri looks for it
 	scripts/build-sidecar.sh
 
-guest: ## Build the helper that runs inside containers, which the API embeds
+guest: ## Build the helper that runs inside sandboxes, which the API embeds
 	scripts/build-guest.sh
+
+microvm-runtime: ## Fetch the program that runs VMs, 37 MB, to ~/.minke/microsandbox
+	scripts/fetch-microsandbox.sh
+
+microvm-image: microvm-runtime ## Build the default image for VMs, and load it there (needs Docker)
+	scripts/build-microvm-image.sh
 
 generate: ## Write openapi.json and the TypeScript types from the Go API
 	cd backend && go run ./cmd/export-openapi > ../openapi/openapi.json
@@ -76,6 +82,10 @@ test-api: ## Run only the API tests
 test-docker: guest ## Run the tests that need Docker (IMAGE=one that you have, with git)
 	cd backend && MINKE_TEST_DOCKER_IMAGE="$(or $(IMAGE),$(error set IMAGE to an image with git))" \
 		go test -count=1 ./internal/adapters/docker ./tests/api -run Docker\|AgentInAContainer
+
+test-microvm: guest microvm-runtime ## Run the tests that need VMs (IMAGE=one that you have, with git and Docker)
+	cd backend && MINKE_TEST_MICROVM_IMAGE="$(or $(IMAGE),$(error set IMAGE to an image with git and Docker))" \
+		go test -count=1 -parallel 4 ./internal/adapters/microsandbox ./tests/api -run 'MicroVM|AgentInAVM'
 
 test-web:
 	cd frontend && pnpm test

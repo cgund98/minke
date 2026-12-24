@@ -23,7 +23,10 @@ export interface BranchChoice {
 }
 
 /** How a project wants its sandboxes. */
-export type SandboxConfig = Schemas['SandboxConfig']
+export type SandboxConfig = Omit<Schemas['SandboxConfig'], 'imageArchiveCommand'> & {
+  /** Only of a project. */
+  imageArchiveCommand?: string
+}
 export type SandboxSettings = Schemas['SandboxSettings']
 
 export interface Found<S extends Session = Session> {
@@ -56,6 +59,8 @@ export abstract class Workspace<S extends Session = Session> {
   abstract branches(project: string): Now<BranchChoice>
   /** Where a new session would work. Nothing if that is not known. */
   abstract sandboxConfig(project: string): Now<SandboxConfig | undefined>
+  /** Why this computer cannot run sandboxes of this kind now. Empty if it can, or if nobody knows. */
+  abstract whyUnavailable(runtime: string): Now<string>
   /** Agrees to what the project's settings run. Returns them as they are then, or what is wrong. */
   abstract approveSandboxConfig(project: string, config: SandboxConfig): Now<SandboxConfig | string>
   /**

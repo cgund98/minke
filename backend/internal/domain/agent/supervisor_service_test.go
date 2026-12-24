@@ -139,6 +139,32 @@ func TestSandboxFails(t *testing.T) {
 			assert.Equal(t, agent.HoldSandboxStopped, head.Hold)
 		})
 	})
+	t.Run("started again by a person", func(t *testing.T) {
+		agenttest.InBench(t, func(b *agenttest.Bench) {
+			t := b.T
+			require.NoError(t, b.PrepareSandboxStop(t.Context(), "s1"))
+			b.Settle()
+			assert.Equal(t, agent.HoldSandboxStopped, b.Repository.Stored(t).HoldReason)
+			require.NoError(t, b.SandboxStarted(t.Context(), "s1"))
+			b.Settle()
+			_, head := b.ReadChat()
+			assert.Equal(t, agent.HoldNone, head.Hold)
+			assert.Equal(t, agent.HoldNone, b.Repository.Stored(t).HoldReason, "also after a restart of Minke")
+		})
+	})
+	t.Run("started again while a message waits", func(t *testing.T) {
+		agenttest.InBench(t, func(b *agenttest.Bench) {
+			t := b.T
+			b.Sandbox.Fail(agent.ErrSandboxStopped)
+			b.SendAndSettle("m1")
+			b.Sandbox.Fail(nil)
+			require.NoError(t, b.SandboxStarted(t.Context(), "s1"))
+			b.Settle()
+			_, head := b.ReadChat()
+			assert.Equal(t, agent.HoldSandboxStopped, head.Hold)
+			assert.Empty(t, b.CLI.Messages, "nobody asked to send it")
+		})
+	})
 }
 
 func TestAgentDoesNotStart(t *testing.T) {

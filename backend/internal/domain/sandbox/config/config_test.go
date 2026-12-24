@@ -53,25 +53,25 @@ var work = project.Project{ID: "p1", Folder: "/work"}
 
 func newDisk(settings Settings) (*disk, *Factory) {
 	d := &disk{file: File{Exists: true, Revision: "r1", Settings: settings}, approved: map[string]bool{"r1": true}}
-	return d, NewFactory(d, &userFile{}, d, GlobalDefaults, 8)
+	return d, NewFactory(d, &userFile{}, d, GlobalDefaults, 8, nil)
 }
 
 func TestFactoryFillsInTheDefaults(t *testing.T) {
 	_, factory := newDisk(Settings{Image: new("app:1"), CPUs: new(6), Setup: []string{"make"}})
-	config, err := factory.ForProject(t.Context(), work)
+	config, err := factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
-	assert.Equal(t, Config{Image: "app:1", Runtime: sandbox.RuntimeDocker, MemoryMB: 4096, CPUs: 6, Setup: []string{"make"}}, config)
+	assert.Equal(t, Config{Image: "app:1", VMImage: "app:1", Runtime: sandbox.RuntimeDocker, MemoryMB: 4096, CPUs: 6, Setup: []string{"make"}}, config)
 
 	small := NewFactory(&disk{file: File{Exists: true, Settings: Settings{Image: new("a")}}, approved: map[string]bool{"": true}},
-		&userFile{}, &disk{approved: map[string]bool{"": true}}, GlobalDefaults, 1)
-	config, err = small.ForProject(t.Context(), work)
+		&userFile{}, &disk{approved: map[string]bool{"": true}}, GlobalDefaults, 1, nil)
+	config, err = small.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
 	assert.Equal(t, 1, config.CPUs, "the default fits every computer")
 }
 
 func TestTheDefaultImageIsTheOneWeBuild(t *testing.T) {
 	_, factory := newDisk(Settings{})
-	config, err := factory.ForProject(t.Context(), work)
+	config, err := factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
 	assert.Equal(t, GlobalDefaults.Image, config.Image)
 
@@ -83,28 +83,28 @@ func TestTheDefaultImageIsTheOneWeBuild(t *testing.T) {
 func TestFactoryReadsTheFileEachTime(t *testing.T) {
 	d, factory := newDisk(Settings{Image: new("app:1")})
 	d.file = File{Exists: true, Revision: "r2", Settings: Settings{Image: new("app:2")}}
-	_, err := factory.ForProject(t.Context(), work)
+	_, err := factory.ForRuntime(t.Context(), work, "")
 	require.ErrorIs(t, err, ErrNotApproved)
 	d.approved["r2"] = true
-	config, err := factory.ForProject(t.Context(), work)
+	config, err := factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
 	assert.Equal(t, "app:2", config.Image)
 
 	d.file = File{}
-	config, err = factory.ForProject(t.Context(), work)
+	config, err = factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
 	assert.Equal(t, Config{
-		Image: GlobalDefaults.Image, Runtime: sandbox.RuntimeDocker, MemoryMB: 4096, CPUs: 2,
+		Image: GlobalDefaults.Image, VMImage: GlobalDefaults.VMImage, Runtime: sandbox.RuntimeDocker, MemoryMB: 4096, CPUs: 2,
 	}, config, "isolated also without a file")
 	d.file = File{Exists: true, Revision: "r3", Settings: Settings{Runtime: new(sandbox.RuntimeHost)}}
-	_, err = factory.ForProject(t.Context(), work)
+	_, err = factory.ForRuntime(t.Context(), work, "")
 	require.ErrorIs(t, err, ErrNotApproved, "a repository cannot take the isolation away unseen")
 	d.approved["r3"] = true
-	config, err = factory.ForProject(t.Context(), work)
+	config, err = factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.RuntimeHost, config.Runtime)
 	d.err = assert.AnError
-	_, err = factory.ForProject(t.Context(), work)
+	_, err = factory.ForRuntime(t.Context(), work, "")
 	require.ErrorIs(t, err, assert.AnError)
 }
 
@@ -113,7 +113,6 @@ func TestSettingsAreChecked(t *testing.T) {
 		"":                       func(*Settings) {},
 		"image is empty":         func(s *Settings) { s.Image = new("") },
 		"not the name of an":     func(s *Settings) { s.Image = new("../Dockerfile") },
-		"not available yet":      func(s *Settings) { s.Runtime = new(sandbox.RuntimeName("microvm")) },
 		`has to be "docker"`:     func(s *Settings) { s.Runtime = new(sandbox.RuntimeName("podman")) },
 		"between 512 and":        func(s *Settings) { s.MemoryMB = new(4) },
 		"between 1 and 8":        func(s *Settings) { s.CPUs = new(9) },
@@ -137,7 +136,7 @@ func TestSettingsAreChecked(t *testing.T) {
 		}
 		change(&settings)
 		_, factory := newDisk(settings)
-		_, err := factory.ForProject(t.Context(), work)
+		_, err := factory.ForRuntime(t.Context(), work, "")
 		if want == "" {
 			require.NoError(t, err)
 			continue
@@ -199,9 +198,9 @@ func TestBuildSpec(t *testing.T) {
 		Mounts: []sandbox.Mount{{Source: "/data/claude", Target: "/minke/claude"}},
 		Env:    []string{"FOR_AGENT=1"}, Checks: []sandbox.Check{{Missing: "agent"}},
 	}
-	spec, err := BuildSpec(config, paths, needs, sandbox.User{UID: 501, GID: 20})
+	spec, err := BuildSpec(config, sandbox.RuntimeDocker, paths, needs, sandbox.User{UID: 501, GID: 20})
 	require.NoError(t, err)
-	again, err := BuildSpec(config, paths, needs, sandbox.User{UID: 501, GID: 20})
+	again, err := BuildSpec(config, sandbox.RuntimeDocker, paths, needs, sandbox.User{UID: 501, GID: 20})
 	require.NoError(t, err)
 	assert.Equal(t, spec, again, "or a sandbox would be made again and again")
 
@@ -225,7 +224,7 @@ func TestBuildSpec(t *testing.T) {
 	setup := []string{"install"}
 	config.Setup = setup
 	needs.Env = []string{"CLAUDE_FOR_AGENT=1"}
-	spec, err = BuildSpec(config, paths, needs, sandbox.User{})
+	spec, err = BuildSpec(config, sandbox.RuntimeDocker, paths, needs, sandbox.User{})
 	require.NoError(t, err)
 	assert.True(t, config.HasMade("p1", spec, setup))
 	config.Runtime = sandbox.RuntimeHost
@@ -244,31 +243,53 @@ func TestBuildSpec(t *testing.T) {
 	}
 
 	needs.Mounts = append(needs.Mounts, sandbox.Mount{Source: "/x", Target: "/home/minke/.cache/app"})
-	_, err = BuildSpec(config, paths, needs, sandbox.User{})
+	_, err = BuildSpec(config, sandbox.RuntimeDocker, paths, needs, sandbox.User{})
 	require.ErrorIs(t, err, ErrInvalid)
+}
+
+func TestVMsHaveADefaultImageAndADiskOfTheirOwn(t *testing.T) {
+	config := Settings{Caches: []string{"~/.cache/app"}}.withDefaults(GlobalDefaults)
+	paths := SessionPaths{ProjectID: "p1", Worktree: "/work/.minke/worktrees/one", GitFolder: "/work/.git"}
+	// Also when the project has chosen something else since.
+	vm, err := BuildSpec(config, sandbox.RuntimeMicroVM, paths, AgentNeeds{}, sandbox.User{})
+	require.NoError(t, err)
+	container, err := BuildSpec(config, sandbox.RuntimeDocker, paths, AgentNeeds{}, sandbox.User{})
+	require.NoError(t, err)
+	assert.Equal(t, sandbox.RuntimeMicroVM, vm.Runtime)
+	assert.Equal(t, GlobalDefaults.VMImage, vm.Image)
+	assert.Equal(t, GlobalDefaults.Image, container.Image)
+	disk := sandbox.Mount{Purpose: "Docker's files", Source: "docker", Target: "/var/lib/docker", Volume: true, DiskGB: 20}
+	assert.Contains(t, vm.Mounts, disk)
+	assert.NotContains(t, container.Mounts, disk)
+	assert.True(t, config.HasMade("p1", vm, nil))
+	assert.True(t, config.HasMade("p1", container, nil))
+
+	config = Settings{Image: new("app:1")}.withDefaults(GlobalDefaults)
+	assert.Equal(t, "app:1", config.ImageFor(sandbox.RuntimeMicroVM), "an image that somebody named is for both")
+	assert.False(t, config.HasMade("p1", vm, nil))
 }
 
 func TestTheUsersDefaults(t *testing.T) {
 	d, _ := newDisk(Settings{Image: new("app:1")})
 	mine := &userFile{}
-	factory := NewFactory(d, mine, d, GlobalDefaults, 8)
+	factory := NewFactory(d, mine, d, GlobalDefaults, 8, nil)
 	s := NewService(factory, d)
 
 	state, err := s.ChangeDefaults("", Settings{Runtime: new(sandbox.RuntimeHost), Image: new("mine:1"), MemoryMB: new(8192)})
 	require.NoError(t, err)
-	assert.Equal(t, Defaults{Image: "mine:1", Runtime: sandbox.RuntimeHost, MemoryMB: 8192, CPUs: 2}, state.Effective)
+	assert.Equal(t, Defaults{Image: "mine:1", VMImage: "mine:1", Runtime: sandbox.RuntimeHost, MemoryMB: 8192, CPUs: 2}, state.Effective)
 	assert.Equal(t, GlobalDefaults, state.BuiltIn)
-	config, err := factory.ForProject(t.Context(), work)
+	config, err := factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
-	assert.Equal(t, Config{Image: "app:1", Runtime: sandbox.RuntimeHost, MemoryMB: 8192, CPUs: 2}, config, "the project's own come first")
+	assert.Equal(t, Config{Image: "app:1", VMImage: "app:1", Runtime: sandbox.RuntimeHost, MemoryMB: 8192, CPUs: 2}, config, "the project's own come first")
 	d.file.Settings.Runtime = new(sandbox.RuntimeDocker)
-	config, err = factory.ForProject(t.Context(), work)
+	config, err = factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.RuntimeDocker, config.Runtime)
 	d.file = File{}
-	config, err = factory.ForProject(t.Context(), work)
+	config, err = factory.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
-	assert.Equal(t, Config{Image: "mine:1", Runtime: sandbox.RuntimeHost, MemoryMB: 8192, CPUs: 2}, config)
+	assert.Equal(t, Config{Image: "mine:1", VMImage: "mine:1", Runtime: sandbox.RuntimeHost, MemoryMB: 8192, CPUs: 2}, config)
 
 	for want, settings := range map[string]Settings{
 		"cpus has to be":            {CPUs: new(99)},
@@ -284,7 +305,7 @@ func TestTheUsersDefaults(t *testing.T) {
 		// Written by hand, it stops every project, and is never ignored.
 		before := mine.file
 		mine.file.Settings = settings
-		_, err = factory.ForProject(t.Context(), work)
+		_, err = factory.ForRuntime(t.Context(), work, "")
 		require.ErrorIs(t, err, ErrInvalid)
 		assert.Contains(t, err.Error(), "/minke/sandbox.toml: "+want)
 		mine.file = before
@@ -292,6 +313,6 @@ func TestTheUsersDefaults(t *testing.T) {
 	_, err = s.ChangeDefaults("old", Settings{})
 	require.ErrorIs(t, err, ErrChanged)
 	mine.err = assert.AnError
-	_, err = factory.ForProject(t.Context(), work)
+	_, err = factory.ForRuntime(t.Context(), work, "")
 	require.ErrorIs(t, err, assert.AnError)
 }

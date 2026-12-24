@@ -44,7 +44,7 @@ const WORDS: Record<Kind, Words> = {
   },
   signed_out: {
     title: 'Claude Code is signed out',
-    text: 'Run claude in a terminal and sign in with /login. For containers, put a new token from claude setup-token in your token file.',
+    text: 'Run claude in a terminal and sign in with /login. For containers and VMs, put a new token from claude setup-token in your token file.',
     short: 'Sign in again',
     record: 'Claude Code was signed out.'
   },

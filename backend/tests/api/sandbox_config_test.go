@@ -1,9 +1,12 @@
 package api
 
 import (
+	"archive/tar"
+	"bytes"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,7 +46,7 @@ func TestSandboxConfig(t *testing.T) {
 	assert.Contains(t, none.Defaults.Image, "minke-docker-agent:")
 	assert.Equal(t, 4096, none.Defaults.MemoryMB)
 	assert.Positive(t, none.Defaults.CPUs)
-	assert.Equal(t, projects.SandboxConfig{Path: filepath.Join(folder, ".minke/sandbox.toml"), Approved: true, Defaults: none.Defaults, Effective: none.Effective}, none)
+	assert.Equal(t, projects.SandboxConfig{Path: filepath.Join(folder, ".minke/sandbox.toml"), Approved: true, Defaults: none.Defaults, Effective: none.Effective, ImageArchiveCommand: none.ImageArchiveCommand}, none)
 	require.NotNil(t, none.Effective)
 	assert.Equal(t, "docker", none.Effective.Runtime, "isolated unless the project says otherwise")
 
@@ -112,6 +115,15 @@ func TestWithoutDockerASessionWaits(t *testing.T) {
 	assertWaits()
 	requireProblem(t, s.do(t, http.MethodPost, session+"/sandbox/start", nil, nil), http.StatusServiceUnavailable, problems.TypeSandboxUnavailable)
 
+	// The UI offers what works, and says why the rest does not.
+	list := decode[projects.SandboxRuntimeList](t, s.do(t, http.MethodGet, "/api/v1/sandbox-runtimes", nil, nil), http.StatusOK)
+	available := map[string]bool{}
+	for _, one := range list.Runtimes {
+		available[one.Runtime] = one.Available
+		assert.Equal(t, one.Available, one.Reason == "", one)
+	}
+	assert.Equal(t, map[string]bool{"docker": false, "host": true, "microvm": false}, available)
+
 	// The user can choose this computer, which counts for new sessions.
 	const path = "/api/v1/sandbox-defaults"
 	change := projects.SandboxDefaultsChange{Settings: projects.SandboxDefaultSettings{Runtime: new("host"), CPUs: new(0)}}
@@ -127,9 +139,43 @@ func TestWithoutDockerASessionWaits(t *testing.T) {
 	config := decode[projects.SandboxConfig](t, s.do(t, http.MethodGet, "/api/v1/projects/"+project.ID+"/sandbox-config", nil, nil), http.StatusOK)
 	assert.False(t, config.Exists)
 	assert.Equal(t, "host", config.Effective.Runtime)
+	assert.Contains(t, config.ImageArchiveCommand, "dest=.minke/images/agent.tar")
+	assert.Nil(t, config.ImageArchive)
 	add("s2", "two")
 	started := decode[sessions.SandboxState](t, s.do(t, http.MethodPost, "/api/v1/sessions/s2/sandbox/start", nil, nil), http.StatusOK)
 	assert.Equal(t, "running", started.Phase)
 	assert.Equal(t, "host", started.Runtime)
 	assertWaits()
+}
+
+func TestAnImageFileForVMs(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	repository := newRepository(t)
+	project := s.openProject(t, repository)
+	path := "/api/v1/projects/" + project.ID + "/sandbox-config"
+	change := projects.SandboxConfigChange{Settings: projects.SandboxSettings{Runtime: new("microvm"), ImageArchive: new("agent.tar")}}
+	config := decode[projects.SandboxConfig](t, s.do(t, http.MethodPut, path, change, nil), http.StatusOK)
+	assert.Contains(t, config.Problem, "there is no image at agent.tar. Build it with: "+config.ImageArchiveCommand)
+	problem := requireProblem(t, s.do(t, http.MethodPut, "/api/v1/sessions/s1", sessions.NewSession{ProjectID: project.ID, Name: "one", BaseBranch: "main"}, nil),
+		http.StatusUnprocessableEntity, problems.TypeSandboxConfigInvalid)
+	assert.Contains(t, problem.Detail, "there is no image")
+
+	var content bytes.Buffer
+	out := tar.NewWriter(&content)
+	for name, text := range map[string]string{
+		"c.json":        `{"architecture":"` + runtime.GOARCH + `","os":"linux"}`,
+		"manifest.json": `[{"Config":"c.json","RepoTags":["a:1"],"Layers":[]}]`,
+	} {
+		require.NoError(t, out.WriteHeader(&tar.Header{Name: name, Size: int64(len(text)), Mode: 0o600}))
+		_, err := out.Write([]byte(text))
+		require.NoError(t, err)
+	}
+	require.NoError(t, out.Close())
+	require.NoError(t, os.WriteFile(filepath.Join(repository, "agent.tar"), content.Bytes(), 0o600))
+	config = decode[projects.SandboxConfig](t, s.do(t, http.MethodGet, path, nil, nil), http.StatusOK)
+	assert.Empty(t, config.Problem)
+	require.NotNil(t, config.ImageArchive)
+	assert.Contains(t, config.ImageArchive.ID, "sha256:")
+	assert.Contains(t, config.Effective.Image, "minke-local/")
 }

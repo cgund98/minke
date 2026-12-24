@@ -164,6 +164,19 @@ func (s *SupervisorService) PrepareSandboxStop(ctx context.Context, id string) e
 	return nil
 }
 
+// SandboxStarted is for a sandbox that a person started. If nothing waits, the session is not
+// stopped any more. A message that waits stays: whoever starts a sandbox, such as for a
+// terminal, has not asked to send it.
+func (s *SupervisorService) SandboxStarted(ctx context.Context, id string) error {
+	return s.Do(ctx, id, func(supervisor *Supervisor) error {
+		_, waiting := firstWaiting(supervisor.requested.Outbox)
+		if supervisor.requested.Hold == HoldSandboxStopped && !waiting {
+			supervisor.requested.Hold = HoldNone
+		}
+		return nil
+	})
+}
+
 // ChatRows returns a session's chat once it was read.
 func (s *SupervisorService) ChatRows(ctx context.Context, id string) (ListSnapshot[ChatRow], error) {
 	for {

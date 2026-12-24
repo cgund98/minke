@@ -4,7 +4,7 @@ The shells in the sidebar: when they live and end, what they can reach, and how 
 
 ## In the sidebar
 
-**Terminal** in the list of windows opens a new shell each time, up to 10 in a session. Each is a tab with the lowest number that is free. The bar says where it runs: "Inside the container", or "On this computer", where nothing restricts it.
+**Terminal** in the list of windows opens a new shell each time, up to 10 in a session. Each is a tab with the lowest number that is free. The bar says where it runs: "Inside the container", "Inside the VM", or "On this computer", where nothing restricts it.
 
 A shell needs a sandbox that runs, or whose setup has failed. Opening a tab does not start one, but has a button that does.
 
@@ -15,6 +15,7 @@ A shell needs a sandbox that runs, or whose setup has failed. Opening a tab does
 | Its tab is closed | Ends, with all that it started. Nobody asks |
 | `exit`, or a crash | Ends. The tab keeps the output, and offers a new shell |
 | The sandbox is stopped, restarted, or rebuilt, also to apply [changed settings](sandbox-config.md#when-it-is-read) | The same |
+| Nothing uses a VM for [30 minutes](sandbox.md#idle-vms) | The same, unless it runs a command. One in the background, such as with `&` or `nohup`, does not count |
 | The session is deleted | Ends |
 | Minke quits | Ends. While it runs a command, Minke [asks first](local-api.md#quitting) |
 
@@ -24,19 +25,19 @@ A shell needs a sandbox that runs, or whose setup has failed. Opening a tab does
 
 ## Development servers
 
-The bar lists the [servers](sandbox.md#servers) that listen in the container, such as "5173 ↗". Each leads to the right address on this computer, which is not the number that the server prints. The list is that of the whole container, whichever tab started them, and is read every 3 seconds while a terminal is on screen.
+The bar lists the [servers](sandbox.md#servers) that listen in the container or VM, such as "5173 ↗". Each leads to the right address on this computer, which is not the number that the server prints. The list is that of the whole sandbox, whichever tab started them, and is read every 3 seconds while a terminal is on screen.
 
 - Two sessions of a project can run the same servers at the same time.
-- **A page that calls a second server by a fixed address does not reach it.** `http://localhost:8080` in a browser is this computer's port, not the container's. Let the first server pass the calls on, as Vite's `proxy` does: that happens inside.
+- **A page that calls a second server by a fixed address does not reach it.** `http://localhost:8080` in a browser is this computer's port, not the sandbox's. Let the first server pass the calls on, as Vite's `proxy` does: that happens inside.
 - Browsers keep cookies for `localhost` whatever the port, so sessions share them.
-- Claude and all servers share the container's [memory](sandbox-config.md#the-file). When it runs out, the container may stop, with every shell in it.
+- Claude and all servers share the sandbox's [memory](sandbox-config.md#the-file). When it runs out, a container may stop, with every shell in it. In a VM, one program is killed.
 
 On this computer, the printed address is right, and nothing is listed. Two sessions can collide on a port there.
 
 ## What does not work
 
-- **`git commit` in a container.** The repository's `.git` is [read-only](sandbox.md#containers) there. Commit in Branch.
-- **`claude` in a container** is not signed in: only the Claude that Minke starts gets the [token](sandbox.md#signing-in).
+- **`git commit` in a container or VM.** The repository's `.git` is [read-only](sandbox.md#containers) there. Commit in Branch.
+- **`claude` in a container or VM** is not signed in: only the Claude that Minke starts gets the [token](sandbox.md#signing-in).
 - Programs cannot write to the clipboard, and the titles that they set are ignored. An address in the output is a link only if the program marks it as one.
 
 ## Keyboard and screen readers
@@ -84,13 +85,13 @@ Each terminal on screen has a [stream of its own](../concepts/architecture.md#ev
 
 - The window sends one request at a time, and gathers what is typed meanwhile. A request that failed is not sent again, because a command could run twice.
 - **Nothing is sent before `replayed` is drawn.** Programs ask a terminal questions, and xterm.js answers by typing. An old question would get a second answer, which the shell would take for a command.
-- **On this computer, input that nobody reads for 2 seconds is dropped,** such as a large paste while a server runs, and the window says so. Ctrl+C gets past any input that is not read: Minke drops that input and sends the signal itself, so no `^C` shows. A program that takes Ctrl+C as a key, such as `vim`, gets the key. In a container, such a paste waits inside Docker, and Ctrl+C behind it. Closing the tab works.
+- **On this computer, input that nobody reads for 2 seconds is dropped,** such as a large paste while a server runs, and the window says so. Ctrl+C gets past any input that is not read: Minke drops that input and sends the signal itself, so no `^C` shows. A program that takes Ctrl+C as a key, such as `vim`, gets the key. In a container, such a paste waits inside Docker, and Ctrl+C behind it. Closing the tab works. In a VM, `minke-guest` does the same as on this computer, and the window says it [with the next key](problems.md#earlier-input-not-read), which arrives.
 - Input and output are never logged. The requests that come with each key are at the debug level.
 
 ## Verification
 
 - `backend/internal/domain/terminal/` has tests for starting, numbers, attaching, slow windows, folders, and trimmed output, on a fake clock.
-- `backend/tests/api/terminals_test.go` runs real shells through the real API, and measures how soon a key comes back. `docker_terminals_test.go` beside it does so in containers, with the same port in two sessions. It needs [Docker](../guides/testing.md#tests-with-docker).
+- `backend/tests/api/terminals_test.go` runs real shells through the real API, and measures how soon a key comes back. `isolated_terminals_test.go` beside it does so in containers and VMs, with the same port in two sessions. It needs [Docker](../guides/testing.md#tests-with-docker) or [`msb`](../guides/testing.md#tests-with-vms).
 - `frontend/src/state/live-terminal.test.ts` covers input, drawing, and lost connections, and `frontend/src/features/sidebar/LiveTerminal.test.ts` what the window says in each state.
 - `frontend/e2e/terminal.spec.ts` runs servers in two tabs, reloads, restarts the sandbox, and leaves by keyboard.
-- Not covered: copying, an input method such as Japanese, a real screen reader, and shells on Linux without a container.
+- Not covered: copying, an input method such as Japanese, a real screen reader, and shells on Linux without a container or VM.

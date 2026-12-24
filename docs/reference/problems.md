@@ -183,6 +183,10 @@ A type is an identifier. It does not change, also when this page moves.
 
 409. The program in the terminal does not read, and there is no more room for what is typed. The rest was dropped.
 
+### earlier-input-not-read
+
+409. This input was typed, but some of what came before was not read, and was dropped. Only a VM answers so, because it finds out later.
+
 ### shell-not-found
 
 404. The shell has ended, or another one runs in this terminal now. Nothing was typed.

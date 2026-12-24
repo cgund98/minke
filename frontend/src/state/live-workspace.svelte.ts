@@ -260,6 +260,12 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     return data
   }
 
+  async whyUnavailable(runtime: string): Promise<string> {
+    const { data } = await answerOf(this.client.GET('/api/v1/sandbox-runtimes'))
+    const found = data?.runtimes.find((one) => one.runtime === runtime)
+    return found && !found.available ? (found.reason ?? 'it does not answer') : ''
+  }
+
   async approveSandboxConfig(
     project: string,
     { revision }: SandboxConfig

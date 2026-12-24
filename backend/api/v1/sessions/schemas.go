@@ -18,6 +18,7 @@ type Session struct {
 	Worktree   WorktreeStatus     `json:"worktree"`
 	CodeReview *CodeReviewSummary `json:"codeReview,omitempty" doc:"Missing when none is known"`
 	Isolated   bool               `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
+	Runtime    string             `json:"runtime,omitempty" doc:"What runs its sandbox: host, docker, or microvm. It never changes"`
 	Terminals  []SessionTerminal  `json:"terminals" nullable:"false" doc:"Those that are open, by number"`
 }
 
@@ -111,11 +112,12 @@ type SandboxState struct {
 	Since     *time.Time      `json:"since,omitempty" doc:"Missing when unknown"`
 	Operation string          `json:"operation,omitempty" doc:"The command under way"`
 	Stage     string          `json:"stage,omitempty" doc:"What the command is at"`
-	StopCause string          `json:"stopCause,omitempty" doc:"Why it is not running"`
-	Runtime   string          `json:"runtime" doc:"What runs it: host, which is this computer itself, or docker"`
+	StopCause string          `json:"stopCause,omitempty" doc:"Why it is not running: asked, idle, outside, runtime, or out_of_memory"`
+	Runtime   string          `json:"runtime" doc:"What runs it: host, which is this computer itself, docker, or microvm"`
 	Isolated  bool            `json:"isolated" doc:"False: programs can do all that the user can do"`
 	Failure   *SandboxFailure `json:"failure,omitempty"`
 	Elsewhere bool            `json:"elsewhere,omitempty" doc:"It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there"`
+	Reason    string          `json:"reason,omitempty" doc:"Why it is unavailable, for people"`
 }
 
 // SandboxFailure is why the last command did not work.
@@ -142,6 +144,7 @@ type SandboxDetails struct {
 	Settings      string         `json:"settings" enum:"current,changed,not_approved,invalid" doc:"The project's settings as they are now, compared with what it was made of. Changed ones apply when it is made again"`
 	// SettingsProblem goes with the last two.
 	SettingsProblem string `json:"settingsProblem,omitempty" doc:"Why the settings cannot be used"`
+	DockerProblem   string `json:"dockerProblem,omitempty" doc:"Why a VM that runs has no Docker of its own"`
 }
 
 // SandboxPort is a server in a sandbox. It is reached on this computer only.

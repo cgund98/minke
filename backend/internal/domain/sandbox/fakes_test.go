@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,14 +22,18 @@ import (
 
 // fakeRuntime is a daemon in memory. A test may make any call wait or fail.
 type fakeRuntime struct {
-	mu        sync.Mutex
-	instance  string
-	sandboxes map[Ref]Facts
-	boots     int
-	kills     []string
-	commands  []string
-	specs     map[Ref]Spec
-	sample    Sample
+	runsCommand atomic.Bool // Every shell.
+	mu          sync.Mutex
+	instance    string
+	sandboxes   map[Ref]Facts
+	boots       int
+	kills       []string
+	commands    []string
+	specs       map[Ref]Spec
+	sample      Sample
+	// volumesRemoved has the sessions whose volumes are gone.
+	volumesRemoved []string
+	dial           func() (Connection, error)
 	// before runs ahead of each call, with the method's name.
 	before func(ctx context.Context, method string) error
 	// exit decides how a command ends. The default succeeds at once.
@@ -69,7 +75,30 @@ func (f *fakeRuntime) Sample(ctx context.Context, _ Ref) (Sample, error) {
 	return f.sample, nil
 }
 
-func (f *fakeRuntime) Dial(context.Context, Ref, int) (Connection, error) { return nil, ErrNotRunning }
+func (f *fakeRuntime) Dial(context.Context, Ref, int) (Connection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.dial == nil {
+		return nil, ErrNotRunning
+	}
+	return f.dial()
+}
+
+func (f *fakeRuntime) setDial(dial func() (Connection, error)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dial = dial
+}
+
+func (f *fakeRuntime) RemoveVolumes(ctx context.Context, _, id string) error {
+	if err := f.call(ctx, "RemoveVolumes"); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.volumesRemoved = append(f.volumesRemoved, id)
+	return nil
+}
 
 func (f *fakeRuntime) listen(ports ...int) {
 	f.mu.Lock()
@@ -186,7 +215,7 @@ func (f *fakeRuntime) Exec(ctx context.Context, _ Ref, _ ProcessID, command Comm
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.commands = append(f.commands, line)
-	stream := &fakeStream{}
+	stream := &fakeStream{runsCommand: &f.runsCommand}
 	if f.exit != nil {
 		stream.output, stream.code, stream.wait = f.exit(line)
 	}
@@ -207,16 +236,23 @@ type fakeStream struct {
 	output string
 	code   int
 	wait   <-chan struct{}
+
+	runsCommand *atomic.Bool
 }
 
-func (s *fakeStream) Stdin() io.WriteCloser { return nil }
+func (s *fakeStream) Stdin() io.WriteCloser { return noInput{} }
 func (s *fakeStream) Stdout() io.Reader     { return strings.NewReader(s.output) }
 func (s *fakeStream) Stderr() io.Reader     { return strings.NewReader("") }
 func (s *fakeStream) Close() error          { return nil }
 
 func (s *fakeStream) Resize(context.Context, TerminalSize) error { return nil }
 func (s *fakeStream) Folder(context.Context) (string, error)     { return "/work", nil }
-func (s *fakeStream) RunsCommand(context.Context) (bool, error)  { return false, nil }
+func (s *fakeStream) RunsCommand(context.Context) (bool, error)  { return s.runsCommand.Load(), nil }
+
+type noInput struct{}
+
+func (noInput) Write(data []byte) (int, error) { return len(data), nil }
+func (noInput) Close() error                   { return nil }
 
 func (s *fakeStream) Wait() (int, error) {
 	if s.wait != nil {
@@ -270,6 +306,9 @@ type world struct {
 	spec    Spec
 	setup   []string
 	planErr error
+	// protected has each call of BeforeStart, as true, and AfterStop.
+	protected  []bool
+	protectErr error
 
 	hostPorts HostPorts
 	bus       *events.Bus
@@ -289,6 +328,34 @@ func (w *world) Plan(_ context.Context, _ string, runtime RuntimeName) (Spec, []
 	spec := w.spec
 	spec.Runtime = runtime
 	return spec, w.setup, w.planErr
+}
+
+func (w *world) BeforeStart(context.Context, string, RuntimeName) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.protected = append(w.protected, true)
+	w.runtime.mu.Lock()
+	defer w.runtime.mu.Unlock()
+	for _, facts := range w.runtime.sandboxes {
+		if facts.State == StateMustStop {
+			w.protectErr = errors.New("something still runs in the folder")
+		}
+	}
+	return w.protectErr
+}
+
+func (w *world) AfterStop(context.Context, string, RuntimeName) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.protected = append(w.protected, false)
+	return nil
+}
+
+// isProtected says what the engine asked for last.
+func (w *world) isProtected() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.protected) > 0 && w.protected[len(w.protected)-1]
 }
 
 func (w *world) configure(change func(w *world)) {

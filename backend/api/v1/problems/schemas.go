@@ -47,6 +47,7 @@ const (
 	TypeSandboxNotRunning       = documentation + "sandbox-not-running"
 	TypeTooManyTerminals        = documentation + "too-many-terminals"
 	TypeInputNotRead            = documentation + "input-not-read"
+	TypeEarlierInputNotRead     = documentation + "earlier-input-not-read"
 	TypeShellNotFound           = documentation + "shell-not-found"
 	TypeSandboxConfigInvalid    = documentation + "sandbox-config-invalid"
 	TypeSandboxConfigUnapproved = documentation + "sandbox-config-not-approved"

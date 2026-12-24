@@ -45,7 +45,7 @@ func (s *Service) SandboxDetails(ctx context.Context, id string) (SandboxDetails
 	if err != nil {
 		return SandboxDetails{}, err
 	}
-	config, err := s.configs.ForProject(ctx, in)
+	config, err := s.configs.ForRuntime(ctx, in, found.Spec.Runtime)
 	switch {
 	case errors.Is(err, sandboxconfig.ErrInvalid):
 		details.Settings, details.SettingsProblem = SettingsInvalid, err.Error()

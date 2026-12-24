@@ -9,6 +9,7 @@ import (
 
 	apiv1 "github.com/cgund98/minke/backend/api/v1/projects"
 	"github.com/cgund98/minke/backend/internal/domain/project"
+	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/problems"
 )
@@ -18,6 +19,7 @@ type Controller struct {
 	projects *project.Service
 	branches BranchLister
 	configs  *sandboxconfig.Service
+	runtimes SandboxRuntimes
 }
 
 // BranchLister lists the branches that a session can start from.
@@ -25,9 +27,14 @@ type BranchLister interface {
 	Branches(ctx context.Context, projectID string) (names []string, byDefault string, err error)
 }
 
+// SandboxRuntimes knows what can run sandboxes on this computer.
+type SandboxRuntimes interface {
+	Runtimes() map[sandbox.RuntimeName]sandbox.Health
+}
+
 // NewController returns a Controller.
-func NewController(projects *project.Service, branches BranchLister, configs *sandboxconfig.Service) *Controller {
-	return &Controller{projects: projects, branches: branches, configs: configs}
+func NewController(projects *project.Service, branches BranchLister, configs *sandboxconfig.Service, runtimes SandboxRuntimes) *Controller {
+	return &Controller{projects: projects, branches: branches, configs: configs, runtimes: runtimes}
 }
 
 // RegisterRoutes registers the routes.

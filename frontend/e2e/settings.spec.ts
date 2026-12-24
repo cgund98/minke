@@ -118,3 +118,57 @@ test('the defaults count for every project that says nothing else', async ({
   await page.keyboard.press('Escape')
   await expect(page.getByText('Claude works in a container.')).toBeVisible()
 })
+
+test('a VM cannot be chosen where none can run, and the reason is there', async ({
+  page,
+  shell,
+  repository
+}) => {
+  await page.goto('/')
+  await openProject(page, shell, repository)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'Sandbox' }).click()
+  await expect(settings.getByText(/There can be no VM now: .+/)).toBeVisible()
+  await settings.getByRole('combobox', { name: /^New sessions work in/ }).click()
+  await expect(page.getByRole('option', { name: 'A VM' })).toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+  await settings.getByRole('button', { name: 'Close' }).click()
+  await expect(settings).toBeHidden()
+
+  // A file can still ask for one. Then the new-session screen says it before the first message.
+  await writeFile(shell.sandboxDefaults, 'runtime = "microvm"\n')
+  await page.reload()
+  await openProject(page, shell, repository)
+  await expect(page.getByText('Claude works in a VM')).toBeVisible()
+  await expect(page.getByText(/That cannot start now: .+/)).toBeVisible()
+})
+
+test('an image file for VMs is missing until it was built', async ({ page, shell, repository }) => {
+  await page.goto('/')
+  await openProject(page, shell, repository)
+  await mkdir(join(repository, '.minke'), { recursive: true })
+  await writeFile(
+    join(repository, '.minke', 'sandbox.toml'),
+    'runtime = "microvm"\nimage_archive = ".minke/images/mine.tar"\n'
+  )
+  await page.reload()
+  await openProject(page, shell, repository)
+  await expect(page.getByText('.minke/images/mine.tar')).toBeVisible()
+  await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(
+    page.getByText(/there is no image at .+mine\.tar\. Build it with: docker/)
+  ).toBeVisible()
+
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'app' }).click()
+  const file = settings.getByRole('textbox', { name: /^Image file/ })
+  await expect(file).toHaveValue('.minke/images/mine.tar')
+  await expect(settings.getByRole('button', { name: /build command/ })).toBeVisible()
+  await file.fill('')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByText('Saved.')).toBeVisible()
+  await settings.getByRole('button', { name: 'Close' }).click()
+  await expect(page.getByText('Claude works in a VM')).toBeVisible()
+})

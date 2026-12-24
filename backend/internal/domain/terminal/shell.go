@@ -3,6 +3,9 @@ package terminal
 import (
 	"bytes"
 	"context"
+	"errors"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -188,10 +191,11 @@ func (s *shell) write(data []byte) error {
 	if s.hasEnded() {
 		return ErrNoShell
 	}
-	if _, err := s.Stdin().Write(data); err != nil {
-		if s.hasEnded() {
-			return ErrNoShell
-		}
+	_, err := s.Stdin().Write(data)
+	if err != nil && s.hasEnded() {
+		return ErrNoShell
+	}
+	if err != nil && !errors.Is(err, sandbox.ErrEarlierInputNotRead) {
 		return err
 	}
 	if bytes.ContainsAny(data, "\r\n") {
@@ -200,7 +204,7 @@ func (s *shell) write(data []byte) error {
 		default:
 		}
 	}
-	return nil
+	return err
 }
 
 func (s *shell) resize(ctx context.Context, size sandbox.TerminalSize) error {
@@ -245,6 +249,15 @@ func (s *shell) redraw(ctx context.Context) {
 	}
 }
 
+// maxFolderPath is the longest path that Linux takes.
+const maxFolderPath = 4096
+
+// isFolderPath looks at an answer that can come from an agent that is root in a VM. What no
+// program can be started with would leave the terminal without a shell for good.
+func isFolderPath(folder string) bool {
+	return filepath.IsAbs(folder) && len(folder) < maxFolderPath && !strings.ContainsRune(folder, 0)
+}
+
 // followFolder calls moved with the shell's folder after each line that was typed.
 func (s *shell) followFolder(moved func(folder string)) {
 	timer := time.NewTimer(0)
@@ -259,7 +272,7 @@ func (s *shell) followFolder(moved func(folder string)) {
 			timer.Reset(folderDelay)
 		case <-timer.C:
 			ctx, cancel := context.WithTimeout(s.ctx, folderTimeout)
-			if folder, err := s.Folder(ctx); err == nil {
+			if folder, err := s.Folder(ctx); err == nil && isFolderPath(folder) {
 				moved(folder)
 			}
 			cancel()

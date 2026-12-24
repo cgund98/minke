@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cgund98/minke/backend/internal/adapters/programterminal"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 )
 
@@ -304,7 +305,7 @@ type stream struct {
 	cmd            *exec.Cmd
 	stdin          io.WriteCloser
 	stdout, stderr io.ReadCloser
-	terminal       *os.File // Nil without one.
+	terminal       *programterminal.Terminal // Nil without one.
 }
 
 func (s *stream) Stdin() io.WriteCloser { return s.stdin }
@@ -326,3 +327,6 @@ func (s *stream) Wait() (int, error) {
 func markOf(ref sandbox.Ref, id sandbox.ProcessID) string {
 	return strings.Join([]string{ref.Owner, ref.ID, fmt.Sprint(ref.Generation), string(id)}, "/")
 }
+
+// RemoveVolumes implements sandbox.Runtime. There are none.
+func (r *Runtime) RemoveVolumes(context.Context, string, string) error { return nil }

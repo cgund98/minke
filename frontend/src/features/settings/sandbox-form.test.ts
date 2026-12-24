@@ -5,6 +5,7 @@ import { fieldsFrom, SandboxForm, settingsFrom } from './sandbox-form.svelte'
 
 const ALL: SandboxSettings = {
   image: 'app:1',
+  imageArchive: '.minke/images/agent.tar',
   runtime: 'docker',
   memoryMb: 1024,
   cpus: 2,
@@ -22,7 +23,8 @@ class Files extends SampleWorkspace {
     approved: true,
     revision: 'r1',
     settings: ALL,
-    defaults: { runtime: 'docker', image: 'default:1', memoryMb: 4096, cpus: 2 }
+    defaults: { runtime: 'docker', image: 'default:1', vmImage: 'vm:1', memoryMb: 4096, cpus: 2 },
+    imageArchiveCommand: 'docker buildx build'
   }
   refusal = ''
 
@@ -61,6 +63,7 @@ test('empty fields leave the file, and get the default', async () => {
   expect(form.isChanged).toBe(true)
   await form.save()
   expect(JSON.parse(JSON.stringify(files.file.settings))).toEqual({
+    imageArchive: '.minke/images/agent.tar',
     runtime: 'docker',
     cpus: 2,
     setup: ['make'],

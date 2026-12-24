@@ -148,7 +148,8 @@ export class Shell {
           MINKE_FAKE_GH: this.gitHubFile,
           SHELL: '/bin/sh', // The person's own would read their own files.
           PS1: '$ ',
-          DOCKER_HOST: 'unix:///minke-test/none.sock' // No test touches the person's containers.
+          DOCKER_HOST: 'unix:///minke-test/none.sock', // No test touches the person's containers.
+          MINKE_MICROSANDBOX_HOME: '/minke-test/none' // Nor the VMs.
         }
       }
     )

@@ -225,3 +225,22 @@ func TestAReplacedFileTakesARestartAndNoNewSandbox(t *testing.T) {
 		service.Close(t.Context())
 	})
 }
+
+func TestTheSameImageFromAnotherFileChangesNothing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld()
+		w.spec.ImageArchive = "/a.tar"
+		service := w.start(t)
+		require.NoError(t, service.Create(t.Context(), "s"))
+		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+		w.configure(func(w *world) { w.spec.ImageArchive = "/b.tar" })
+		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+		assert.Equal(t, 1, w.runtime.refs()[0].Generation)
+
+		w.configure(func(w *world) { w.spec.Image = "another" })
+		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+		require.Equal(t, 2, w.runtime.refs()[0].Generation)
+		assert.Equal(t, "/b.tar", w.runtime.specs[w.runtime.refs()[0]].ImageArchive)
+		service.Close(t.Context())
+	})
+}

@@ -32,6 +32,9 @@ type Runtime interface {
 	// Remove deletes the sandbox, never a mounted folder. Removing what is absent
 	// succeeds.
 	Remove(ctx context.Context, ref Ref) error
+	// RemoveVolumes deletes the volumes that belong to one session alone, once its last
+	// sandbox is gone. Those that belong to the user stay.
+	RemoveVolumes(ctx context.Context, owner, id string) error
 	Inspect(ctx context.Context, ref Ref) (Facts, error)
 	// List returns every sandbox of this owner, of any generation. Its facts may lack
 	// what only Inspect finds out.
@@ -82,10 +85,12 @@ type RuntimeName string
 const (
 	RuntimeHost   RuntimeName = "host" // Restricts nothing.
 	RuntimeDocker RuntimeName = "docker"
+	// RuntimeMicroVM is a small virtual machine, in which the agent has a Docker of its own.
+	RuntimeMicroVM RuntimeName = "microvm"
 )
 
 // Isolated is false when programs can do whatever the user can.
-func (n RuntimeName) Isolated() bool { return n == RuntimeDocker }
+func (n RuntimeName) Isolated() bool { return n != RuntimeHost }
 
 // Spec is fixed when a sandbox is created. A change takes a new sandbox.
 type Spec struct {
@@ -95,13 +100,15 @@ type Spec struct {
 
 	// The rest is for runtimes that isolate.
 
-	Image    string
-	User     User   // Who programs run as, so that new files belong to the person.
-	Home     string // The user's home, in the sandbox's own files.
-	MemoryMB int
-	CPUs     int
-	Mounts   []Mount
-	Checks   []Check // Run once in new files, before setup.
+	Image string
+	// ImageArchive is a file with the Image, when that is on this computer only.
+	ImageArchive string
+	User         User   // Who programs run as, so that new files belong to the person.
+	Home         string // The user's home, in the sandbox's own files.
+	MemoryMB     int
+	CPUs         int
+	Mounts       []Mount
+	Checks       []Check // Run once in new files, before setup.
 }
 
 // User is a user of the host, by number.
@@ -117,8 +124,10 @@ type Mount struct {
 	// the old one. It is not what the file holds.
 	File string
 	// Volume means that the runtime keeps the files, and that they outlive the
-	// sandbox. It belongs to the user.
+	// sandbox. It belongs to the user, or to the session where a runtime cannot share it.
 	Volume bool
+	// DiskGB makes a volume a disk of this size, which only one sandbox at a time can use.
+	DiskGB int
 }
 
 // Check is a program that has to succeed in every usable image.
@@ -145,6 +154,8 @@ type Facts struct {
 type Sample struct {
 	MemoryUsed int64 // In bytes.
 	Listening  []int // Ports that Dial can reach.
+	// DockerProblem says why a VM has no Docker of its own.
+	DockerProblem string
 }
 
 // Connection is a connection to a server in a sandbox.
@@ -161,6 +172,9 @@ const (
 	StatePartial State = "partial" // Left by a Create that did not finish.
 	StateStopped State = "stopped"
 	StateRunning State = "running"
+	// StateMustStop is one in which programs may still run, but which cannot be used: its Stop
+	// was cut off, or somebody else has started it. Only a Stop leads on.
+	StateMustStop State = "must_stop"
 )
 
 // ProcessID names one program in a sandbox. The caller chooses it.
@@ -187,6 +201,10 @@ var ErrNoTerminal = errors.New("sandbox: the program has no terminal")
 // ErrInputNotRead means that a program with a terminal does not read what is typed, and that
 // there is no more room for it. The rest is dropped.
 var ErrInputNotRead = errors.New("the program does not read what is typed, so the rest was dropped")
+
+// ErrEarlierInputNotRead is the same for what was typed before. The input that gets this error
+// was typed.
+var ErrEarlierInputNotRead = errors.New("the program did not read what was typed before, so that was dropped")
 
 // Stream is a running program. Both outputs have to be read, or it blocks.
 type Stream interface {

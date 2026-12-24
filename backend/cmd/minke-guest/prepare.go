@@ -12,9 +12,13 @@ import (
 
 // prepare runs as root, before anything else in a container that has started. Programs
 // run with the person's own number, which the image does not know: some refuse to work
-// for a user without a name. Docker makes the folders of new volumes for root.
+// for a user without a name. A new VM has no home yet, and Docker makes the folders of new
+// volumes for root.
 func prepare(passwd string, uid, gid int, home string, folders []string) error {
 	if err := nameUser(passwd, uid, gid, home); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(home, 0o755); err != nil { //nolint:gosec // As homes are.
 		return err
 	}
 	// Only inside the home, also when an agent has put a link there.
@@ -23,6 +27,9 @@ func prepare(passwd string, uid, gid int, home string, folders []string) error {
 		return err
 	}
 	defer root.Close() //nolint:errcheck // Nothing was written.
+	if err := root.Lchown(".", uid, gid); err != nil {
+		return err
+	}
 	for _, folder := range folders {
 		inside, err := filepath.Rel(home, folder)
 		if err != nil || !filepath.IsLocal(inside) {

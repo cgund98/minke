@@ -17,20 +17,15 @@ import (
 
 // document is the file.
 type document struct {
-	Image    *string           `toml:"image"`
-	Runtime  *string           `toml:"runtime"`
-	MemoryMB *int              `toml:"memory_mb"`
-	CPUs     *int              `toml:"cpus"`
-	Setup    []string          `toml:"setup"`
-	Copy     []string          `toml:"copy"`
-	Caches   []string          `toml:"caches"`
-	Env      map[string]string `toml:"env"`
-	// MicroVM is read so that a project can prepare for it. Nothing uses it yet.
-	MicroVM *struct {
-		Image    *string `toml:"image"`
-		MemoryMB *int    `toml:"memory_mb"`
-		CPUs     *int    `toml:"cpus"`
-	} `toml:"microvm"`
+	Image        *string           `toml:"image"`
+	ImageArchive *string           `toml:"image_archive"`
+	Runtime      *string           `toml:"runtime"`
+	MemoryMB     *int              `toml:"memory_mb"`
+	CPUs         *int              `toml:"cpus"`
+	Setup        []string          `toml:"setup"`
+	Copy         []string          `toml:"copy"`
+	Caches       []string          `toml:"caches"`
+	Env          map[string]string `toml:"env"`
 }
 
 func decode(content []byte) (sandboxconfig.Settings, error) {
@@ -51,7 +46,7 @@ func decode(content []byte) (sandboxconfig.Settings, error) {
 	}
 	return sandboxconfig.Settings{
 		Image: d.Image, Runtime: (*sandbox.RuntimeName)(d.Runtime), MemoryMB: d.MemoryMB, CPUs: d.CPUs,
-		Setup: d.Setup, Copy: d.Copy, Caches: d.Caches, Env: d.Env,
+		ImageArchive: d.ImageArchive, Setup: d.Setup, Copy: d.Copy, Caches: d.Caches, Env: d.Env,
 	}, nil
 }
 
@@ -71,6 +66,7 @@ func edit(content []byte, before, after sandboxconfig.Settings) ([]byte, error) 
 		before, after any
 	}{
 		{"image", before.Image, after.Image},
+		{"image_archive", before.ImageArchive, after.ImageArchive},
 		{"runtime", before.Runtime, after.Runtime},
 		{"memory_mb", before.MemoryMB, after.MemoryMB},
 		{"cpus", before.CPUs, after.CPUs},
@@ -237,7 +233,7 @@ func sameValue(a, b any) bool {
 }
 
 func sameSettings(a, b sandboxconfig.Settings) bool {
-	return sameValue(a.Image, b.Image) && sameValue(a.Runtime, b.Runtime) && sameValue(a.MemoryMB, b.MemoryMB) &&
+	return sameValue(a.Image, b.Image) && sameValue(a.ImageArchive, b.ImageArchive) && sameValue(a.Runtime, b.Runtime) && sameValue(a.MemoryMB, b.MemoryMB) &&
 		sameValue(a.CPUs, b.CPUs) && slices.Equal(a.Setup, b.Setup) && slices.Equal(a.Copy, b.Copy) &&
 		slices.Equal(a.Caches, b.Caches) && maps.Equal(a.Env, b.Env)
 }

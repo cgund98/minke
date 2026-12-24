@@ -77,9 +77,34 @@ func (f *SandboxFiles) Transcripts(sessionID string) string {
 	return filepath.Join(f.folder, "sessions", sessionID, "transcripts")
 }
 
-// Prepare makes the folders, and returns what a sandbox needs so that Claude works.
-func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string) (sandboxconfig.AgentNeeds, error) {
+// ownSettings is where Claude's settings are for a session that does not share them.
+func (f *SandboxFiles) ownSettings(sessionID string) string {
+	return filepath.Join(f.folder, "sessions", sessionID, "claude")
+}
+
+// DeleteSettings deletes the settings that a session has to itself, once its sandbox is
+// gone. Its conversations stay.
+func (f *SandboxFiles) DeleteSettings(sessionID string) (err error) {
+	folder := f.ownSettings(sessionID)
+	root, err := os.OpenRoot(filepath.Dir(folder))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	return removeFolder(root, filepath.Base(folder))
+}
+
+// Prepare makes the folders, and returns what a sandbox needs so that Claude works. The
+// sandboxes of a project share Claude's settings if they may, and otherwise each session has
+// its own.
+func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string, mayShare bool) (sandboxconfig.AgentNeeds, error) {
 	settings := filepath.Join(f.folder, "projects", projectID, "claude")
+	if !mayShare {
+		settings = f.ownSettings(sessionID)
+	}
 	transcripts, attachments := f.Transcripts(sessionID), f.attachments(sessionID)
 	for _, folder := range []string{settings, transcripts, attachments} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {

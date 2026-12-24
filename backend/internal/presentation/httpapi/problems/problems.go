@@ -68,6 +68,7 @@ var known = []struct {
 	{sandbox.ErrNoRecord, http.StatusConflict, apiv1.TypeSandboxNotRunning, "Sandbox is not running"},
 	{terminal.ErrTooMany, http.StatusConflict, apiv1.TypeTooManyTerminals, "Too many terminals"},
 	{sandbox.ErrInputNotRead, http.StatusConflict, apiv1.TypeInputNotRead, "Input not read"},
+	{sandbox.ErrEarlierInputNotRead, http.StatusConflict, apiv1.TypeEarlierInputNotRead, "Earlier input not read"},
 	{terminal.ErrNoShell, http.StatusNotFound, apiv1.TypeShellNotFound, "Shell not found"},
 	{terminal.ErrClosing, http.StatusServiceUnavailable, apiv1.TypeMinkeStopping, "Minke is stopping"},
 	{sandboxconfig.ErrInvalid, http.StatusUnprocessableEntity, apiv1.TypeSandboxConfigInvalid, "Sandbox settings are not valid"},

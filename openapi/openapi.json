@@ -2169,6 +2169,30 @@
         ],
         "type": "object"
       },
+      "ImageArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "builtAt": {
+            "description": "When the file was written",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "Of the image: sha256 and its digest. The same image in another file has the same one",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sizeBytes",
+          "builtAt"
+        ],
+        "type": "object"
+      },
       "MessageDraft": {
         "additionalProperties": false,
         "properties": {
@@ -2724,8 +2748,12 @@
             ],
             "type": "string"
           },
+          "reason": {
+            "description": "Why it is unavailable, for people",
+            "type": "string"
+          },
           "runtime": {
-            "description": "What runs it: host, which is this computer itself, or docker",
+            "description": "What runs it: host, which is this computer itself, docker, or microvm",
             "type": "string"
           },
           "since": {
@@ -2738,7 +2766,7 @@
             "type": "string"
           },
           "stopCause": {
-            "description": "Why it is not running",
+            "description": "Why it is not running: asked, idle, outside, runtime, or out_of_memory",
             "type": "string"
           }
         },
@@ -2768,12 +2796,20 @@
             "description": "False: every setting has its default",
             "type": "boolean"
           },
+          "imageArchive": {
+            "$ref": "#/components/schemas/ImageArchive",
+            "description": "The image in the settings' imageArchive. Missing without one, or when it cannot be used"
+          },
+          "imageArchiveCommand": {
+            "description": "A command that builds such a file, for this computer's processor",
+            "type": "string"
+          },
           "path": {
             "description": "Absolute path of the file, also when there is none",
             "type": "string"
           },
           "problem": {
-            "description": "Why the file cannot be used",
+            "description": "Why new sessions cannot start with these settings",
             "type": "string"
           },
           "revision": {
@@ -2791,7 +2827,8 @@
           "revision",
           "approved",
           "settings",
-          "defaults"
+          "defaults",
+          "imageArchiveCommand"
         ],
         "type": "object"
       },
@@ -2842,7 +2879,7 @@
             "type": "integer"
           },
           "runtime": {
-            "description": "docker or host",
+            "description": "docker, microvm, or host",
             "type": "string"
           }
         },
@@ -2865,13 +2902,19 @@
           "runtime": {
             "enum": [
               "docker",
+              "microvm",
               "host"
             ],
+            "type": "string"
+          },
+          "vmImage": {
+            "description": "The image in a VM. It is another one only when the user has named none",
             "type": "string"
           }
         },
         "required": [
           "image",
+          "vmImage",
           "runtime",
           "memoryMb",
           "cpus"
@@ -2939,6 +2982,10 @@
             "description": "Missing: no limit",
             "format": "int64",
             "type": "integer"
+          },
+          "dockerProblem": {
+            "description": "Why a VM that runs has no Docker of its own",
+            "type": "string"
           },
           "id": {
             "description": "Its ID in the runtime",
@@ -3081,11 +3128,51 @@
         ],
         "type": "object"
       },
+      "SandboxRuntime": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why it cannot be used, for people",
+            "type": "string"
+          },
+          "runtime": {
+            "enum": [
+              "docker",
+              "microvm",
+              "host"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime",
+          "available"
+        ],
+        "type": "object"
+      },
+      "SandboxRuntimeList": {
+        "additionalProperties": false,
+        "properties": {
+          "runtimes": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxRuntime"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runtimes"
+        ],
+        "type": "object"
+      },
       "SandboxSettings": {
         "additionalProperties": false,
         "properties": {
           "caches": {
-            "description": "Folders such as ~/.cache/app that the project's sandboxes share and keep",
+            "description": "Folders such as ~/.cache/app that outlive a sandbox. The containers of a project share them, and each VM has its own",
             "items": {
               "type": "string"
             },
@@ -3119,13 +3206,17 @@
             "description": "An image with git and claude in it. By default, a small one of Minke's own",
             "type": "string"
           },
+          "imageArchive": {
+            "description": "A .tar file with an image, for VMs, where it wins over image. A path that starts at the project, or a full one",
+            "type": "string"
+          },
           "memoryMb": {
             "description": "The most memory it can use",
             "format": "int64",
             "type": "integer"
           },
           "runtime": {
-            "description": "docker, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is",
+            "description": "docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is",
             "type": "string"
           },
           "setup": {
@@ -3172,8 +3263,12 @@
             ],
             "type": "string"
           },
+          "reason": {
+            "description": "Why it is unavailable, for people",
+            "type": "string"
+          },
           "runtime": {
-            "description": "What runs it: host, which is this computer itself, or docker",
+            "description": "What runs it: host, which is this computer itself, docker, or microvm",
             "type": "string"
           },
           "since": {
@@ -3186,7 +3281,7 @@
             "type": "string"
           },
           "stopCause": {
-            "description": "Why it is not running",
+            "description": "Why it is not running: asked, idle, outside, runtime, or out_of_memory",
             "type": "string"
           }
         },
@@ -3275,6 +3370,10 @@
             "type": "string"
           },
           "projectId": {
+            "type": "string"
+          },
+          "runtime": {
+            "description": "What runs its sandbox: host, docker, or microvm. It never changes",
             "type": "string"
           },
           "terminals": {
@@ -4466,6 +4565,37 @@
           }
         },
         "summary": "Write the user's own defaults for the sandboxes of all projects",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/sandbox-runtimes": {
+      "get": {
+        "operationId": "list-sandbox-runtimes",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxRuntimeList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Say what can run sandboxes on this computer now",
         "tags": [
           "Projects"
         ]

@@ -36,13 +36,15 @@ type Services struct {
 	Projects *project.Service
 	// SandboxConfigs are how the projects want their sandboxes.
 	SandboxConfigs *sandboxconfig.Service
-	Sessions       *session.Service
-	Attachments    *attachment.Service
-	Branches       *branch.Service
-	Reviews        *codereview.Service
-	Files          *worktreefiles.Service
-	Sandboxes      *sandbox.Service
-	Terminals      *terminal.Service
+	// SandboxRuntimes knows what can run sandboxes here.
+	SandboxRuntimes projects.SandboxRuntimes
+	Sessions        *session.Service
+	Attachments     *attachment.Service
+	Branches        *branch.Service
+	Reviews         *codereview.Service
+	Files           *worktreefiles.Service
+	Sandboxes       *sandbox.Service
+	Terminals       *terminal.Service
 	// Events carries what happens to every open window.
 	Events *events.Bus
 }
@@ -53,7 +55,7 @@ func NewRouter(opts httpapi.Options, services Services) *httpapi.Router {
 	bus := services.Events
 	eventsapi.NewController(bus).RegisterRoutes(router.API())
 	health.NewController(opts.Version, bus).RegisterRoutes(router.API())
-	projects.NewController(services.Projects, services.Sessions, services.SandboxConfigs).RegisterRoutes(router.API())
+	projects.NewController(services.Projects, services.Sessions, services.SandboxConfigs, services.SandboxRuntimes).RegisterRoutes(router.API())
 	sessions.NewController(services.Sessions, services.Reviews, services.Terminals).RegisterRoutes(router.API())
 	branches.NewController(services.Branches).RegisterRoutes(router.API())
 	attachments.NewController(services.Attachments).RegisterRoutes(router.API())

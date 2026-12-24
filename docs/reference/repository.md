@@ -11,7 +11,7 @@ Where code goes, and what may depend on what. [Architecture](../concepts/archite
 | `frontend/src-tauri/` | The Tauri shell |
 | `openapi/` | The generated API description |
 | `scripts/` | What the Make targets run |
-| `resources/docker/` | The [image for agents](sandbox.md#the-image), and the Compose file that builds and pushes it |
+| `resources/docker/` | The images for agents, in [containers](sandbox.md#the-image) and [VMs](sandbox.md#the-image-for-vms), and the Compose file that builds and pushes them |
 | `docs/` | This book |
 
 ## Backend
@@ -47,9 +47,14 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | --- | --- |
 | `claude/` | Claude Code as an agent |
 | `fakeagent/` | The agent of the [end-to-end tests](../guides/testing.md#end-to-end-tests). Only in a build with the tag `fakeagent` |
-| `docker/` | [Containers](sandbox.md#containers), with the `minke-guest` that runs inside |
-| `hostports/` | Ports on this computer that lead to [servers in containers](sandbox.md#servers) |
+| `docker/` | [Containers](sandbox.md#containers) |
+| `microsandbox/` | [VMs](sandbox.md#vms) |
+| `guest/` | [`minke-guest`](sandbox.md#in-the-sandbox), the helper that runs inside |
+| `runtimecontract/` | No adapter: the [tests](../guides/testing.md#tests-with-docker) that each runtime that isolates has to pass |
+| `hostports/` | Ports on this computer that lead to [servers in sandboxes](sandbox.md#servers) |
 | `hostsandbox/` | The sandbox that restricts nothing |
+| `programterminal/` | [Terminals](sandbox.md#programs-with-a-terminal) for programs on this computer and, through `minke-guest`, in VMs |
+| `imagearchive/` | `.tar` files with [images for VMs](sandbox-config.md#an-image-from-a-file) |
 | `sandboxfile/` | The projects' `.minke/sandbox.toml` |
 | `agentprocess/` | Agent CLIs inside sandboxes. The only package that knows both engines |
 | `sqlite/` | The [database](storage.md), with the repositories in `repo/` |

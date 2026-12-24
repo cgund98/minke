@@ -7,13 +7,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 )
 
-// markVariable is set by the Docker adapter for each program. What the program starts
+// markVariable is set by the runtimes for each program. What the program starts
 // inherits it.
 const markVariable = "MINKE_PROCESS"
 
@@ -22,8 +23,10 @@ const forceTimeout = 5 * time.Second
 
 type process struct {
 	pid, parent, group int
+	user               int
 	started            string // With the PID, it names one process for good.
 	mark               string
+	keeps              bool // It is minke-guest keep, the parent of one program.
 	hasTerminal        bool
 	inFront            int // The group that has the terminal, or -1.
 }
@@ -41,14 +44,16 @@ func (p process) hangUp() {
 }
 
 // kill ends the marked programs, or with an empty mark all programs, and what they
-// started: also what has left the group, or has dropped the variable.
+// started: also what has left the group, or has dropped the variable. Processes of other
+// users do not count, as they cannot be ended from here. A VM has many: the kernel's, its
+// first process and what holds it, and the containers of an agent that has Docker there.
 func kill(mark string, grace time.Duration) error {
 	signal.Ignore(syscall.SIGTERM) // From a stop of the whole container, at the same time.
 	known := map[string]bool{}
 	asked := map[string]bool{}
 	begin := time.Now()
 	for {
-		left := belonging(listProcesses(), mark, known)
+		left := ofUser(belonging(listProcesses(), mark, known), os.Getuid())
 		if len(left) == 0 {
 			return nil
 		}
@@ -109,6 +114,10 @@ func othersAlive(all []process) []process {
 	return others
 }
 
+func ofUser(all []process, user int) []process {
+	return slices.DeleteFunc(all, func(p process) bool { return p.user != user })
+}
+
 // listProcesses leaves out those that have ended, and only wait for their parent to
 // take note.
 func listProcesses() []process {
@@ -123,8 +132,17 @@ func listProcesses() []process {
 		if err != nil {
 			continue
 		}
+		status, err := os.ReadFile(filepath.Join(folder, "status")) //nolint:gosec // As above.
+		if err != nil {
+			continue
+		}
+		if p.user, err = parseUser(string(status)); err != nil {
+			continue
+		}
 		environment, _ := os.ReadFile(filepath.Join(folder, "environ")) //nolint:gosec // As above.
 		p.mark = markIn(environment)
+		arguments, _ := os.ReadFile(filepath.Join(folder, "cmdline")) //nolint:gosec // As above.
+		p.keeps = p.user == 0 && isKeep(arguments)
 		all = append(all, p)
 	}
 	return all
@@ -153,6 +171,25 @@ func parseStat(stat string) (process, error) {
 	return process{
 		pid: pid, parent: parent, group: group, started: fields[19], hasTerminal: fields[4] != "0", inFront: inFront,
 	}, errors.Join(pidErr, parentErr, groupErr, frontErr)
+}
+
+// parseUser finds the real user in /proc/<pid>/status. The owner of the folder will not do:
+// that is root for a program that may not be looked into.
+func parseUser(status string) (int, error) {
+	for line := range strings.Lines(status) {
+		if users, ok := strings.CutPrefix(line, "Uid:"); ok {
+			if fields := strings.Fields(users); len(fields) > 0 {
+				return strconv.Atoi(fields[0])
+			}
+		}
+	}
+	return 0, errors.New("not the format of a status file")
+}
+
+// isKeep looks at the arguments of a process, each of which ends with a zero.
+func isKeep(arguments []byte) bool {
+	parts := bytes.SplitN(arguments, []byte{0}, 3)
+	return len(parts) == 3 && filepath.Base(string(parts[0])) == "minke-guest" && string(parts[1]) == "keep"
 }
 
 func markIn(environment []byte) string {

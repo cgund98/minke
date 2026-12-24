@@ -1,5 +1,6 @@
 <script lang="ts">
   import Button from '../../components/ui/Button.svelte'
+  import { placeName } from '../../state/runtimes'
   import type { SandboxConfig } from '../../state/workspace.svelte'
 
   interface Props {
@@ -13,11 +14,19 @@
 
   const id = $props.id()
   const settings = $derived(config.settings)
+  const inVM = $derived(config.effective?.runtime === 'microvm')
   const onHost = $derived(config.effective?.runtime === 'host')
   /** What runs, and what it gets to see. On this computer, only what the file names. */
   const facts = $derived(
     [
-      { label: 'Image', lines: [(onHost ? settings.image : config.effective?.image) ?? ''] },
+      {
+        label: 'Image',
+        lines: [
+          (onHost || (inVM && settings.imageArchive) ? settings.image : config.effective?.image) ??
+            ''
+        ]
+      },
+      { label: 'Image file for VMs', lines: [settings.imageArchive ?? ''] },
       { label: 'Setup', lines: settings.setup ?? [] },
       { label: 'Copied files', lines: settings.copy ?? [] },
       { label: 'Kept folders', lines: settings.caches ?? [] },
@@ -41,8 +50,8 @@
         <code>.minke/sandbox.toml</code> is new or has changed. With it, new sessions work on this computer.
         Claude can then reach all of your files, and whatever your programs can use.
       {:else}
-        <code>.minke/sandbox.toml</code> is new or has changed. What it names runs in a container, with
-        the network and your Claude token in reach.
+        <code>.minke/sandbox.toml</code> is new or has changed. What it names runs in
+        {placeName(config.effective?.runtime)}, with the network and your Claude token in reach.
       {/if}
     </p>
     <dl>

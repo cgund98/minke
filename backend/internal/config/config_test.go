@@ -49,12 +49,13 @@ func TestParse(t *testing.T) {
 		},
 		"the usual file with Claude's token": {
 			env:  map[string]string{"MINKE_APP_PATH": "/minke", "HOME": "/home/me"},
-			want: defaults(Config{Addr: "127.0.0.1:0", ClaudeTokenFile: "/home/me/.minke/secrets/claude-token", ClaudeTokenIsDefault: true}),
+			want: defaults(Config{Addr: "127.0.0.1:0", ClaudeTokenFile: "/home/me/.minke/secrets/claude-token", ClaudeTokenIsDefault: true, MicrosandboxHome: "/home/me/.minke/microsandbox"}),
 		},
-		"another one than usual": {
-			env:  map[string]string{"MINKE_APP_PATH": "/minke", "HOME": "/home/me", "MINKE_CLAUDE_TOKEN_FILE": "/other"},
-			want: defaults(Config{Addr: "127.0.0.1:0", ClaudeTokenFile: "/other"}),
+		"other places than usual": {
+			env:  map[string]string{"MINKE_APP_PATH": "/minke", "HOME": "/home/me", "MINKE_CLAUDE_TOKEN_FILE": "/other", "MINKE_MICROSANDBOX_HOME": "/vms"},
+			want: defaults(Config{Addr: "127.0.0.1:0", ClaudeTokenFile: "/other", MicrosandboxHome: "/vms"}),
 		},
+		"no whole path for VMs":   {args: []string{"--microsandbox-home", "vms"}, wantErr: true},
 		"the token itself":        {args: []string{"--claude-token-file", "sk-ant-made-up"}, wantErr: true},
 		"no app path":             {env: map[string]string{"MINKE_APP_PATH": ""}, wantErr: true},
 		"database outside of app": {args: []string{"--db-subpath", "../db"}, wantErr: true},

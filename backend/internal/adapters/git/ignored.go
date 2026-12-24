@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
@@ -12,6 +13,28 @@ import (
 type IgnoreChecker struct{}
 
 var _ worktreefiles.IgnoreChecker = IgnoreChecker{}
+
+// IsTracked says whether Git has the file, in the project's repository. The path is a full
+// one, and can be anywhere.
+func IsTracked(ctx context.Context, projectFolder, path string) (bool, error) {
+	folder, err := filepath.EvalSymlinks(projectFolder)
+	if err != nil {
+		return false, err
+	}
+	// Not of the file itself: a link counts as well.
+	inside, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return false, err
+	}
+	name, err := filepath.Rel(folder, filepath.Join(inside, filepath.Base(path)))
+	if err != nil || !filepath.IsLocal(name) {
+		return false, nil //nolint:nilerr // It is not in the project.
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out, err := run(ctx, folder, "ls-files", "-z", "--", ":(literal,icase)"+name)
+	return out != "", err
+}
 
 // Ignored returns those of the paths that Git ignores. A tracked file is never one.
 func (IgnoreChecker) Ignored(ctx context.Context, w worktree.Worktree, paths []string) (map[string]bool, error) {

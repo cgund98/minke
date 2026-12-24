@@ -22,6 +22,12 @@ export interface Screen {
   draw: (bytes: Uint8Array, done: () => void) => void
 }
 
+/** Input for one request. `continues` one that was cut, such as a large paste. */
+interface Typed {
+  readonly bytes: Uint8Array
+  readonly continues: boolean
+}
+
 interface Host {
   readonly client: ApiClient
   readonly sessionId: string
@@ -49,7 +55,7 @@ export class LiveTerminal {
   /** What comes from the keyboard goes to the shell. Not while old output is drawn: a program's old
       question would get a new answer. */
   #listens = false
-  #typed: Uint8Array[] = []
+  #typed: Typed[] = []
   #sending = false
   #size?: Size
   /** Changes with each connection. What an earlier one still draws counts for nothing. */
@@ -173,7 +179,7 @@ export class LiveTerminal {
   type(bytes: Uint8Array): void {
     if (!this.#listens) return
     for (let at = 0; at < bytes.length; at += INPUT_BYTES)
-      this.#typed.push(bytes.subarray(at, at + INPUT_BYTES))
+      this.#typed.push({ bytes: bytes.subarray(at, at + INPUT_BYTES), continues: at > 0 })
     void this.#send()
   }
 
@@ -184,11 +190,17 @@ export class LiveTerminal {
       while (this.#typed.length && this.shellId) {
         const data = toBase64(this.#takeTyped())
         const { problem, kind } = await this.#post('input', { shellId: this.shellId, data })
-        this.unread = kind === 'input-not-read'
+        const wasUnread = kind === 'earlier-input-not-read'
+        this.unread = wasUnread || kind === 'input-not-read'
         if (!problem) continue
+        if (wasUnread) {
+          // This input has arrived, and so may what follows. Only the rest of a paste may not.
+          while (this.#typed[0]?.continues) this.#typed.shift()
+          continue
+        }
         // Without its beginning, the rest could be another command. Ctrl+C is the way out.
-        const interrupts = this.unread && this.#typed.some((bytes) => bytes.includes(CTRL_C))
-        this.#typed = interrupts ? [Uint8Array.of(CTRL_C)] : []
+        const interrupts = this.unread && this.#typed.some(({ bytes }) => bytes.includes(CTRL_C))
+        this.#typed = interrupts ? [{ bytes: Uint8Array.of(CTRL_C), continues: false }] : []
         if (!kind) this.lost = true // The stream says so too, unless it was only this request.
       }
     } finally {
@@ -200,8 +212,11 @@ export class LiveTerminal {
   #takeTyped(): Uint8Array {
     const taken: Uint8Array[] = []
     let length = 0
-    while (this.#typed.length && (!length || length + this.#typed[0]!.length <= INPUT_BYTES)) {
-      const next = this.#typed.shift()!
+    while (
+      this.#typed.length &&
+      (!length || length + this.#typed[0]!.bytes.length <= INPUT_BYTES)
+    ) {
+      const next = this.#typed.shift()!.bytes
       taken.push(next)
       length += next.length
     }

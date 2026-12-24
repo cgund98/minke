@@ -5,6 +5,7 @@
   import { installedApps } from '../../state/installed-apps.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
+  import { capitalized, isolationName } from '../../state/runtimes'
   import { doing } from '../../state/live-environment.svelte'
   import { elapsed } from '../../state/status'
   import type { SandboxConfig } from '../../state/workspace.svelte'
@@ -23,12 +24,16 @@
   const sandbox = $derived(environment.state)
   const details = $derived(environment.details)
   const isolated = $derived(session.info.isolated)
-  const kind = $derived(isolated ? 'Container' : 'Sandbox')
-  const place = $derived(kind.toLowerCase())
-  const runtime = $derived(details?.runtimeName || (isolated ? 'Docker' : 'This computer'))
+  const isVM = $derived(session.info.runtime === 'microvm')
+  /** For the middle of a sentence, and for its start. */
+  const place = $derived(isolated ? isolationName(session.info.runtime) : 'sandbox')
+  const kind = $derived(capitalized(place))
+  const runtime = $derived(
+    details?.runtimeName || (isVM ? 'microsandbox' : isolated ? 'Docker' : 'This computer')
+  )
   const phase = $derived(sandbox?.phase)
 
-  // Measuring costs a program in the container, so only while somebody looks.
+  // Measuring costs a program in the sandbox, so only while somebody looks.
   $effect(() => untrack(() => environment.watch()))
 
   let now = $state.raw(Date.now())
@@ -43,7 +48,7 @@
     switch (phase) {
       case 'running':
         return isolated
-          ? { lamp: 'on', title: 'Running in a container', text: runtime + up }
+          ? { lamp: 'on', title: `Running in a ${place}`, text: runtime + up }
           : {
               lamp: 'on',
               title: 'Running on this computer',
@@ -57,7 +62,7 @@
           title: 'Setup failed',
           text:
             sandbox?.failure?.stage === 'setup'
-              ? 'The container runs, but a command of the project’s setup did not succeed.'
+              ? `The ${place} runs, but a command of the project’s setup did not succeed.`
               : (sandbox?.failure?.message ?? 'It did not finish.'),
           fix: 'Try again'
         }
@@ -72,9 +77,16 @@
         if (sandbox?.elsewhere)
           return {
             lamp: 'off',
-            title: `Another ${runtime} has this container`,
-            text: `Start that ${runtime} again, or make a new container in the one that runs now. Anything installed by hand in the old one is lost. ${SAFE}`,
-            fix: 'Make a new container'
+            title: `Another ${runtime} has this ${place}`,
+            text: `Start that ${runtime} again, or make a new ${place} in the one that runs now. Anything installed by hand in the old one is lost. ${SAFE}`,
+            fix: `Make a new ${place}`
+          }
+        if (isVM)
+          return {
+            lamp: 'off',
+            title: 'There can be no VM now',
+            text: `${capitalized(sandbox?.reason ?? 'it is not known why')}. ${SAFE}`,
+            fix: 'Check again'
           }
         return {
           lamp: 'off',
@@ -90,6 +102,13 @@
             text: `It reached its limit and stopped. ${SAFE}`,
             fix: 'Start again'
           }
+        if (sandbox?.stopCause === 'idle')
+          return {
+            lamp: 'off',
+            title: `${kind} stopped to free its memory`,
+            text: `Nothing had used it for a while. ${SAFE} Sending a message starts it.`,
+            fix: 'Start'
+          }
         return {
           lamp: 'off',
           title: sandbox?.since ? `${kind} stopped` : `${kind} has not started yet`,
@@ -101,7 +120,7 @@
     }
   })
 
-  /** Bringing a container up, and what of the project's setup is done. */
+  /** Bringing a sandbox up, and what of the project's setup is done. */
   const steps = $derived.by((): SetupStep[] => {
     const failed = phase === 'setup_failed'
     const comesUp =
@@ -109,7 +128,7 @@
     if (!isolated || !(failed || comesUp || phase === 'setting_up')) return []
     const STAGES = ['folder', 'sandbox', 'check', 'setup']
     const at = STAGES.indexOf((failed && sandbox?.failure?.stage) || sandbox?.stage || 'setup')
-    const before = ['Worktree', 'Container and its image', 'What Claude needs in the image']
+    const before = ['Worktree', `${kind} and its image`, 'What Claude needs in the image']
     const setup = details?.setup ?? []
     const first = setup.findIndex(({ done }) => !done)
     const inSetup = STAGES[at] === 'setup'
@@ -204,7 +223,7 @@
   >
     {#snippet notice()}
       {#if phase === 'running' && sandbox.failure}
-        <p class="notice">The last try to make a new container failed: {sandbox.failure.message}</p>
+        <p class="notice">The last try to make a new {place} failed: {sandbox.failure.message}</p>
       {/if}
       {#if needsConfig && config && (config.problem || !config.approved)}
         <SandboxApproval {config} onapprove={approve} onreload={readConfig} />
@@ -216,8 +235,8 @@
       {/if}
     {/snippet}
     {#snippet rebuilding()}
-      This makes a new container from the project’s settings and runs setup again. Anything
-      installed by hand in the old one is lost.
+      This makes a new {place} from the project’s settings and runs setup again. Anything installed by
+      hand in the old one is lost.
     {/snippet}
     {#snippet folds(rebuild)}
       {#if isolated}
@@ -225,17 +244,21 @@
           <Facts>
             {#if details?.name}
               <dt>Name</dt>
-              <dd><Copyable text={details.name} what="container name" /></dd>
+              <dd><Copyable text={details.name} what="{place} name" /></dd>
             {/if}
             {#if details?.id}
               <dt>ID</dt>
-              <dd><Copyable text={details.id.slice(0, 12)} what="container ID" /></dd>
+              <dd><Copyable text={details.id.slice(0, 12)} what="{place} ID" /></dd>
             {/if}
             <dt>Runtime</dt>
             <dd>{runtime}</dd>
             {#if details?.image}
               <dt>Image</dt>
               <dd><code>{details.image}</code></dd>
+            {/if}
+            {#if isVM && phase === 'running' && details}
+              <dt>Docker</dt>
+              <dd>{details.dockerProblem ? `None. ${details.dockerProblem}` : 'Its own'}</dd>
             {/if}
             {#if details?.name && !['working', 'setting_up', 'deleting', 'unavailable'].includes(sandbox.phase)}
               <dd class="second">
@@ -290,7 +313,11 @@
               <dd>This worktree, and what Claude needs. Listed once it has started</dd>
             {/if}
             <dt>Network</dt>
-            <dd>The internet, and servers on this computer</dd>
+            <dd>
+              {isVM
+                ? 'The internet, and nothing on this computer or its network'
+                : 'The internet, and servers on this computer'}
+            </dd>
           {:else}
             <dt>Files</dt>
             <dd>Every file that you can open, because this session has no container</dd>

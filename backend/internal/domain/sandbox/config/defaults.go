@@ -39,6 +39,7 @@ func (f *Factory) lookAtDefaults() (DefaultsState, error) {
 func (f *Factory) checkDefaults(settings Settings) (Defaults, error) {
 	for name, isSet := range map[string]bool{
 		"setup": settings.Setup != nil, "copy": settings.Copy != nil, "caches": settings.Caches != nil, "env": settings.Env != nil,
+		"image_archive": settings.ImageArchive != nil,
 	} {
 		if isSet {
 			return f.builtIn, invalid("%s belongs to one project. Move it to the %s of that project.", name, FilePath)
@@ -48,7 +49,7 @@ func (f *Factory) checkDefaults(settings Settings) (Defaults, error) {
 	if err := config.check(f.maxCPUs); err != nil {
 		return f.builtIn, err
 	}
-	return Defaults{Image: config.Image, Runtime: config.Runtime, MemoryMB: config.MemoryMB, CPUs: config.CPUs}, nil
+	return Defaults{Image: config.Image, VMImage: config.VMImage, Runtime: config.Runtime, MemoryMB: config.MemoryMB, CPUs: config.CPUs}, nil
 }
 
 // inDefaultsFile makes an *InvalidError name the user's file and not the project's.

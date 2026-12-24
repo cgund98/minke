@@ -8,8 +8,8 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/adapters/agentprocess"
 	"github.com/cgund98/minke/backend/internal/adapters/claude"
-	"github.com/cgund98/minke/backend/internal/adapters/docker"
 	"github.com/cgund98/minke/backend/internal/adapters/folders"
+	"github.com/cgund98/minke/backend/internal/adapters/guest"
 	"github.com/cgund98/minke/backend/internal/config"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
@@ -24,7 +24,7 @@ func newAgentRuntime(cfg config.Config, engine *sandbox.Service, files *claude.S
 	installed := func(sessionID string) claude.Installation {
 		// A session without a sandbox has no agent either, and no transcript.
 		if status, err := engine.Status(sessionID); err == nil && status.Runtime.Isolated() {
-			return claude.Installation{Command: []string{docker.GuestCommand, "claude"}, Transcripts: files.Transcripts(sessionID), Isolated: true}
+			return claude.Installation{Command: []string{guest.Command, "claude"}, Transcripts: files.Transcripts(sessionID), Isolated: true}
 		}
 		installation := onHost
 		installation.Attachments = attachments.SentFolder(sessionID)

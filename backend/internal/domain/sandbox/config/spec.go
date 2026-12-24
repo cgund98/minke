@@ -35,9 +35,13 @@ type AgentNeeds struct {
 	Checks []sandbox.Check
 }
 
+// dockerDiskGB is what the Docker of a VM can use. The file takes only what is used.
+const dockerDiskGB = 20
+
 // BuildSpec turns the settings into what a runtime makes a sandbox of. It is pure, and
-// the same input gives an equal result.
-func BuildSpec(config Config, session SessionPaths, needs AgentNeeds, user sandbox.User) (sandbox.Spec, error) {
+// the same input gives an equal result. The runtime may be another one than the settings
+// have now.
+func BuildSpec(config Config, runtime sandbox.RuntimeName, session SessionPaths, needs AgentNeeds, user sandbox.User) (sandbox.Spec, error) {
 	mounts := []sandbox.Mount{
 		{Purpose: "Worktree", Source: session.Worktree, Target: session.Worktree},
 		// Read-only, or the sandbox could plant a hook or point the host's Git elsewhere.
@@ -49,6 +53,11 @@ func BuildSpec(config Config, session SessionPaths, needs AgentNeeds, user sandb
 		mounts = append(mounts, sandbox.Mount{
 			Purpose: "Cache", Source: cacheVolume(session.ProjectID, folder), Target: path.Join(home, strings.TrimPrefix(folder, "~/")), Volume: true,
 		})
+	}
+	if runtime == sandbox.RuntimeMicroVM {
+		// A disk, because Docker cannot use a shared folder. It is the session's own, and outlives
+		// the VM, so that images are not built again after each change of the settings.
+		mounts = append(mounts, sandbox.Mount{Purpose: "Docker's files", Source: "docker", Target: "/var/lib/docker", Volume: true, DiskGB: dockerDiskGB})
 	}
 	targets := map[string]bool{}
 	for _, mount := range mounts {
@@ -74,9 +83,13 @@ func BuildSpec(config Config, session SessionPaths, needs AgentNeeds, user sandb
 		{Args: []string{"/bin/sh", "-c", "exit 0"}, Missing: "The image needs /bin/sh."},
 		{Args: []string{"/bin/sh", "-c", "git --version"}, Missing: "The image needs git."},
 	}
+	archive := ""
+	if runtime == sandbox.RuntimeMicroVM {
+		archive = config.Archive.Path
+	}
 	return sandbox.Spec{
-		Runtime: config.Runtime, Dir: session.Worktree, Env: env,
-		Image: config.Image, User: user, Home: home, MemoryMB: config.MemoryMB, CPUs: config.CPUs,
+		Runtime: runtime, Dir: session.Worktree, Env: env, ImageArchive: archive,
+		Image: config.ImageFor(runtime), User: user, Home: home, MemoryMB: config.MemoryMB, CPUs: config.CPUs,
 		Mounts: mounts, Checks: append(checks, needs.Checks...),
 	}, nil
 }
@@ -92,7 +105,7 @@ func cacheVolume(projectID, folder string) string {
 func (c Config) HasMade(projectID string, spec sandbox.Spec, setup []string) bool {
 	var volumes, wanted []string
 	for _, m := range spec.Mounts {
-		if m.Volume {
+		if m.Volume && m.DiskGB == 0 {
 			volumes = append(volumes, m.Source)
 		}
 	}
@@ -106,6 +119,6 @@ func (c Config) HasMade(projectID string, spec sandbox.Spec, setup []string) boo
 			env[name] = value
 		}
 	}
-	return c.Image == spec.Image && c.MemoryMB == spec.MemoryMB && c.CPUs == spec.CPUs &&
+	return c.ImageFor(spec.Runtime) == spec.Image && c.MemoryMB == spec.MemoryMB && c.CPUs == spec.CPUs &&
 		slices.Equal(c.Setup, setup) && slices.Equal(wanted, volumes) && maps.Equal(c.Env, env)
 }

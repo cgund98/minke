@@ -1,5 +1,7 @@
 package projects
 
+import "time"
+
 // SandboxConfig is how a project wants its sandboxes: its .minke/sandbox.toml, with the
 // defaults of all projects for what the file does not say.
 type SandboxConfig struct {
@@ -7,32 +9,44 @@ type SandboxConfig struct {
 	Exists   bool   `json:"exists" doc:"False: every setting has its default"`
 	Revision string `json:"revision" doc:"Stands for the exact content. Empty without a file"`
 	Approved bool   `json:"approved" doc:"False: the file is new or somebody edited it, and no sandbox starts until its content is approved"`
-	Problem  string `json:"problem,omitempty" doc:"Why the file cannot be used"`
+	Problem  string `json:"problem,omitempty" doc:"Why new sessions cannot start with these settings"`
 
 	Settings  SandboxSettings           `json:"settings" doc:"What the file says. Empty when it cannot be read"`
 	Effective *EffectiveSandboxSettings `json:"effective,omitempty" doc:"What new sessions get. Missing when the file cannot be used"`
 	Defaults  SandboxDefaults           `json:"defaults" doc:"What counts for a setting that is missing"`
+
+	ImageArchive        *ImageArchive `json:"imageArchive,omitempty" doc:"The image in the settings' imageArchive. Missing without one, or when it cannot be used"`
+	ImageArchiveCommand string        `json:"imageArchiveCommand" doc:"A command that builds such a file, for this computer's processor"`
+}
+
+// ImageArchive is an image that the user has built into a file.
+type ImageArchive struct {
+	ID        string    `json:"id" doc:"Of the image: sha256 and its digest. The same image in another file has the same one"`
+	SizeBytes int64     `json:"sizeBytes"`
+	BuiltAt   time.Time `json:"builtAt" doc:"When the file was written"`
 }
 
 // SandboxDefaults are the same for every project: those of the user, and Minke's own for
 // the rest. The other settings are empty by default.
 type SandboxDefaults struct {
 	Image    string `json:"image"`
-	Runtime  string `json:"runtime" enum:"docker,host"`
+	VMImage  string `json:"vmImage" doc:"The image in a VM. It is another one only when the user has named none"`
+	Runtime  string `json:"runtime" enum:"docker,microvm,host"`
 	MemoryMB int    `json:"memoryMb"`
 	CPUs     int    `json:"cpus"`
 }
 
 // SandboxSettings is what a project can decide. A value that is missing has the default.
 type SandboxSettings struct {
-	Image    *string           `json:"image,omitempty" doc:"An image with git and claude in it. By default, a small one of Minke's own"`
-	Runtime  *string           `json:"runtime,omitempty" doc:"docker, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is"`
-	MemoryMB *int              `json:"memoryMb,omitempty" doc:"The most memory it can use"`
-	CPUs     *int              `json:"cpus,omitempty"`
-	Setup    []string          `json:"setup,omitempty" doc:"Shell commands that run once in each new sandbox, in order"`
-	Copy     []string          `json:"copy,omitempty" doc:"Files that Git ignores, copied from the project into each new worktree"`
-	Caches   []string          `json:"caches,omitempty" doc:"Folders such as ~/.cache/app that the project's sandboxes share and keep"`
-	Env      map[string]string `json:"env,omitempty" doc:"Variables. Not for secrets: the file is often committed"`
+	Image        *string           `json:"image,omitempty" doc:"An image with git and claude in it. By default, a small one of Minke's own"`
+	ImageArchive *string           `json:"imageArchive,omitempty" doc:"A .tar file with an image, for VMs, where it wins over image. A path that starts at the project, or a full one"`
+	Runtime      *string           `json:"runtime,omitempty" doc:"docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is"`
+	MemoryMB     *int              `json:"memoryMb,omitempty" doc:"The most memory it can use"`
+	CPUs         *int              `json:"cpus,omitempty"`
+	Setup        []string          `json:"setup,omitempty" doc:"Shell commands that run once in each new sandbox, in order"`
+	Copy         []string          `json:"copy,omitempty" doc:"Files that Git ignores, copied from the project into each new worktree"`
+	Caches       []string          `json:"caches,omitempty" doc:"Folders such as ~/.cache/app that outlive a sandbox. The containers of a project share them, and each VM has its own"`
+	Env          map[string]string `json:"env,omitempty" doc:"Variables. Not for secrets: the file is often committed"`
 }
 
 // EffectiveSandboxSettings are the settings with the defaults filled in.
@@ -60,7 +74,7 @@ type SandboxDefaultsFile struct {
 // SandboxDefaultSettings are the settings that make sense for every project.
 type SandboxDefaultSettings struct {
 	Image    *string `json:"image,omitempty"`
-	Runtime  *string `json:"runtime,omitempty" doc:"docker or host"`
+	Runtime  *string `json:"runtime,omitempty" doc:"docker, microvm, or host"`
 	MemoryMB *int    `json:"memoryMb,omitempty"`
 	CPUs     *int    `json:"cpus,omitempty"`
 }
@@ -103,3 +117,18 @@ type ApproveSandboxConfigInput struct {
 	ProjectInput
 	Body SandboxConfigApproval
 }
+
+// SandboxRuntime is something that can run sandboxes, as it is on this computer now.
+type SandboxRuntime struct {
+	Runtime   string `json:"runtime" enum:"docker,microvm,host"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty" doc:"Why it cannot be used, for people"`
+}
+
+// SandboxRuntimeList has all runtimes.
+type SandboxRuntimeList struct {
+	Runtimes []SandboxRuntime `json:"runtimes" nullable:"false"`
+}
+
+// SandboxRuntimesOutput is the response of GET /api/v1/sandbox-runtimes.
+type SandboxRuntimesOutput struct{ Body SandboxRuntimeList }

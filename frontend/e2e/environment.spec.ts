@@ -7,7 +7,7 @@ test('the environment says where Claude works, and stops and starts it', async (
   shell,
   repository
 }) => {
-  await startedWith(page, shell, repository, 'hello')
+  await startedWith(page, shell, repository, 'say hello')
   await page.getByRole('button', { name: 'This computer' }).click()
 
   const status = page.getByRole('status').filter({ hasText: /this computer|Sandbox/ })
@@ -23,6 +23,11 @@ test('the environment says where Claude works, and stops and starts it', async (
 
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(status).toContainText('Sandbox stopped')
+  const row = page
+    .getByRole('navigation', { name: 'Sessions' })
+    .getByRole('button', { name: /^first/ })
+  await expect(row).toContainText('Stopped')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(status).toContainText('Running on this computer')
+  await expect(row).not.toContainText('Stopped')
 })

@@ -112,6 +112,17 @@ test('a shell opens by itself once the container runs, also after a failed setup
   expect(screen.getByText('Inside the container')).toBeTruthy()
 })
 
+test('in a VM, it says so', async () => {
+  Object.assign(workspace.find('s1')!.info, { runtime: 'microvm' })
+  await open()
+  expect(await screen.findByText('Inside the VM')).toBeTruthy()
+  await vi.waitUntil(() => stream)
+  change('stopped')
+  end('sandbox_stopped')
+  await screen.findByText('The VM was stopped or restarted.')
+  expect(screen.getByRole('button', { name: 'Start the VM' })).toBeTruthy()
+})
+
 test('links to the servers in the container', async () => {
   await open()
   const link = await screen.findByRole('link', { name: '5173' })

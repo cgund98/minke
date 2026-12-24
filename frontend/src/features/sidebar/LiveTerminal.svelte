@@ -5,6 +5,7 @@
   import { canOpenApps, openServer } from '../../infra/shell'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { TerminalWindow } from '../../state/sidebar.svelte'
+  import { isolationName } from '../../state/runtimes'
   import { screenReader } from '../../state/screen-reader.svelte'
   import { theme } from '../../state/theme.svelte'
   import Blank from './Blank.svelte'
@@ -19,7 +20,7 @@
   const terminal = $derived(session.terminal(id))
   const environment = $derived(session.environment)
   const isolated = $derived(session.info.isolated)
-  const place = $derived(isolated ? 'container' : 'sandbox')
+  const place = $derived(isolated ? isolationName(session.info.runtime) : 'sandbox')
   const phase = $derived(environment.state?.phase)
   // After a failed setup, a shell is how to find out why.
   const running = $derived(phase === 'running' || phase === 'setup_failed')
@@ -27,7 +28,7 @@
   const usable = $derived(!!terminal.shellId || !!terminal.ended || running)
   const ports = $derived(running ? (environment.details?.ports ?? []) : [])
 
-  // Finding servers costs a program in the container, so only while somebody looks.
+  // Finding servers costs a program in the sandbox, so only while somebody looks.
   $effect(() => {
     if (isolated) return untrack(() => environment.watch())
   })
@@ -138,7 +139,7 @@
 {#if usable}
   <WindowBar>
     <Dot kind={running ? 'on' : 'off'} />
-    <span>{isolated ? 'Inside the container' : 'On this computer'}</span>
+    <span>{isolated ? `Inside the ${place}` : 'On this computer'}</span>
     <button
       type="button"
       class="reader"

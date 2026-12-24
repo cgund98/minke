@@ -40,8 +40,6 @@ cpus = 4
 setup = ["pnpm install"]
 [env]
 A = "b"
-[microvm]
-memory_mb = 8192
 `)
 	found, err := files.Read(folder)
 	require.NoError(t, err)
@@ -58,7 +56,7 @@ func TestReadNamesTheLineThatIsWrong(t *testing.T) {
 		"\n\ncpus = \"two\"\n":               "line 3: ",
 		"image = \"a\"\nsetup = [\"x\"\n":    "line ",
 		"image = \"a\"\n[env]\nA = 1\n":      "line 3: ",
-		"[microvm]\nsetup = [\"x\"]\n":       `line 2: there is no setting "microvm.setup".`,
+		"[microvm]\ncpus = 8\n":              `there is no setting "microvm`,
 		"image = \"a\"\nimage = \"b\"\n":     "",
 		"image = \"a\"\ncpus = 1.5\n":        "line 2: ",
 		"image = \"a\"\nmount = \"/\"\n":     `line 2: there is no setting "mount".`,
@@ -97,9 +95,6 @@ cpus = 2
 # The test database.
 URL = "postgres://app@db"
 OLD = "x"
-
-[microvm]
-cpus = 8
 `
 	folder := t.TempDir()
 	write(t, folder, sandboxconfig.FilePath, original)
@@ -113,6 +108,7 @@ cpus = 8
 
 	next := before.Settings
 	next.CPUs, next.MemoryMB, next.Caches = nil, new(8192), []string{"~/.cache/pnpm"}
+	next.ImageArchive = new("images/agent.tar")
 	next.Env = map[string]string{"URL": "postgres://app@db", "NEW": `with "quotes" and \`}
 	after, err := files.Write(folder, before.Revision, next)
 	require.NoError(t, err)
@@ -124,6 +120,7 @@ setup = [
   "pnpm install", # slow
   "make [all]",
 ]
+image_archive = 'images/agent.tar'
 memory_mb = 8192
 caches = ['~/.cache/pnpm']
 
@@ -132,9 +129,6 @@ caches = ['~/.cache/pnpm']
 # The test database.
 URL = "postgres://app@db"
 NEW = 'with "quotes" and \'
-
-[microvm]
-cpus = 8
 `, read(t, folder, sandboxconfig.FilePath))
 
 	_, err = files.Write(folder, before.Revision, before.Settings)

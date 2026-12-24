@@ -20,6 +20,8 @@ import (
 	"github.com/cgund98/minke/backend/internal/adapters/github"
 	"github.com/cgund98/minke/backend/internal/adapters/hostports"
 	"github.com/cgund98/minke/backend/internal/adapters/hostsandbox"
+	"github.com/cgund98/minke/backend/internal/adapters/imagearchive"
+	"github.com/cgund98/minke/backend/internal/adapters/microsandbox"
 	"github.com/cgund98/minke/backend/internal/adapters/sandboxfile"
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite"
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite/repo"
@@ -72,7 +74,8 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		claude.TokenFile{Path: cfg.ClaudeTokenFile, MayBeMissing: cfg.ClaudeTokenIsDefault}, projectRepository, logger)
 	configFiles := sandboxfile.New(logger)
 	configs := sandboxconfig.NewFactory(
-		configFiles, sandboxfile.NewDefaults(cfg.SandboxDefaultsFile()), repo.NewSandboxConfigRepository(database), sandboxconfig.GlobalDefaults, goruntime.NumCPU())
+		configFiles, sandboxfile.NewDefaults(cfg.SandboxDefaultsFile()), repo.NewSandboxConfigRepository(database), sandboxconfig.GlobalDefaults, goruntime.NumCPU(),
+		imagearchive.NewFinder(goruntime.GOARCH, git.IsTracked))
 	sessionRepository := repo.NewSessionRepository(database)
 	worktreeRepository := repo.NewWorktreeRepository(database)
 	bus := events.NewBus()
@@ -83,7 +86,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Repository: repo.NewSandboxRepository(database),
 		Workspace: session.NewWorkspace(session.WorkspaceOptions{
 			Repository: sessionRepository, Projects: projectRepository, Worktrees: worktrees,
-			Configs: configs, AgentFiles: agentFiles, Files: configFiles, Git: git.Worktrees{},
+			Configs: configs, AgentFiles: agentFiles, Files: configFiles, Git: git.Worktrees{}, GitFiles: git.Worktrees{},
 			User: sandbox.User{UID: os.Getuid(), GID: os.Getgid()},
 		}),
 		Runtimes:  runtimes,
@@ -115,7 +118,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	turns.WhenEnded(supervisors.Look, branches.AgentEnded)
 	sessions := session.NewService(session.Options{
 		Repository: sessionRepository, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
-		Worktrees: worktrees, Attachments: attachedFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
+		Worktrees: worktrees, Attachments: attachedFiles, AgentSettings: agentFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
 	})
 	terminals := terminal.NewService(sessions, terminal.NewSandboxes(engine))
 	sessions.WhenDeleted(terminals.Forget)
@@ -138,15 +141,16 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	app := &App{
 		Services: Services{
 			Chats: chats, Overview: overview, Events: bus,
-			Projects:       project.NewService(projectRepository, folders.Checker{}, git.Inspector{}),
-			Sessions:       sessions,
-			Attachments:    attachments,
-			Branches:       branches,
-			Reviews:        reviews,
-			SandboxConfigs: sandboxconfig.NewService(configs, projectRepository),
-			Sandboxes:      engine,
-			Terminals:      terminals,
-			Files:          worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
+			Projects:        project.NewService(projectRepository, folders.Checker{}, git.Inspector{}),
+			Sessions:        sessions,
+			Attachments:     attachments,
+			Branches:        branches,
+			Reviews:         reviews,
+			SandboxConfigs:  sandboxconfig.NewService(configs, projectRepository),
+			SandboxRuntimes: engine,
+			Sandboxes:       engine,
+			Terminals:       terminals,
+			Files:           worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
 		},
 		database: database, worktrees: worktrees, sandboxes: engine, supervisors: supervisors,
 	}
@@ -172,6 +176,8 @@ func newSandboxRuntimes(cfg config.Config, owner string, logger *slog.Logger) (m
 	}
 	return map[sandbox.RuntimeName]sandbox.Runtime{
 		sandbox.RuntimeHost: host, sandbox.RuntimeDocker: docker.New(owner, hosts, logger),
+		// Always there. Its Probe says why this computer cannot run VMs.
+		sandbox.RuntimeMicroVM: microsandbox.New(owner, cfg.MicrosandboxHome, filepath.Join(cfg.AppPath, "guest"), logger),
 	}, nil
 }
 

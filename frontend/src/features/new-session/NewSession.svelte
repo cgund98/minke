@@ -49,6 +49,8 @@
 
   let branches = $state.raw<BranchChoice>({ names: [], byDefault: '' })
   let sandbox = $state.raw<SandboxConfig>()
+  /** Why this computer cannot run VMs, or nothing. */
+  let noVMs = $state('')
 
   onMount(() => field?.focus())
 
@@ -82,6 +84,7 @@
     const wanted = project
     const found = await workspace.sandboxConfig(wanted)
     if (project === wanted) sandbox = found
+    if (found?.effective?.runtime === 'microvm') noVMs = await workspace.whyUnavailable('microvm')
   }
 
   async function approve() {
@@ -181,6 +184,9 @@
         Also names the session and its branch.
         {#if sandbox?.effective?.runtime === 'host'}Claude works on this computer, without a
           sandbox.
+        {:else if sandbox?.effective?.runtime === 'microvm'}Claude works in a VM, which does not
+          reach servers on this computer.{#if noVMs}
+            <span class="bad">That cannot start now: {noVMs}.</span>{/if}
         {:else if sandbox?.effective}Claude works in a container.{/if}
       {:else}Minke opens Git repositories, because each session gets its own worktree.{/if}
     </p>

@@ -1,12 +1,13 @@
 <script lang="ts">
   import Dot from '../../components/ui/Dot.svelte'
   import { run } from '../../mock/sandbox'
+  import type { TerminalWindow } from '../../state/sidebar.svelte'
   import type { SampleSession } from '../../state/types'
   import Blank from './Blank.svelte'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { session }: { session: SampleSession } = $props()
+  let { session, id }: { session: SampleSession; id: TerminalWindow } = $props()
 
   const environment = $derived(session.environment)
   // After a failed setup it opens, to look into what went wrong.
@@ -32,7 +33,7 @@
     <span>Inside the {environment.place}</span>
     {#snippet end()}zsh{/snippet}
   </WindowBar>
-  <WindowBody sidebar={session.sidebar} id="terminal" bind:element={body}>
+  <WindowBody sidebar={session.sidebar} {id} bind:element={body}>
     <!-- The field is what takes the focus. A click beside it is only a shortcut. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div

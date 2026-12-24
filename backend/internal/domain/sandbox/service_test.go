@@ -89,6 +89,25 @@ func TestStopReplacesAStart(t *testing.T) {
 	})
 }
 
+func TestStartingIsWhatIsBeingBroughtUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld("install")
+		before, release := block("Create")
+		service := w.start(t)
+		require.NoError(t, service.Create(t.Context(), "s"))
+		synctest.Wait()
+		assert.Empty(t, service.Starting())
+		w.runtime.setBefore(before)
+		started := async(func() error { return service.Do(t.Context(), "s", CommandStart) })
+		synctest.Wait()
+		assert.Equal(t, []string{"s"}, service.Starting())
+		release()
+		require.NoError(t, <-started)
+		assert.Empty(t, service.Starting())
+		service.Close(t.Context())
+	})
+}
+
 func TestAStartAfterAStopRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()

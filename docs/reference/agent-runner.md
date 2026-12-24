@@ -126,7 +126,7 @@ A row of the chat has the facts of a call that fit on a line, and only the start
 
 ## Shutdown
 
-Stopping the API stops its agents: it interrupts each one, closes its input, waits up to 1.5 seconds, then ends the process and everything it started. Whatever else Minke was waiting for from the agent is given up. The agents get 3 of the 5 seconds that the API takes to stop, and their sandboxes the rest. After `kill -9`, the next start ends what is left before it opens the session.
+The window [asks first](local-api.md#quitting). Stopping the API stops its agents: it interrupts each one, closes its input, waits up to 1.5 seconds, then ends the process and everything it started. Whatever else Minke was waiting for from the agent is given up. The agents get 3 of the 5 seconds that the API takes to stop, and their sandboxes the rest. After `kill -9`, the next start ends what is left before it opens the session.
 
 ## Verification
 

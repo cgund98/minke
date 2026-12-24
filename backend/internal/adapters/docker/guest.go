@@ -22,8 +22,13 @@ const GuestCommand = "/run/minke/minke-guest"
 //go:embed all:guest
 var guests embed.FS
 
+// shellSettings are for the shells that people open. minke-guest expects them beside it.
+//
+//go:embed shell.bashrc
+var shellSettings []byte
+
 // guestArchive is what a container gets before each start, so that it has the helper of
-// the Minke that runs it: the helper, and a home for the user.
+// the Minke that runs it: the helper, the settings of shells, and a home for the user.
 func guestArchive(architecture string, spec home) (io.Reader, error) {
 	program, err := guests.ReadFile("guest/minke-guest-" + architecture)
 	if err != nil {
@@ -38,6 +43,14 @@ func guestArchive(architecture string, spec home) (io.Reader, error) {
 	)
 	if err == nil {
 		_, err = writer.Write(program)
+	}
+	if err == nil {
+		err = writer.WriteHeader(&tar.Header{
+			Typeflag: tar.TypeReg, Name: path.Join(path.Dir(name), "shell.bashrc"), Mode: 0o644, Size: int64(len(shellSettings)),
+		})
+	}
+	if err == nil {
+		_, err = writer.Write(shellSettings)
 	}
 	return &archive, errors.Join(err,
 		writer.WriteHeader(&tar.Header{

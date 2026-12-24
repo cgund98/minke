@@ -106,7 +106,7 @@ func TestHealth(t *testing.T) {
 The tests with real containers are skipped, unless you name an image that you have and that has `git` in it:
 
 ```bash
-make test-docker IMAGE=cgundlach13/minke-docker-agent:0.1.0
+make test-docker IMAGE=cgundlach13/minke-docker-agent:0.2.0
 ```
 
 Run them when you change `backend/internal/adapters/docker/`, `backend/cmd/minke-guest/`, or the sandbox engine. They pull nothing, and remove the containers and images that they make.
@@ -136,8 +136,10 @@ No automated test opens the real window. After changing `frontend/src-tauri/`:
 
 1. Run `make dev`. The [log](../reference/environment.md#logs) must show `listening`, then `GET /api/v1/health` with status 200.
 2. Quit the app. The log must end with `stopping` and `stopped`, and no `minke-api` may be left running.
-3. Start it again and kill only `minke-api`. The window must say that the local API stopped, and "Try again" must bring it back.
-4. On the new-session screen, choose **Open Folder** in the project menu. The system's folder picker must open. Cancel it, open it again, and choose a repository.
-5. In a session, **Open in** in the session menu must list the editors that you have, and open the worktree in each. In the menu of a file, it must open that file in the same window of the editor. In the Environment window, it must list the same. With a server running in a container, its link must open the browser.
-6. Drop a file from the file manager on a chat, and on the new-session screen. It must wait under the message box. Dropped on the navbar, it must do nothing. Then drag a tab of the sidebar to another place.
-7. Choose **Show in Finder** in the menu of a file's window. Finder selects the file and does not open it.
+3. Start it again, open a terminal, and run `sleep 100`. Cmd+Q, Quit in the menu, and closing the window must each ask. Choose Cancel, and try the next: it must ask again. Cmd+Q twice in a row must quit at once.
+4. Start it again and kill only `minke-api`. The window must say that the local API stopped, and "Try again" must bring it back.
+5. On the new-session screen, choose **Open Folder** in the project menu. The system's folder picker must open. Cancel it, open it again, and choose a repository.
+6. In a session, **Open in** in the session menu must list the editors that you have, and open the worktree in each. In the menu of a file, it must open that file in the same window of the editor. In the Environment window, it must list the same. With a server running in a container, its link must open the browser.
+7. Drop a file from the file manager on a chat, and on the new-session screen. It must wait under the message box. Dropped on the navbar, it must do nothing. Then drag a tab of the sidebar to another place.
+8. Open a terminal in the sidebar. Copy with the mouse and Cmd+C, paste, and type with an input method such as Japanese and with the emoji picker. A link that a program marks, as `ls --hyperlink` does with files and `gh` with web pages, opens only if it is a web address.
+9. Choose **Show in Finder** in the menu of a file's window. Finder selects the file and does not open it.

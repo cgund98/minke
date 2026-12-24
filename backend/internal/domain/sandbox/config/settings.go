@@ -42,7 +42,7 @@ type Defaults struct {
 // GlobalDefaults count for what the user's own file does not say either.
 var GlobalDefaults = Defaults{
 	// Built from resources/docker/, whose compose.yaml has the same tag.
-	Image:   "cgundlach13/minke-docker-agent:0.1.0",
+	Image:   "cgundlach13/minke-docker-agent:0.2.0",
 	Runtime: sandbox.RuntimeDocker, MemoryMB: 4096, CPUs: 2,
 }
 

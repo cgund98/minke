@@ -401,6 +401,81 @@ func TestDockerKillsWhatAProgramStarted(t *testing.T) {
 	assert.Equal(t, sandbox.StateRunning, facts.State, "the container goes on")
 }
 
+func TestDockerShell(t *testing.T) {
+	d := newRealDocker(t)
+	spec := d.spec()
+	ref := d.start(spec)
+	begin := func(id sandbox.ProcessID, folder string) (sandbox.Stream, *bufio.Reader) {
+		running, err := d.Exec(t.Context(), ref, id, sandbox.Command{
+			Dir: folder, Terminal: &sandbox.TerminalSize{Columns: 101, Rows: 31},
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = running.Close() })
+		return running, bufio.NewReader(running.Stdout())
+	}
+	// The answer differs from what was typed, which the terminal shows too.
+	ask := func(running sandbox.Stream, output *bufio.Reader, command string) string {
+		_, err := io.WriteString(running.Stdin(), "echo \"<$((40+2))\" $("+command+") \">\"\n")
+		require.NoError(t, err)
+		timeout := time.AfterFunc(10*time.Second, func() { _ = running.Close() })
+		defer timeout.Stop()
+		for {
+			line, err := output.ReadString('\n')
+			require.NoError(t, err)
+			if _, answer, found := strings.Cut(line, "<42 "); found {
+				answer, _, _ = strings.Cut(answer, " >")
+				return answer
+			}
+		}
+	}
+	first, output := begin("first", "")
+	assert.Equal(t, "31 101", ask(first, output, "stty size"))
+	require.NoError(t, first.Resize(t.Context(), sandbox.TerminalSize{Columns: 90, Rows: 20}))
+	assert.Equal(t, "20 90", ask(first, output, "stty size"))
+	imagePath, _ := d.run(ref, "echo $PATH")
+	assert.Equal(t, imagePath, ask(first, output, "echo $PATH"))
+	folder, err := first.Folder(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, spec.Dir, folder)
+	_, err = io.WriteString(first.Stdin(), "mkdir '/tmp/é x'; cd '/tmp/é x'\n")
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/é x", ask(first, output, "pwd"))
+	folder, err = first.Folder(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "/tmp/é x", folder)
+
+	second, secondOutput := begin("second", folder)
+	assert.Equal(t, folder, ask(second, secondOutput, "pwd"))
+	third, thirdOutput := begin("third", "/tmp/gone")
+	assert.Equal(t, spec.Dir, ask(third, thirdOutput, "pwd"))
+
+	// An idle shell and its job end without force.
+	_, err = io.WriteString(first.Stdin(), "sleep 7005 &\n")
+	require.NoError(t, err)
+	ask(first, output, "true")
+	const grace = 10 * time.Second
+	started := time.Now()
+	require.NoError(t, d.KillProcesses(t.Context(), ref, "first", grace))
+	assert.Less(t, time.Since(started), grace/2)
+	_, err = first.Wait()
+	require.NoError(t, err)
+	left, _ := d.run(ref, `cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep '^7005'`)
+	assert.Empty(t, left)
+	assert.Equal(t, folder, ask(second, secondOutput, "pwd"), "the others go on")
+
+	_, err = io.WriteString(second.Stdin(), "exit 3\n")
+	require.NoError(t, err)
+	_, err = io.Copy(io.Discard, secondOutput)
+	require.NoError(t, err)
+	code, err := second.Wait()
+	require.NoError(t, err)
+	assert.Equal(t, 3, code)
+
+	started = time.Now()
+	require.NoError(t, d.Stop(t.Context(), ref, grace))
+	assert.Less(t, time.Since(started), grace/2, "also when the container is stopped under a shell")
+}
+
 func TestDockerWaitDoesNotNeedTheOutputs(t *testing.T) {
 	d := newRealDocker(t)
 	ref := d.start(d.spec())
@@ -465,7 +540,7 @@ func TestGuestArchive(t *testing.T) {
 		require.NoError(t, err)
 		names = append(names, fmt.Sprintf("%s %d", header.Name, header.Uid))
 	}
-	assert.Equal(t, []string{"run/minke/ 0", "run/minke/minke-guest 0", "home/minke/ 501"}, names)
+	assert.Equal(t, []string{"run/minke/ 0", "run/minke/minke-guest 0", "run/minke/shell.bashrc 0", "home/minke/ 501"}, names)
 	_, err = guestArchive("riscv64", home{})
 	require.Error(t, err)
 }

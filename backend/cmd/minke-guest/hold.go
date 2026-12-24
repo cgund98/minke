@@ -20,6 +20,9 @@ func hold() {
 			if received != syscall.SIGCHLD && again == nil {
 				// Everything but this process. After its grace, Docker uses force.
 				_ = syscall.Kill(-1, syscall.SIGTERM)
+				for _, p := range othersAlive(listProcesses()) {
+					p.hangUp()
+				}
 				again = time.After(0)
 			}
 		case <-again:

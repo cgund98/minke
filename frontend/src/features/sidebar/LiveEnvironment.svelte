@@ -211,7 +211,7 @@
       {:else if settings === 'changed'}
         <p class="notice">
           The sandbox settings have changed. They apply the next time Claude starts, or now with a
-          rebuild.
+          rebuild. {#if sidebar.terminals.length}Both end the shells in this session’s terminals.{/if}
         </p>
       {/if}
     {/snippet}

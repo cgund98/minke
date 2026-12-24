@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -43,23 +44,25 @@ type startedProgram struct {
 	Mark      string
 	Boot      string
 	StartedAt string // As ps prints it. A PID alone may have been reused.
+	Terminal  string // Its terminalID. Empty without one of its own.
 }
 
 type process struct {
 	pid, parent, group int
+	terminal           string
 	startedAt          string
 	// command holds the environment too. Never log it.
 	command string
 }
 
-func (t *processTable) add(ctx context.Context, pid int, mark string) error {
+func (t *processTable) add(ctx context.Context, pid int, mark, terminal string) error {
 	running, err := listProcesses(ctx)
 	if err != nil {
 		return err
 	}
 	// It may have ended already; then only its group can still be found.
 	return writeFile(filepath.Join(t.dir, strconv.Itoa(pid)+".json"),
-		startedProgram{Mark: mark, Boot: t.boot, StartedAt: running[pid].startedAt})
+		startedProgram{Mark: mark, Boot: t.boot, StartedAt: running[pid].startedAt, Terminal: terminal})
 }
 
 // kill ends every process whose mark is mark, or starts with it when mark ends in
@@ -90,7 +93,7 @@ func (t *processTable) kill(ctx context.Context, mark string, grace time.Duratio
 				return errors.Join(failures...)
 			}
 			for _, file := range files {
-				_ = os.Remove(file)
+				_ = os.Remove(file.path)
 			}
 			return nil
 		}
@@ -107,6 +110,13 @@ func (t *processTable) kill(ctx context.Context, mark string, grace time.Duratio
 				if err := t.signal(pid, signal); err != nil && !errors.Is(err, syscall.ESRCH) {
 					refused[pid] = fmt.Errorf("host sandbox: end process %d: %w", pid, err)
 				}
+				// An interactive shell ignores SIGTERM. Not for every terminal: a program
+				// may have the one that Minke was started from.
+				if signal == syscall.SIGTERM && slices.ContainsFunc(files, func(f programFile) bool {
+					return f.terminal != "" && f.terminal == running[pid].terminal
+				}) {
+					_ = t.signal(pid, syscall.SIGHUP)
+				}
 			}
 		}
 		select {
@@ -117,9 +127,12 @@ func (t *processTable) kill(ctx context.Context, mark string, grace time.Duratio
 	}
 }
 
+// programFile is one started program's file, and the terminal that Minke gave it.
+type programFile struct{ path, terminal string }
+
 // collect drops the victims that are gone, adds those that belong to the mark, and
 // returns the files of the programs with that mark.
-func (t *processTable) collect(running map[int]process, mark string, victims map[int]string) ([]string, error) {
+func (t *processTable) collect(running map[int]process, mark string, victims map[int]string) ([]programFile, error) {
 	for pid, startedAt := range victims {
 		if running[pid].startedAt != startedAt {
 			delete(victims, pid)
@@ -137,7 +150,7 @@ func (t *processTable) collect(running map[int]process, mark string, victims map
 	if err != nil {
 		return nil, err
 	}
-	var files []string
+	var files []programFile
 	groups := map[int]bool{}
 	for _, path := range paths {
 		var program startedProgram
@@ -157,10 +170,11 @@ func (t *processTable) collect(running map[int]process, mark string, victims map
 		if !matches(program.Mark, mark) {
 			continue
 		}
-		files = append(files, path)
 		if program.Boot != t.boot {
+			files = append(files, programFile{path: path})
 			continue // It ended with the computer.
 		}
+		files = append(files, programFile{path, program.Terminal})
 		pid, err := strconv.Atoi(strings.TrimSuffix(filepath.Base(path), ".json"))
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", path, err)
@@ -206,7 +220,7 @@ func listProcesses(ctx context.Context) (map[int]process, error) {
 	if runtime.GOOS == "linux" {
 		args = []string{"axeww"}
 	}
-	cmd := exec.CommandContext(ctx, "ps", append(args, "-o", "pid=,ppid=,pgid=,stat=,lstart=,command=")...)
+	cmd := exec.CommandContext(ctx, "ps", append(args, "-o", "pid=,ppid=,pgid=,stat=,"+terminalColumn+"=,lstart=,command=")...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	out, err := cmd.Output()
 	if err != nil {
@@ -214,9 +228,9 @@ func listProcesses(ctx context.Context) (map[int]process, error) {
 	}
 	running := map[int]process{}
 	for line := range strings.Lines(string(out)) {
-		// Four fields, five more of the start time, then the command.
+		// Five fields, five more of the start time, then the command.
 		fields := strings.Fields(line)
-		if len(fields) < 9 || strings.HasPrefix(fields[3], "Z") {
+		if len(fields) < 10 || strings.HasPrefix(fields[3], "Z") {
 			continue
 		}
 		pid, err1 := strconv.Atoi(fields[0])
@@ -227,8 +241,9 @@ func listProcesses(ctx context.Context) (map[int]process, error) {
 		}
 		running[pid] = process{
 			pid: pid, parent: parent, group: group,
-			startedAt: strings.Join(fields[4:9], " "),
-			command:   " " + strings.Join(fields[9:], " "),
+			startedAt: strings.Join(fields[5:10], " "),
+			terminal:  fields[4],
+			command:   " " + strings.Join(fields[10:], " "),
 		}
 	}
 	return running, nil

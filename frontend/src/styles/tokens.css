@@ -32,6 +32,23 @@
   /* Highlighted code. Mixed from the palette, so that every palette gets its own. Comments use --muted, strings --code. */
   --syntax-word: color-mix(in srgb, var(--text) 45%, #6f9fd8);
   --syntax-value: color-mix(in srgb, var(--text) 45%, var(--add));
+  /* What programs in a terminal ask for by name. The dark palettes share these, and the light ones have others. */
+  --ansi-black: #2e2a27;
+  --ansi-red: #e5867a;
+  --ansi-green: #86b58c;
+  --ansi-yellow: #e0b565;
+  --ansi-blue: #7fa9dc;
+  --ansi-magenta: #c99ad6;
+  --ansi-cyan: #74bcc0;
+  --ansi-white: #c5bdb5;
+  --ansi-bright-black: #8f867e;
+  --ansi-bright-red: #f5a699;
+  --ansi-bright-green: #a6d3ab;
+  --ansi-bright-yellow: #f3d089;
+  --ansi-bright-blue: #a5c6ee;
+  --ansi-bright-magenta: #dfbbe8;
+  --ansi-bright-cyan: #9ad7da;
+  --ansi-bright-white: #f5f1ed;
   --busy: #c5bdb5;
   --needs: #ecbd62;
   --needs-dot: #ecbd62;

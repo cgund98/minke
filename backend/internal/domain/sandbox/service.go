@@ -215,6 +215,25 @@ func (s *Service) Status(id string) (Status, error) {
 	return DeriveStatus(*supervisor.shown.Load(), supervisor.backend.Health()), nil
 }
 
+// Starting returns the IDs of the sandboxes that are being brought up, which can take long:
+// they may pull an image, and run the project's setup.
+func (s *Service) Starting() []string {
+	var ids []string
+	for _, supervisor := range s.all() {
+		row := supervisor.shown.Load()
+		if row.Operation == nil || row.DeletedAt != nil {
+			continue
+		}
+		switch row.Operation.Kind {
+		case CommandStart, CommandRetry, CommandRestart, CommandRebuild:
+			ids = append(ids, supervisor.id)
+		default:
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
+
 // Subscribe returns the IDs of sandboxes whose status changes from now on. The
 // caller must close it.
 func (s *Service) Subscribe() *ChangeSubscription { return s.feed.subscribe() }

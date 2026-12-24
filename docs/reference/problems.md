@@ -171,6 +171,22 @@ A type is an identifier. It does not change, also when this page moves.
 
 503. What runs the sandboxes does not answer.
 
+### sandbox-not-running
+
+409. A terminal needs a sandbox that runs. Opening one does not start it.
+
+### too-many-terminals
+
+409. The session has 10 terminals already.
+
+### input-not-read
+
+409. The program in the terminal does not read, and there is no more room for what is typed. The rest was dropped.
+
+### shell-not-found
+
+404. The shell has ended, or another one runs in this terminal now. Nothing was typed.
+
 ### sandbox-config-invalid
 
 422. The project's [sandbox settings](sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value.

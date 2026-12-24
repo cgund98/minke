@@ -1,5 +1,6 @@
-# The least that a sandbox needs: a shell, git, and Claude Code. Projects that need more
-# start their own image from this one. How to build and push it: compose.yaml beside this.
+# What a sandbox needs, a shell, git, and Claude Code, and what agents reach for in any
+# project: curl and Python. Projects that need more start their own image from this one.
+# How to build and push it: compose.yaml beside this.
 FROM debian:trixie-slim
 
 # From Anthropic's stable channel. After a change, raise the image's tag in compose.yaml.
@@ -11,13 +12,16 @@ ADD --chmod=644 --checksum=sha256:bd70a5e4a268002704024ceba7f8446024114e94f3f0bd
 
 RUN set -eu; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates git; \
+    apt-get install -y --no-install-recommends \
+        ca-certificates curl git python3 python3-venv python-is-python3; \
     echo "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/stable stable main" \
         > /etc/apt/sources.list.d/claude-code.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends "claude-code=${CLAUDE_VERSION}-1"; \
     rm -rf /var/lib/apt/lists/*; \
+    curl --version; \
     git --version; \
+    python --version; \
     claude --version
 
 # The image decides the version. Without a UTF-8 locale, some tools garble other characters.

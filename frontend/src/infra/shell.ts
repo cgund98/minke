@@ -25,6 +25,26 @@ export async function onApiStopped(callback: (reason: string) => void): Promise<
   if (isTauri()) await listen<string>('api-stopped', (event) => callback(event.payload))
 }
 
+/**
+ * Calls back when the person wants to quit. Then call quit or stay: the second time in a row,
+ * the shell quits without asking.
+ */
+export async function onQuitRequested(callback: () => void): Promise<void> {
+  if (!isTauri()) return
+  await listen('quit-requested', callback)
+  await stay() // The page may have reloaded with the question open.
+}
+
+/** Quits, without asking. */
+export async function quit(): Promise<void> {
+  await invoke('quit')
+}
+
+/** The person does not want to quit after all. */
+export async function stay(): Promise<void> {
+  await invoke('stay')
+}
+
 /** Whether chooseFolder works. In a browser, the API may run on another computer. */
 export function hasFolderPicker(): boolean {
   return isTauri()
@@ -66,9 +86,9 @@ export async function openServer(port: number): Promise<void> {
   await invoke('open_server', { port })
 }
 
-/** Shows a page in the person's browser. Anything but https is refused. */
+/** Shows a page in the person's browser. Anything but http and https is refused. */
 export async function openInBrowser(url: string): Promise<void> {
-  if (!url.startsWith('https://')) return
+  if (!/^https?:\/\//i.test(url)) return
   if (isTauri()) await invoke('open_in_browser', { url })
   else window.open(url, '_blank', 'noopener')
 }

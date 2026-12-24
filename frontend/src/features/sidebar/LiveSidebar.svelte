@@ -7,6 +7,7 @@
     attachmentOf,
     isAttachment,
     isFile,
+    isTerminal,
     pathOf,
     type SidebarSize
   } from '../../state/sidebar.svelte'
@@ -21,6 +22,7 @@
   import LiveEnvironment from './LiveEnvironment.svelte'
   import LiveFiles from './LiveFiles.svelte'
   import LiveFileWindow from './LiveFileWindow.svelte'
+  import LiveTerminal from './LiveTerminal.svelte'
   import Sidebar from './Sidebar.svelte'
   import type { Offer } from './windows'
 
@@ -56,6 +58,7 @@
         ? `${calls}${session.hasOlder ? '+' : ''} ${calls === 1 ? 'call' : 'calls'}`
         : 'none yet'
     },
+    { id: 'terminal', about: session.info.isolated ? 'in the container' : 'on this computer' },
     { id: 'environment', about: session.environment.short }
   ])
 </script>
@@ -74,6 +77,7 @@
     {:else if isAttachment(id)}<LiveAttachmentWindow {session} {...attachmentOf(id)} />
     {:else if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
     {:else if isGone}<Blank>The worktree cannot be used. The chat says why.</Blank>
+    {:else if isTerminal(id)}<LiveTerminal {session} {id} />
     {:else if isFile(id)}<LiveFileWindow {session} path={pathOf(id)} />
     {:else if id === 'files'}<LiveFiles {session} />
     {:else if !branch.known}<Blank>{branch.unreadable || 'Loading…'}</Blank>

@@ -162,6 +162,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/running": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What would be cut off if Minke quit now: agents at work, sandboxes that start, and commands in terminals */
+        get: operations["get-running"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sandbox-defaults": {
         parameters: {
             query?: never;
@@ -724,6 +741,92 @@ export interface paths {
         put?: never;
         /** Start, stop, or renew a sandbox, and wait for the result */
         post: operations["control-sandbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/terminals/{terminalId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Open a terminal with a shell, or find the one that runs */
+        put: operations["open-terminal"];
+        post?: never;
+        /** End a terminal's shell with all that it started */
+        delete: operations["close-terminal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/terminals/{terminalId}/drawn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Say how much of the output is on the screen. The shell waits for a window that is far behind */
+        post: operations["report-terminal-drawn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/terminals/{terminalId}/input": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Type into a shell */
+        post: operations["type-into-terminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/terminals/{terminalId}/size": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change the size of a shell's terminal */
+        post: operations["resize-terminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/terminals/{terminalId}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Follow what a shell writes, as server-sent events */
+        get: operations["stream-terminal"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1662,6 +1765,16 @@ export interface components {
             name: string;
             projectId: string;
         };
+        OpenedTerminal: {
+            id: string;
+            /**
+             * Format: int64
+             * @description For people. The lowest that was free in the session
+             */
+            number: number;
+            /** @description Each shell has its own, so that late input never reaches the next one */
+            shellId: string;
+        };
         Overview: {
             listId: string;
             /** Format: int64 */
@@ -1777,6 +1890,14 @@ export interface components {
             hint?: string;
             /** @description Such as GitHub */
             name: string;
+        };
+        Running: {
+            /** @description The sessions whose agent works, waits for an answer, or has a background task */
+            agents: string[];
+            /** @description The other sessions whose sandbox is being started or set up */
+            sandboxes: string[];
+            /** @description The sessions with commands that run in their terminals */
+            terminals: components["schemas"]["SessionTerminals"][];
         };
         SandboxChangedPayload: {
             /** @description It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there */
@@ -2004,6 +2125,8 @@ export interface components {
             isolated: boolean;
             name: string;
             projectId: string;
+            /** @description Those that are open, by number */
+            terminals: components["schemas"]["SessionTerminal"][];
             worktree: components["schemas"]["WorktreeStatus"];
         };
         SessionChanges: {
@@ -2038,15 +2161,76 @@ export interface components {
             /** Format: int64 */
             waitingMessages?: number;
         };
+        SessionTerminal: {
+            id: string;
+            /**
+             * Format: int64
+             * @description For people
+             */
+            number: number;
+        };
+        SessionTerminals: {
+            /**
+             * Format: int64
+             * @description How many terminals run a command. One that does not answer counts
+             */
+            commands: number;
+            sessionId: string;
+        };
         SetupCommand: {
             command: string;
             /** @description It has succeeded in this sandbox */
             done: boolean;
         };
+        ShellDrawn: {
+            /**
+             * Format: int64
+             * @description The position of the last output that is on the screen
+             */
+            position: number;
+            shellId: string;
+        };
+        ShellInput: {
+            /** @description The bytes, in Base64 */
+            data: string;
+            shellId: string;
+        };
+        ShellSize: {
+            /** Format: int32 */
+            columns: number;
+            /** Format: int32 */
+            rows: number;
+            shellId: string;
+        };
         SubagentCalls: {
             rows: components["schemas"]["ChatRow"][];
             /** @description What it has said since its last call. Its answer, once it has ended */
             said?: string;
+        };
+        TerminalEnded: {
+            /** Format: int64 */
+            exitCode?: number;
+            /**
+             * @description taken_over: another window shows it now. not_drawn: this window has not said for too long how far it is. After both, the shell goes on
+             * @enum {string}
+             */
+            reason: "exited" | "sandbox_stopped" | "taken_over" | "not_drawn" | "gone";
+        };
+        TerminalOutput: {
+            /** @description The bytes, in Base64. Not always text, and a letter may be cut in two */
+            data: string;
+            /**
+             * Format: int64
+             * @description The shell's bytes up to the end of this piece
+             */
+            position: number;
+        };
+        TerminalReplayed: Record<string, never>;
+        TerminalSize: {
+            /** Format: int32 */
+            columns: number;
+            /** Format: int32 */
+            rows: number;
         };
         UndoableChange: {
             /** @description The commit that was changed, or a neighbor of one that is gone. Missing if it was the source branch */
@@ -2486,6 +2670,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SandboxConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-running": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Running"];
                 };
             };
             /** @description Error */
@@ -3922,6 +4135,253 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SandboxState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "open-terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by whoever opens the terminal */
+                terminalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TerminalSize"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenedTerminal"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "close-terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by whoever opens the terminal */
+                terminalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "report-terminal-drawn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by whoever opens the terminal */
+                terminalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShellDrawn"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "type-into-terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by whoever opens the terminal */
+                terminalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShellInput"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "resize-terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by whoever opens the terminal */
+                terminalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShellSize"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "stream-terminal": {
+        parameters: {
+            query: {
+                shellId: string;
+            };
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Chosen by whoever opens the terminal */
+                terminalId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": ({
+                        data: components["schemas"]["TerminalEnded"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "ended";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["TerminalOutput"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "output";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["TerminalReplayed"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "replayed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    })[];
                 };
             };
             /** @description Error */

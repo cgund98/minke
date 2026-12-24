@@ -7,6 +7,7 @@ use tauri::{AppHandle, State, Url, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 
+use crate::quitting::Quitting;
 use crate::sidecar::{self, Connection, Sidecar};
 
 /// Waits for the API and returns its address and token.
@@ -19,6 +20,18 @@ pub async fn api_connection(sidecar: State<'_, Sidecar>) -> Result<Connection, S
 #[tauri::command]
 pub fn restart_api(app: AppHandle) {
     sidecar::start(&app);
+}
+
+/// Quits, without asking.
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
+}
+
+/// The person does not want to quit after all.
+#[tauri::command]
+pub fn stay(quitting: State<'_, Quitting>) {
+    quitting.stay();
 }
 
 /// Shows the system's folder picker. Returns nothing when the person cancels it.
@@ -77,8 +90,8 @@ fn open(arguments: &[&str], problem: &str) -> Result<(), String> {
     }
 }
 
-/// Shows a page in the person's browser. The address comes from a review host, so nothing but a
-/// web page is opened: another scheme could start any app.
+/// Shows a page in the person's browser. The address comes from a review host or from a program in
+/// a terminal, so nothing but a web page is opened: another scheme could start any app.
 #[tauri::command]
 pub async fn open_in_browser(url: String) -> Result<(), String> {
     open(&[&web_page(&url)?], "The browser could not be opened.")
@@ -86,8 +99,8 @@ pub async fn open_in_browser(url: String) -> Result<(), String> {
 
 fn web_page(url: &str) -> Result<String, String> {
     match Url::parse(url) {
-        Ok(url) if url.scheme() == "https" && url.has_host() => Ok(url.into()),
-        _ => Err("Minke opens only https pages.".to_owned()),
+        Ok(url) if ["http", "https"].contains(&url.scheme()) && url.has_host() => Ok(url.into()),
+        _ => Err("Minke opens only web pages.".to_owned()),
     }
 }
 
@@ -108,8 +121,8 @@ mod tests {
     #[test]
     fn opens_only_web_pages() {
         assert!(web_page("https://github.com/acme/app/pull/1").is_ok());
+        assert!(web_page("http://localhost:5173/").is_ok());
         for url in [
-            "http://github.com",
             "file:///etc/passwd",
             "javascript:alert(1)",
             "-a Calculator",

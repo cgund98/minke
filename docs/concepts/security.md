@@ -24,6 +24,8 @@ That depends on the session's [sandbox](../reference/sandbox.md).
 
 Servers in a container are [opened on this computer](../reference/sandbox.md#servers), for this computer only. As with any development server, every program here can reach them, and a page that one of them serves comes from the agent's code.
 
+**The shells in the sidebar run where the agent does.** In a container, an agent can change what a shell there runs, such as the project's scripts and the shell's own start files. So treat such a shell as the agent's place, and do not type a password into it. On this computer, a shell is the user's own, as in any terminal, and is under a label that says so. What programs print is drawn, and never becomes markup. They cannot write to the clipboard, and only `http` and `https` addresses become links.
+
 A container shares the kernel of Docker's virtual machine with the user's other containers. It is a good fence, and not a perfect one.
 
 **On this computer,** which the user or a project has to [choose](../reference/sandbox-config.md#the-file), nothing is isolated. An agent runs as the user. It can read and change all that the user can, and reach the network.

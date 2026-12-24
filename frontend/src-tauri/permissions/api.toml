@@ -15,5 +15,10 @@ commands.allow = ["installed_apps", "open_in", "show_in_finder", "open_server"]
 
 [[permission]]
 identifier = "allow-open-in-browser"
-description = "Show an https page in the person's browser."
+description = "Show a web page in the person's browser."
 commands.allow = ["open_in_browser"]
+
+[[permission]]
+identifier = "allow-quit"
+description = "Quit Minke, or say that the person stays."
+commands.allow = ["quit", "stay"]

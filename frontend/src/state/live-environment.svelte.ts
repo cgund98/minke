@@ -22,6 +22,9 @@ export class LiveEnvironment {
   /** Why it could not be read, or why the last command did not work. */
   problem = $state('')
   #changes = 0
+  /** How many windows show what is measured. */
+  #watchers = 0
+  #endWatch?: () => void
   readonly #host: Host
 
   constructor(host: Host) {
@@ -69,8 +72,18 @@ export class LiveEnvironment {
     this.problem = ''
   }
 
-  /** Measures again and again until the returned function is called. */
+  /**
+   * Measures again and again until the returned function is called. Windows that are shown together
+   * share it.
+   */
   watch(): () => void {
+    if (!this.#watchers++) this.#endWatch = this.#startWatch()
+    return () => {
+      if (!--this.#watchers) this.#endWatch?.()
+    }
+  }
+
+  #startWatch(): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined
     let stopped = false
     const measure = async () => {

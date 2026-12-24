@@ -106,6 +106,8 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return
+    // In a shell, Ctrl+K deletes to the end of the line.
+    if (!event.metaKey && (event.target as Element).closest?.('.xterm')) return
     event.preventDefault()
     if (!route.settings) search()
   }

@@ -577,7 +577,8 @@ func (s *Supervisor) publish(now time.Time) {
 	s.overview.setSummary(SessionSummary{
 		ID: s.id, Status: status, Since: s.since, Activity: head.Activity, Hold: head.Hold,
 		WaitingMessages: len(s.requested.Outbox), OpenRequests: len(head.Requests),
-		Problem: kindOf(s.problem), Retrying: head.Retry != nil,
+		BackgroundTasks: s.observed.BackgroundTasks,
+		Problem:         kindOf(s.problem), Retrying: head.Retry != nil,
 	})
 }
 

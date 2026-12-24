@@ -24,9 +24,21 @@ type process struct {
 	pid, parent, group int
 	started            string // With the PID, it names one process for good.
 	mark               string
+	hasTerminal        bool
+	inFront            int // The group that has the terminal, or -1.
 }
 
 func (p process) key() string { return fmt.Sprint(p.pid, "/", p.started) }
+
+// runsCommand is for a shell. It leads a group of its own, and gives each command another.
+func (p process) runsCommand() bool { return p.hasTerminal && p.inFront != p.group }
+
+// hangUp tells a process that its terminal is gone. An interactive shell ignores SIGTERM.
+func (p process) hangUp() {
+	if p.hasTerminal {
+		_ = syscall.Kill(p.pid, syscall.SIGHUP)
+	}
+}
 
 // kill ends the marked programs, or with an empty mark all programs, and what they
 // started: also what has left the group, or has dropped the variable.
@@ -50,6 +62,7 @@ func kill(mark string, grace time.Duration) error {
 			} else if !asked[p.key()] {
 				asked[p.key()] = true
 				_ = syscall.Kill(p.pid, syscall.SIGTERM)
+				p.hangUp()
 			}
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -136,7 +149,10 @@ func parseStat(stat string) (process, error) {
 	pid, pidErr := strconv.Atoi(strings.TrimSpace(stat[:begin]))
 	parent, parentErr := strconv.Atoi(fields[1])
 	group, groupErr := strconv.Atoi(fields[2])
-	return process{pid: pid, parent: parent, group: group, started: fields[19]}, errors.Join(pidErr, parentErr, groupErr)
+	inFront, frontErr := strconv.Atoi(fields[5])
+	return process{
+		pid: pid, parent: parent, group: group, started: fields[19], hasTerminal: fields[4] != "0", inFront: inFront,
+	}, errors.Join(pidErr, parentErr, groupErr, frontErr)
 }
 
 func markIn(environment []byte) string {

@@ -392,14 +392,25 @@ func (r *Runtime) Watch(ctx context.Context, look func(id string)) error {
 
 // Exec implements sandbox.Runtime.
 func (r *Runtime) Exec(ctx context.Context, ref sandbox.Ref, id sandbox.ProcessID, command sandbox.Command) (sandbox.Stream, error) {
-	if len(command.Args) == 0 {
-		return nil, errors.New("docker: no program to run")
-	}
-	running, err := r.exec(ctx, ref, client.ExecCreateOptions{
+	options := client.ExecCreateOptions{
 		WorkingDir: command.Dir, Cmd: append([]string{GuestCommand, "run"}, command.Args...), Env: append(command.Env[:len(command.Env):len(command.Env)], markVariable+"="+string(id)),
-	})
+	}
+	if size := command.Terminal; size != nil {
+		options.TTY, options.ConsoleSize = true, client.ConsoleSize{Height: uint(size.Rows), Width: uint(size.Columns)}
+	}
+	if len(command.Args) == 0 {
+		if command.Terminal == nil {
+			return nil, errors.New("docker: no program to run")
+		}
+		// Docker refuses a folder that is gone. minke-guest looks for itself.
+		options.WorkingDir, options.Cmd = "", []string{GuestCommand, "shell", command.Dir}
+	}
+	running, err := r.exec(ctx, ref, options)
 	if err != nil {
 		return nil, err // Not running, which would make an interface that is not nil.
+	}
+	running.askGuest = func(ctx context.Context, question string) (string, error) {
+		return r.runGuest(ctx, ref, "", []string{GuestCommand, question, string(id)}, callTimeout)
 	}
 	return running, nil
 }
@@ -416,7 +427,10 @@ func (r *Runtime) exec(ctx context.Context, ref sandbox.Ref, options client.Exec
 	created, err := api.ExecCreate(ctx, found.ID, options)
 	if err == nil {
 		var attached client.ExecAttachResult
-		if attached, err = api.ExecAttach(ctx, created.ID, client.ExecAttachOptions{}); err == nil {
+		if attached, err = api.ExecAttach(ctx, created.ID, client.ExecAttachOptions{TTY: options.TTY, ConsoleSize: options.ConsoleSize}); err == nil {
+			if options.TTY {
+				return newTerminalStream(api, created.ID, attached.HijackedResponse), nil
+			}
 			return newStream(api, created.ID, attached.HijackedResponse), nil
 		}
 	}

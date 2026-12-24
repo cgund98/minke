@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,9 +15,11 @@ import (
 )
 
 const (
-	minkeFolder      = ".minke"
-	worktreesFolder  = "worktrees"
-	ignoreEverything = "*\n"
+	minkeFolder     = ".minke"
+	worktreesFolder = "worktrees"
+	// sandboxFile is the one file in .minke that belongs to the repository.
+	sandboxFile = "sandbox.toml"
+	ignoreRule  = "*\n!" + sandboxFile + "\n"
 	// statusTimeout is for commands that read every file of a worktree.
 	statusTimeout = time.Minute
 	headRefs      = "refs/heads/"
@@ -143,7 +144,7 @@ func (g Worktrees) PrepareFolders(ctx context.Context, repository string) error 
 		return refused(err)
 	}
 	top := filepath.Join(repository, minkeFolder)
-	if tracked != "" {
+	if tracked != "" && tracked != minkeFolder+"/"+sandboxFile+"\x00" {
 		return unusable("Minke keeps worktrees in %s, but the repository has files of its own there.", top)
 	}
 	for _, folder := range []string{top, filepath.Join(top, worktreesFolder)} {
@@ -166,7 +167,8 @@ func unusable(format string, args ...any) error {
 	return &project.UnusableFolderError{Message: fmt.Sprintf(format, args...)}
 }
 
-// KeepIgnored lets the project's Git ignore all of .minke, the rule itself included.
+// KeepIgnored lets the project's Git ignore .minke, the rule itself included, but not the
+// settings of the sandboxes: a project can commit them.
 // It does nothing where there are no worktrees.
 func (Worktrees) KeepIgnored(repository string) error {
 	top := filepath.Join(repository, minkeFolder)
@@ -179,13 +181,13 @@ func (Worktrees) KeepIgnored(repository string) error {
 	case err == nil && !info.Mode().IsRegular():
 		return unusable("Minke needs the file %s, but something else is there.", rule)
 	case err == nil:
-		if content, err := os.ReadFile(rule); err != nil || string(content) == ignoreEverything { //nolint:gosec // A fixed name in the project.
+		if content, err := os.ReadFile(rule); err != nil || string(content) == ignoreRule { //nolint:gosec // A fixed name in the project.
 			return err
 		}
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	return os.WriteFile(rule, []byte(ignoreEverything), 0o644) //nolint:gosec // As the rest of the repository.
+	return os.WriteFile(rule, []byte(ignoreRule), 0o644) //nolint:gosec // As the rest of the repository.
 }
 
 // Occupied also sees a link that leads nowhere.
@@ -446,54 +448,6 @@ func (g Worktrees) RestoreFromIndex(ctx context.Context, w worktree.Worktree) er
 		return &worktree.RefusedError{Reason: "Another folder is at " + w.Folder + ". Move it away first."}
 	}
 	return nil
-}
-
-// CountLosses reads the worktree, which has to be connected.
-func (Worktrees) CountLosses(ctx context.Context, w worktree.Worktree) (losses worktree.Losses, err error) {
-	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
-	defer cancel()
-	out, err := run(ctx, w.Folder, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
-	if err != nil {
-		return losses, refused(err)
-	}
-	losses.OnlyDeletions = out != ""
-	for entry := range strings.SplitSeq(strings.TrimSuffix(out, "\x00"), "\x00") {
-		if len(entry) < 3 {
-			continue
-		}
-		losses.Files++
-		losses.OnlyDeletions = losses.OnlyDeletions && entry[:2] == " D"
-	}
-	out, err = run(ctx, w.Folder, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes")
-	if err != nil {
-		return losses, refused(err)
-	}
-	if losses.Commits, err = strconv.Atoi(strings.TrimSpace(out)); err != nil {
-		return losses, err
-	}
-	inside, err := countSubmoduleCommits(ctx, w)
-	losses.Commits += inside
-	return losses, err
-}
-
-// countSubmoduleCommits counts what only the submodules here hold. Their repositories are
-// in the registration, so their branches go with the worktree.
-func countSubmoduleCommits(ctx context.Context, w worktree.Worktree) (count int, err error) {
-	if !exists(filepath.Join(w.Registration, "modules")) {
-		return 0, nil
-	}
-	out, err := run(ctx, w.Folder, "submodule", "--quiet", "foreach", "--recursive", "git rev-list --count HEAD --all --not --remotes --tags")
-	if err != nil {
-		return 0, refused(err)
-	}
-	for line := range strings.FieldsSeq(out) {
-		commits, err := strconv.Atoi(line)
-		if err != nil {
-			return 0, err
-		}
-		count += commits
-	}
-	return count, nil
 }
 
 // Remove unlocks a worktree and lets Git remove it, so that Git looks once more for

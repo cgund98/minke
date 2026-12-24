@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -73,6 +72,7 @@ type Sandboxes interface {
 	Create(ctx context.Context, id string) error
 	Do(ctx context.Context, id string, kind sandbox.CommandKind) error
 	Status(id string) (sandbox.Status, error)
+	Details(ctx context.Context, id string) (sandbox.Details, error)
 }
 
 // Agents is the agent runner.
@@ -96,6 +96,7 @@ type Service struct {
 	repository Repository
 	projects   Projects
 	folders    project.FolderChecker
+	configs    SandboxConfigs
 	worktrees  Worktrees
 	turns      *worktree.Turns
 	sandboxes  Sandboxes
@@ -116,6 +117,7 @@ type Options struct {
 	Repository Repository
 	Projects   Projects
 	Folders    project.FolderChecker
+	Configs    SandboxConfigs
 	Worktrees  Worktrees
 	Turns      *worktree.Turns
 	Sandboxes  Sandboxes
@@ -127,7 +129,7 @@ type Options struct {
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, worktrees: opts.Worktrees, turns: opts.Turns,
+		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, turns: opts.Turns,
 		sandboxes: opts.Sandboxes, agents: opts.Agents, logger: opts.Logger, ctx: ctx, cancel: cancel,
 	}
 }
@@ -221,6 +223,10 @@ func (s *Service) create(ctx context.Context, id string, in project.Project, nam
 	if _, err := s.folders.CheckFolder(in.Folder); err != nil {
 		return Session{}, err // It was there when the project was opened.
 	}
+	// Now, while somebody looks, and not only when the sandbox starts.
+	if _, err := s.configs.ForProject(ctx, in); err != nil {
+		return Session{}, err
+	}
 	// First, because a session with this name has a branch with it too.
 	if err := s.checkNameFree(ctx, in.ID, name); err != nil {
 		return Session{}, err
@@ -267,6 +273,7 @@ func (s *Service) Branches(ctx context.Context, projectID string) (names []strin
 type Listed struct {
 	Session
 	Overview worktree.Overview
+	Isolated bool // By its sandbox. This never changes.
 }
 
 // Sessions returns all sessions, oldest first, without those being deleted.
@@ -284,9 +291,13 @@ func (s *Service) Sessions(ctx context.Context) ([]Listed, error) {
 	return listed, nil
 }
 
-// Describe adds what is known about the worktree. It never waits.
+// Describe adds what is known about the worktree and the sandbox. It never waits.
 func (s *Service) Describe(session Session) Listed {
-	return Listed{Session: session, Overview: s.worktrees.Overview(session.Worktree)}
+	status, err := s.sandboxes.Status(session.ID)
+	return Listed{
+		Session: session, Overview: s.worktrees.Overview(session.Worktree),
+		Isolated: err == nil && status.Runtime.Isolated(),
+	}
 }
 
 // get returns ErrNotFound also for a session that is being deleted.
@@ -448,32 +459,4 @@ func (s *Service) SandboxStatus(ctx context.Context, id string) (sandbox.Status,
 		return sandbox.Status{}, err
 	}
 	return s.sandboxes.Status(id)
-}
-
-// Workspace tells the sandbox engine about a session's folder.
-type Workspace struct {
-	repository Repository
-	worktrees  Worktrees
-}
-
-var _ sandbox.SessionWorkspace = (*Workspace)(nil)
-
-// NewWorkspace returns a Workspace.
-func NewWorkspace(repository Repository, worktrees Worktrees) *Workspace {
-	return &Workspace{repository: repository, worktrees: worktrees}
-}
-
-// EnsureFolder waits until the worktree was created, or says why it cannot be used.
-func (w *Workspace) EnsureFolder(ctx context.Context, id string) error {
-	return w.worktrees.Ensure(ctx, id)
-}
-
-// Plan returns the settings for a new sandbox. There are no setup commands yet.
-func (w *Workspace) Plan(ctx context.Context, id string) (sandbox.Spec, []string, error) {
-	session, err := w.repository.GetByID(ctx, id)
-	return sandbox.Spec{
-		Dir: session.Folder(),
-		// Without its .git file, the agent's Git would find the project around the worktree.
-		Env: []string{"GIT_CEILING_DIRECTORIES=" + filepath.Dir(session.Folder())},
-	}, nil, err
 }

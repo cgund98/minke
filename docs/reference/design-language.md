@@ -8,7 +8,7 @@ How Minke looks and behaves on screen: the rules, the values, and which part to 
 2. **One bright button.** At most one filled button competes for attention, and it is the next step. Everything else is outlined or plain. When the sidebar shows the window that has the step, the strip's button turns outlined.
 3. **Color means something.** The interface itself stays close to one hue. Amber, green, and red are kept for state.
 4. **Words over icons.** State is said in a short sentence, such as "Committed, not pushed", not in a badge or a pipeline.
-5. **Say which sandbox.** A session always shows whether it runs in a container or a VM.
+5. **Say which sandbox.** A session always shows whether it runs in a container, in a VM, or on this computer without one.
 
 ## Color
 
@@ -145,7 +145,7 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 | Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
 | Terminal | A shell in the sandbox |
 | Pull request | Checks, reviews, and comments to pick and send to Claude |
-| Environment | Whether the sandbox runs, where the worktree is, and facts that fold |
+| Environment | Whether the sandbox runs, where the worktree is, its servers, and facts that fold |
 
 - A window is open at most once. Opening it again brings it to the front.
 - Tabs can be dragged to a new place, or to the lower half to split the sidebar in two.

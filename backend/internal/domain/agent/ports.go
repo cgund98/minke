@@ -9,8 +9,9 @@ import (
 // Runtime is one kind of agent CLI. One value serves every session.
 type Runtime interface {
 	Name() string
-	// NewHistory returns a reader of the conversation. With an empty id it is empty.
-	NewHistory(id ConversationID) ConversationHistory
+	// NewHistory returns a reader of the session's conversation. With an empty id it is
+	// empty.
+	NewHistory(sessionID string, id ConversationID) ConversationHistory
 	// Start resumes the conversation, or begins a new one when the ID is empty or
 	// can no longer be used. RunningAgent.ConversationID says which.
 	Start(ctx context.Context, options StartOptions) (RunningAgent, error)
@@ -110,7 +111,7 @@ type RunningAgent interface {
 // SandboxStatus is what matters to an agent about its sandbox.
 type SandboxStatus struct {
 	Available  bool // False while the sandbox runtime does not answer.
-	Running    bool
+	Running    bool // Ready for an agent. False too when it runs but its last command failed.
 	Restarting bool
 	Stage      string // What is being set up, while it starts.
 }
@@ -125,7 +126,8 @@ var (
 
 // SessionSandbox is all the runner needs from the sandbox engine.
 type SessionSandbox interface {
-	// EnsureRunning returns when the sandbox runs and its setup is done.
+	// EnsureRunning returns when the sandbox runs with the project's current settings,
+	// and its setup is done.
 	EnsureRunning(ctx context.Context, sessionID string) error
 	// Status never waits.
 	Status(sessionID string) SandboxStatus

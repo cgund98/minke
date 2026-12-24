@@ -14,10 +14,11 @@ const (
 
 // ErrOtherInstance is a kind of unavailable: another daemon answers than the one
 // that holds the sandbox.
-var ErrOtherInstance = fmt.Errorf("%w: another one answers", ErrUnavailable)
+var ErrOtherInstance = fmt.Errorf("%w: another one answers than the one that has this sandbox", ErrUnavailable)
 
-// backend is the runtime with its health.
+// backend is a runtime with its health.
 type backend struct {
+	name      RuntimeName
 	runtime   Runtime
 	processes *Processes
 	recheck   chan struct{} // Holds one.
@@ -56,37 +57,40 @@ func (b *backend) suspect() {
 	}
 }
 
-// monitor knows whether the runtime answers, and tells supervisors when to look.
-// It changes no sandbox. A start of the API and the end of an outage are the same
-// thing to it.
-func (s *Service) monitor(ctx context.Context) {
+// monitor knows whether one runtime answers, and tells the supervisors of its
+// sandboxes when to look. It changes no sandbox. A start of the API and the end of an
+// outage are the same thing to it.
+func (s *Service) monitor(ctx context.Context, b *backend) {
 	cause := CauseOutside // Stopped while Minke was not looking.
 	for ctx.Err() == nil {
 		probeCtx, cancel := context.WithTimeout(ctx, callTimeout)
-		info, err := s.backend.runtime.Probe(probeCtx)
+		info, err := b.runtime.Probe(probeCtx)
 		cancel()
-		if s.backend.setHealth(info, err) {
-			s.feed.changed(s.ids()...)
+		if b.setHealth(info, err) {
+			for _, supervisor := range s.allOf(b) {
+				s.feed.changed(supervisor.id)
+			}
+			if err != nil { // Once: somebody without Docker does not want to read it all day.
+				s.logger.Warn("the sandbox runtime does not answer", "runtime", b.name, "error", err)
+			}
 		}
 		if err == nil {
-			s.resumeAll(ctx, cause)
-			s.follow(ctx)
-		} else {
-			s.logger.Warn("the sandbox runtime does not answer", "error", err)
+			s.resumeAll(ctx, b, cause)
+			s.follow(ctx, b)
 		}
 		cause = CauseRuntime
-		pause(ctx, s.backend.recheck, probeInterval)
+		pause(ctx, b.recheck, probeInterval)
 	}
 }
 
 // follow passes hints on until the connection breaks or somebody suspects that
 // the runtime is gone.
-func (s *Service) follow(ctx context.Context) {
+func (s *Service) follow(ctx context.Context, b *backend) {
 	ctx, cancel := context.WithCancel(ctx)
 	watched := make(chan struct{})
 	go func() {
 		defer close(watched)
-		_ = s.backend.runtime.Watch(ctx, func(id string) {
+		_ = b.runtime.Watch(ctx, func(id string) {
 			if supervisor := s.find(id); supervisor != nil {
 				supervisor.hint()
 			}
@@ -101,28 +105,28 @@ func (s *Service) follow(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-watched:
-			s.backend.suspect() // Probe at once, without the pause.
+			b.suspect() // Probe at once, without the pause.
 			return
-		case <-s.backend.recheck:
-			s.backend.suspect()
+		case <-b.recheck:
+			b.suspect()
 			return
 		case <-tick.C:
-			for _, supervisor := range s.all() {
+			for _, supervisor := range s.allOf(b) {
 				supervisor.hint()
 			}
 		}
 	}
 }
 
-// resumeAll sends a resume to every supervisor, and removes orphans. It lists
-// before it asks who is known. A sandbox is created after its supervisor starts
+// resumeAll sends a resume to every supervisor of the runtime, and removes orphans. It
+// lists before it asks who is known. A sandbox is created after its supervisor starts
 // and removed before it ends, so one without a supervisor is never one in the
 // making.
-func (s *Service) resumeAll(ctx context.Context, cause StopCause) {
+func (s *Service) resumeAll(ctx context.Context, b *backend, cause StopCause) {
 	listCtx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
-	found, err := s.backend.runtime.List(listCtx, s.owner)
-	for _, supervisor := range s.all() {
+	found, err := b.runtime.List(listCtx, s.owner)
+	for _, supervisor := range s.allOf(b) {
 		// Each waits for its own answer, or an outage of one would hold up all. The
 		// monitor is in the group too, so it is never empty here.
 		s.background.Go(func() { _ = supervisor.do(ctx, commandResume, cause) }) // Its failure is in the row.
@@ -135,7 +139,7 @@ func (s *Service) resumeAll(ctx context.Context, cause StopCause) {
 		if s.find(facts.Ref.ID) != nil {
 			continue
 		}
-		if err := s.backend.runtime.Remove(listCtx, facts.Ref); err != nil {
+		if err := b.runtime.Remove(listCtx, facts.Ref); err != nil {
 			s.logger.Warn("could not remove a sandbox without a session", "sandbox", facts.Ref.ID, "error", err)
 		}
 	}

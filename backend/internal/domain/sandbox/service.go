@@ -3,9 +3,13 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/cgund98/minke/backend/internal/domain/events"
 )
 
 // Closing has to fit in closeTimeout, which is part of the API's 5 seconds: at
@@ -31,8 +35,11 @@ var (
 type SessionWorkspace interface {
 	// EnsureFolder returns when the session's folder is there.
 	EnsureFolder(ctx context.Context, id string) error
-	// Plan returns the current settings, for a new sandbox or a rebuild.
-	Plan(ctx context.Context, id string) (Spec, []string, error)
+	// ChooseRuntime returns the runtime for a new sandbox.
+	ChooseRuntime(ctx context.Context, id string) (RuntimeName, error)
+	// Plan returns the current settings and setup commands, once the folder is there.
+	// It is asked at every start, and the same settings give an equal answer.
+	Plan(ctx context.Context, id string, runtime RuntimeName) (Spec, []string, error)
 }
 
 // Service finds the supervisor for a sandbox and holds nothing else. All that
@@ -41,11 +48,12 @@ type Service struct {
 	owner      string
 	repository Repository
 	workspace  SessionWorkspace
-	backend    *backend
+	backends   map[RuntimeName]*backend
 	feed       *ChangeFeed
+	bus        *events.Bus
 	logger     *slog.Logger
 
-	ctx        context.Context // Ends with ErrClosing. Owns every loop and the monitor.
+	ctx        context.Context // Ends with ErrClosing. Owns every loop and monitor.
 	cancel     context.CancelCauseFunc
 	background sync.WaitGroup
 
@@ -59,23 +67,31 @@ type Options struct {
 	Owner      string // This installation's ID.
 	Repository Repository
 	Workspace  SessionWorkspace
-	Runtime    Runtime
+	Runtimes   map[RuntimeName]Runtime
+	HostPorts  HostPorts   // May be nil: then servers in sandboxes cannot be reached.
+	Events     *events.Bus // May be nil: then nobody hears of changes.
 	Logger     *slog.Logger
 }
 
 // NewService returns a Service that has not started.
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancelCause(context.Background())
-	return &Service{
-		owner:      opts.Owner,
-		repository: opts.Repository,
-		workspace:  opts.Workspace,
-		backend: &backend{
-			runtime:   opts.Runtime,
-			processes: newProcesses(opts.Runtime),
+	backends := make(map[RuntimeName]*backend, len(opts.Runtimes))
+	for name, runtime := range opts.Runtimes {
+		backends[name] = &backend{
+			name:      name,
+			runtime:   runtime,
+			processes: newProcesses(ctx, runtime, opts.HostPorts),
 			recheck:   make(chan struct{}, 1),
-		},
+		}
+	}
+	return &Service{
+		owner:       opts.Owner,
+		repository:  opts.Repository,
+		workspace:   opts.Workspace,
+		backends:    backends,
 		feed:        newChangeFeed(),
+		bus:         opts.Events,
 		logger:      opts.Logger,
 		ctx:         ctx,
 		cancel:      cancel,
@@ -83,27 +99,37 @@ func NewService(opts Options) *Service {
 	}
 }
 
-// Start loads the rows, starts a supervisor for each, and then the monitor, whose
+// Start loads the rows, starts a supervisor for each, and then the monitors, whose
 // first resume is the recovery after a crash.
 func (s *Service) Start(ctx context.Context) error {
 	rows, err := s.repository.List(ctx)
 	if err != nil {
 		return err
 	}
+	if s.bus != nil {
+		changes := s.feed.subscribe() // Before anything can change.
+		s.background.Go(func() { s.publish(s.ctx, changes) })
+	}
 	for _, row := range rows {
 		if _, err := s.supervise(row, false); err != nil {
 			return err
 		}
 	}
-	s.background.Go(func() { s.monitor(s.ctx) })
+	for _, backend := range s.backends {
+		s.background.Go(func() { s.monitor(s.ctx, backend) })
+	}
 	return nil
 }
 
 // supervise starts the loop for a stored row. A new one has nothing to recover.
 func (s *Service) supervise(row Record, isNew bool) (*supervisor, error) {
+	backend := s.backends[row.Spec.Runtime]
+	if backend == nil {
+		return nil, fmt.Errorf("sandbox %s: there is no runtime %q", row.ID, row.Spec.Runtime)
+	}
 	created := &supervisor{
 		id: row.ID, owner: s.owner, repository: s.repository, workspace: s.workspace,
-		backend: s.backend, feed: s.feed, logger: s.logger,
+		backend: backend, feed: s.feed, logger: s.logger,
 		commands: make(chan acceptedCommand), hints: make(chan struct{}, 1),
 		gone: make(chan struct{}), recovered: make(chan struct{}), row: row,
 	}
@@ -128,11 +154,14 @@ func (s *Service) supervise(row Record, isNew bool) (*supervisor, error) {
 
 // Create stores the row of a new sandbox. CommandStart makes it.
 func (s *Service) Create(ctx context.Context, id string) error {
-	spec, setup, err := s.workspace.Plan(ctx, id)
+	runtime, err := s.workspace.ChooseRuntime(ctx, id)
 	if err != nil {
 		return err
 	}
-	row := Record{ID: id, Generation: 1, Spec: spec, Setup: setup}
+	if s.backends[runtime] == nil {
+		return fmt.Errorf("sandbox: there is no runtime %q", runtime)
+	}
+	row := Record{ID: id, Generation: 1, Spec: Spec{Runtime: runtime}}
 	if err := s.repository.Create(ctx, row); err != nil { // Refuses an ID that is taken.
 		return err
 	}
@@ -173,7 +202,7 @@ func (s *Service) StartProcess(ctx context.Context, id string, process ProcessID
 		return nil, err
 	}
 	row := supervisor.shown.Load()
-	return s.backend.processes.start(ctx, Ref{Owner: s.owner, ID: id, Generation: row.Generation}, process, command)
+	return supervisor.backend.processes.start(ctx, Ref{Owner: s.owner, ID: id, Generation: row.Generation}, process, command)
 }
 
 // Status is what the UI shows. It reads the last row and never waits for the
@@ -183,7 +212,7 @@ func (s *Service) Status(id string) (Status, error) {
 	if supervisor == nil {
 		return Status{}, ErrNoRecord
 	}
-	return DeriveStatus(*supervisor.shown.Load(), s.backend.Health()), nil
+	return DeriveStatus(*supervisor.shown.Load(), supervisor.backend.Health()), nil
 }
 
 // Subscribe returns the IDs of sandboxes whose status changes from now on. The
@@ -243,11 +272,7 @@ func (s *Service) all() []*supervisor {
 	return all
 }
 
-func (s *Service) ids() []string {
-	all := s.all()
-	ids := make([]string, len(all))
-	for i, supervisor := range all {
-		ids[i] = supervisor.id
-	}
-	return ids
+// allOf returns the supervisors of the sandboxes that a runtime holds.
+func (s *Service) allOf(b *backend) []*supervisor {
+	return slices.DeleteFunc(s.all(), func(supervisor *supervisor) bool { return supervisor.backend != b })
 }

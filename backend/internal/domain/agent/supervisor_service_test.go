@@ -88,9 +88,23 @@ func TestSandboxFails(t *testing.T) {
 			assert.Equal(t, agent.ProblemSetup, head.Problem.Kind)
 			assert.Equal(t, agent.DeliveryHeld, rows[0].Delivery)
 
+			b.Sandbox.Fail(nil) // The agent asks for the sandbox too before it starts.
 			b.Sandbox.Set(agent.SandboxStatus{Available: true, Running: true})
 			b.Settle()
 			assert.Len(t, b.CLI.Messages, 1, "it goes out once the sandbox runs")
+		})
+	})
+	t.Run("the settings of one that runs cannot be applied", func(t *testing.T) {
+		agenttest.InBench(t, func(b *agenttest.Bench) {
+			t := b.T
+			b.SendAndSettle("m1")
+			b.CLI.Agent(t).Die()
+			b.Settle()
+			b.Sandbox.Fail(assert.AnError)
+			b.SendAndSettle("m2")
+			_, head := b.ReadChat()
+			assert.Equal(t, agent.HoldSetupFailed, head.Hold)
+			assert.Equal(t, 1, b.CLI.Starts(), "no agent starts with the old settings")
 		})
 	})
 	t.Run("the runtime is away for a while", func(t *testing.T) {

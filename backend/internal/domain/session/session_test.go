@@ -11,6 +11,7 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
@@ -299,18 +300,101 @@ func TestStoppingTheSandboxHoldsTheMessagesFirst(t *testing.T) {
 	assert.Equal(t, []string{"hold messages", "sandbox stop", "sandbox start"}, w.calls)
 }
 
-func TestWorkspace(t *testing.T) {
-	w := newWorld()
-	w.sessions["s1"] = Session{ID: "s1", Worktree: worktree.Worktree{Folder: "/work/tree"}}
-	workspace := NewWorkspace(repository{w}, worktrees{w})
+func newWorkspace(w *world) *Workspace {
+	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Worktree: worktree.Worktree{
+		Folder: "/work/trees/one", Registration: "/work/.git/worktrees/one",
+	}}
+	return NewWorkspace(WorkspaceOptions{
+		Repository: repository{w}, Projects: projects{}, Worktrees: worktrees{w}, Configs: w, AgentFiles: w, Files: w, Git: w,
+	})
+}
 
+func TestWorkspaceOnTheHost(t *testing.T) {
+	w := newWorld()
+	workspace := newWorkspace(w)
 	require.NoError(t, workspace.EnsureFolder(t.Context(), "s1"))
 	w.failing["ensure worktree"] = assert.AnError
 	require.ErrorIs(t, workspace.EnsureFolder(t.Context(), "s1"), assert.AnError)
 
-	spec, setup, err := workspace.Plan(t.Context(), "s1")
+	w.config.Runtime = sandbox.RuntimeHost
+	runtime, err := workspace.ChooseRuntime(t.Context(), "s1")
 	require.NoError(t, err)
-	assert.Equal(t, "/work/tree", spec.Dir)
-	assert.Equal(t, []string{"GIT_CEILING_DIRECTORIES=/work"}, spec.Env)
+	assert.Equal(t, sandbox.RuntimeHost, runtime)
+
+	// It keeps its runtime, also when the project gets settings later.
+	w.failing["config"] = assert.AnError
+	spec, setup, err := workspace.Plan(t.Context(), "s1", runtime)
+	require.NoError(t, err)
+	assert.Equal(t, sandbox.Spec{
+		Runtime: sandbox.RuntimeHost, Dir: "/work/trees/one", Env: []string{"GIT_CEILING_DIRECTORIES=/work/trees"},
+	}, spec)
 	assert.Empty(t, setup)
+	_, err = workspace.ChooseRuntime(t.Context(), "s1")
+	require.ErrorIs(t, err, assert.AnError)
+}
+
+func TestWorkspaceInAContainer(t *testing.T) {
+	w := newWorld()
+	workspace := newWorkspace(w)
+	w.config = sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeDocker, Setup: []string{"make"}, Copy: []string{".env"}}
+	spec, setup, err := workspace.Plan(t.Context(), "s1", sandbox.RuntimeDocker)
+	require.NoError(t, err)
+	assert.Equal(t, "app:1", spec.Image)
+	assert.Equal(t, []string{"make"}, setup)
+	assert.Contains(t, spec.Mounts, sandbox.Mount{Purpose: "Git history", Source: "/work/.git", Target: "/work/.git", ReadOnly: true})
+	assert.Contains(t, spec.Env, "FOR=s1/work")
+	assert.Equal(t, []string{"copy [.env] from /work to /work/trees/one"}, w.calls)
+
+	for _, step := range []string{"config", "secrets", "prepare agent"} {
+		w.failing[step] = assert.AnError
+		_, _, err = workspace.Plan(t.Context(), "s1", sandbox.RuntimeDocker)
+		require.ErrorIs(t, err, assert.AnError, step)
+		delete(w.failing, step)
+	}
+	w.config.Runtime = sandbox.RuntimeHost // Chosen since.
+	spec, _, err = workspace.Plan(t.Context(), "s1", sandbox.RuntimeDocker)
+	require.NoError(t, err)
+	assert.Equal(t, sandbox.RuntimeDocker, spec.Runtime, "it never loses its isolation")
+	assert.Equal(t, "app:1", spec.Image)
+}
+
+func TestAddRefusesUnusableSandboxSettings(t *testing.T) {
+	w := newWorld()
+	s := w.service(t)
+	w.failing["config"] = sandboxconfig.ErrNotApproved
+	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	require.ErrorIs(t, err, sandboxconfig.ErrNotApproved)
+	assert.Empty(t, w.sessions)
+}
+
+func TestSandboxDetailsCompareTheSettings(t *testing.T) {
+	config := sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeDocker}
+	made := sandbox.Spec{Runtime: sandbox.RuntimeDocker, Image: "app:1", Dir: "/w"}
+	other := config
+	other.Image = "app:2"
+	for name, test := range map[string]struct {
+		spec   sandbox.Spec
+		config sandboxconfig.Config
+		err    error
+		want   SettingsState
+	}{
+		"same":                   {made, config, nil, SettingsCurrent},
+		"changed":                {made, other, nil, SettingsChanged},
+		"never made":             {sandbox.Spec{Runtime: sandbox.RuntimeDocker}, other, nil, SettingsCurrent},
+		"not approved":           {made, config, sandboxconfig.ErrNotApproved, SettingsNotApproved},
+		"invalid":                {made, config, sandboxconfig.ErrInvalid, SettingsInvalid},
+		"host chosen since":      {made, sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeHost}, nil, SettingsCurrent},
+		"has no settings at all": {sandbox.Spec{Runtime: sandbox.RuntimeHost}, config, sandboxconfig.ErrInvalid, SettingsCurrent},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			w.sessions["s"] = Session{ID: "s", ProjectID: "work"}
+			w.details.Spec, w.config, w.failing["config"] = test.spec, test.config, test.err
+			details, err := w.service(t).SandboxDetails(t.Context(), "s")
+			require.NoError(t, err)
+			assert.Equal(t, test.want, details.Settings)
+		})
+	}
+	_, err := newWorld().service(t).SandboxDetails(t.Context(), "none")
+	require.Error(t, err)
 }

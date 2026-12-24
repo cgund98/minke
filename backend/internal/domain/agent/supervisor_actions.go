@@ -203,6 +203,10 @@ func (s *Supervisor) sandboxStarted(err error) {
 func (s *Supervisor) startAgent() func(context.Context) func() {
 	id, conversation := s.id, s.conversationID
 	return func(ctx context.Context) func() {
+		// Also when it runs: the project's settings may have changed since.
+		if err := s.sandbox.EnsureRunning(ctx, id); err != nil {
+			return func() { s.sandboxStarted(err) }
+		}
 		// First the run's ID, so that a crash leaves a trace; then the process; then
 		// the conversation's ID, before any message can be in it.
 		runID := rand.Text()
@@ -223,7 +227,7 @@ func (s *Supervisor) startAgent() func(context.Context) func() {
 			}
 			s.observed.QuietSince, s.observed.Model = wallClock(), ModelAndEffort{}
 			if started.ConversationID() != conversation {
-				s.conversationID, s.history = started.ConversationID(), s.runtime.NewHistory(started.ConversationID())
+				s.conversationID, s.history = started.ConversationID(), s.runtime.NewHistory(id, started.ConversationID())
 				s.page, s.agentStartedAt = HistoryPage{}, -1
 			}
 			if saveErr != nil { // Its messages could not be found again.

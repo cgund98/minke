@@ -5,7 +5,7 @@
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import Branch from './Branch.svelte'
-  import Environment from './Environment.svelte'
+  import SampleEnvironment from './SampleEnvironment.svelte'
   import PullRequest from './PullRequest.svelte'
   import SampleChanges from './SampleChanges.svelte'
   import SampleFiles from './SampleFiles.svelte'
@@ -56,6 +56,6 @@
       <Branch branch={session.branch} sidebar={session.sidebar} git={workspace.gitOf(session)} />
     {:else if id === 'terminal'}<Terminal {session} />
     {:else if id === 'pr'}<PullRequest {workspace} {session} />
-    {:else}<Environment {workspace} {session} />{/if}
+    {:else}<SampleEnvironment {workspace} {session} />{/if}
   {/snippet}
 </Sidebar>

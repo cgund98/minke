@@ -9,11 +9,14 @@ Everything is in one folder, the app path. The shell passes the operating system
 | Path in the app path | Holds |
 | --- | --- |
 | `db/` | The SQLite database. `--db-subpath` or `MINKE_DB_SUBPATH` names another folder inside the app path |
-| `host-sandboxes/` | A small file for each [sandbox](sandbox.md) and each program in it |
+| `sandbox.toml` | The user's [defaults](sandbox-config.md#the-users-defaults) for the sandboxes of all projects. Missing until there are any |
+| `projects/<id>/claude/` | Claude's settings in the project's [containers](sandbox.md#containers) |
+| `sessions/<id>/transcripts/` | The conversations of a session that runs in a container |
+| `host-sandboxes/` | A small file for each [host sandbox](sandbox.md#the-host-sandbox) and each program in it |
 
 One API at a time can use a database. A second one refuses to start.
 
-Conversations are not here. They are in the CLI's own files. Nor is anything of a repository, except its path. The [worktrees](worktrees.md) are inside the projects.
+The conversations of other sessions are not here, but in the CLI's own files. Caches of projects are Docker volumes with the label `dev.minke.owner`, which Minke never deletes. Nor is anything of a repository, except its path. The [worktrees](worktrees.md) are inside the projects.
 
 ## Database
 

@@ -35,6 +35,7 @@ nav = [
     "reference/files.md",
     "reference/agent-runner.md",
     "reference/sandbox.md",
+    "reference/sandbox-config.md",
     "reference/storage.md",
   ] },
 ]

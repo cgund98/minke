@@ -1,20 +1,47 @@
 <script lang="ts">
-  import { Dialog, Tabs } from 'bits-ui'
+  import { AlertDialog, Dialog, Tabs } from 'bits-ui'
+  import { SvelteMap } from 'svelte/reactivity'
+  import Button from '../../components/ui/Button.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import Select from '../../components/ui/Select.svelte'
   import { PALETTES, theme } from '../../state/theme.svelte'
-  import { PROJECT_SECTIONS, SECTIONS, type Section } from './placeholders'
+  import type { Workspace } from '../../state/workspace.svelte'
+  import { GIT, PROJECT_SECTIONS, SECTIONS, type Section } from './placeholders'
+  import { SandboxForm } from './sandbox-form.svelte'
+  import SandboxSettings from './SandboxSettings.svelte'
 
   interface Props {
-    projects: string[]
+    workspace: Workspace
     /** The version of the local API. */
     version: string
     onclose: () => void
   }
 
-  let { projects, version, onclose }: Props = $props()
+  let { workspace, version, onclose }: Props = $props()
+
+  const projects = $derived(workspace.projects)
 
   let places = $state<HTMLElement>()
+  let place = $state('General')
+  let leaving = $state(false)
+
+  /** Of the places that were looked at. What is typed stays while another place shows. */
+  const forms = new SvelteMap<string, SandboxForm>()
+
+  function go(next: string) {
+    place = next
+    const project = next.startsWith('project:') ? next.slice('project:'.length) : undefined
+    if (workspace.isSample || (project === undefined && next !== 'Sandbox')) return
+    const form = forms.get(next) ?? new SandboxForm(workspace, project)
+    forms.set(next, form)
+    // Again, too: the defaults may be others by now.
+    if (!form.isChanged) void form.load()
+  }
+
+  function close() {
+    if ([...forms.values()].some((form) => form.isChanged)) leaving = true
+    else onclose()
+  }
 </script>
 
 {#snippet section({ title, rows }: Section, headed: boolean)}
@@ -47,7 +74,7 @@
   </section>
 {/snippet}
 
-<Dialog.Root open onOpenChange={(open) => !open && onclose()}>
+<Dialog.Root bind:open={() => true, (open) => !open && close()}>
   <Dialog.Portal>
     <Dialog.Overlay class="overlay" />
     <Dialog.Content
@@ -58,7 +85,7 @@
         places?.querySelector<HTMLElement>('[data-state="active"]')?.focus()
       }}
     >
-      <Tabs.Root value="General" orientation="vertical">
+      <Tabs.Root bind:value={() => place, go} orientation="vertical">
         {#snippet child({ props })}
           <div {...props} class="box">
             <header>
@@ -85,10 +112,10 @@
               {/snippet}
             </Tabs.List>
             <div class="content">
-              <p class="lead">Only Colors can be changed so far. The rest are placeholders.</p>
               {#each SECTIONS as each (each.title)}
                 <Tabs.Content value={each.title}>
-                  {@render section(each, false)}
+                  {const form = $derived(forms.get(each.title))}
+                  {#if form}<SandboxSettings {form} />{:else}{@render section(each, false)}{/if}
                   {#if each.title === 'General'}
                     <p class="version">Connected to the local API, version {version}</p>
                   {/if}
@@ -96,7 +123,16 @@
               {/each}
               {#each projects as project (project)}
                 <Tabs.Content value="project:{project}">
-                  {#each PROJECT_SECTIONS as each (each.title)}{@render section(each, true)}{/each}
+                  {const form = $derived(forms.get(`project:${project}`))}
+                  {#if form}
+                    <SandboxSettings {form} />
+                    {@render section(GIT, true)}
+                  {:else}
+                    {#each PROJECT_SECTIONS as each (each.title)}{@render section(
+                        each,
+                        true
+                      )}{/each}
+                  {/if}
                 </Tabs.Content>
               {/each}
             </div>
@@ -106,6 +142,28 @@
     </Dialog.Content>
   </Dialog.Portal>
 </Dialog.Root>
+
+<AlertDialog.Root bind:open={leaving}>
+  <AlertDialog.Portal>
+    <AlertDialog.Overlay class="overlay" />
+    <AlertDialog.Content class="dialog">
+      <AlertDialog.Title class="dialog-title">Discard your changes?</AlertDialog.Title>
+      <AlertDialog.Description class="dialog-text">
+        The sandbox settings that you have changed are not saved.
+      </AlertDialog.Description>
+      <div class="dialog-actions">
+        <AlertDialog.Cancel>
+          {#snippet child({ props })}<Button {...props} kind="second">
+              Keep editing
+            </Button>{/snippet}
+        </AlertDialog.Cancel>
+        <AlertDialog.Action onclick={onclose}>
+          {#snippet child({ props })}<Button {...props} kind="danger">Discard</Button>{/snippet}
+        </AlertDialog.Action>
+      </div>
+    </AlertDialog.Content>
+  </AlertDialog.Portal>
+</AlertDialog.Root>
 
 <style>
   .box {
@@ -181,18 +239,13 @@
     scrollbar-width: thin;
   }
 
-  .lead,
   .version {
-    margin: 0 0 12px;
+    margin: 24px 0 12px;
     color: var(--muted);
     font-size: 13px;
   }
 
-  .version {
-    margin-top: 24px;
-  }
-
-  section + section {
+  .content :global(section + section) {
     margin-top: 32px;
   }
 

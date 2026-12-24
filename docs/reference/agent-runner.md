@@ -59,7 +59,9 @@ After a cut turn, `POST .../turn/continue` asks the agent to go on.
 
 ## Approvals
 
-The CLI asks Minke before a tool runs. The first answer counts, whichever window it came from.
+In a [container](sandbox.md), an agent uses its tools without asking: the container is what [protects the computer](../concepts/security.md#what-an-agent-can-do). Only its questions to the person still wait for an answer, and what the CLI itself always asks about.
+
+On this computer, the CLI asks Minke before a tool runs. The first answer counts, whichever window it came from.
 
 `allow_session` allows the same call again in this session: the same tool with exactly the same input. A command with one more space is another call. Only the description and the timeout of a shell command may differ, because Claude words them anew each time. It is kept in the database until the session is deleted.
 
@@ -73,7 +75,7 @@ The CLI's transcript is the record of a conversation; Minke stores no copy. The 
 
 ## Claude Code
 
-`backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `manual`. A question outside every chat, such as for a [commit message](branches.md#messages-by-claude), gets a CLI of its own that ends with the answer.
+`backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `bypassPermissions` in a container, and `manual` on this computer. A question outside every chat, such as for a [commit message](branches.md#messages-by-claude), gets a CLI of its own that ends with the answer.
 
 - The command is `claude` on the `PATH`, unless `--claude-command` or `MINKE_CLAUDE_COMMAND` names another. A packaged app started from Finder has a short `PATH`, and may not find it.
 - It uses the user's own configuration folder and sign-in.

@@ -107,6 +107,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/sandbox-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read how a project wants its sandboxes, from its .minke/sandbox.toml and the defaults */
+        get: operations["get-sandbox-config"];
+        /**
+         * Write a project's .minke/sandbox.toml
+         * @description Values that stay the same keep their lines and comments. Sandboxes get the change when they next start an agent.
+         */
+        put: operations["change-sandbox-config"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/sandbox-config/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Agree to what a project's .minke/sandbox.toml runs */
+        post: operations["approve-sandbox-config"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sandbox-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the user's own defaults for the sandboxes of all projects */
+        get: operations["get-sandbox-defaults"];
+        /** Write the user's own defaults for the sandboxes of all projects */
+        put: operations["change-sandbox-defaults"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -425,6 +481,23 @@ export interface paths {
         };
         /** Get the state of a sandbox */
         get: operations["get-sandbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/sandbox/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Measure a sandbox, and open its servers on this computer */
+        get: operations["get-sandbox-details"];
         put?: never;
         post?: never;
         delete?: never;
@@ -840,6 +913,20 @@ export interface components {
             /** @description Each begins with a space, +, or - */
             lines: string[];
         };
+        EffectiveSandboxSettings: {
+            caches: string[];
+            copy: string[];
+            /** Format: int64 */
+            cpus: number;
+            env: {
+                [key: string]: string;
+            };
+            image: string;
+            /** Format: int64 */
+            memoryMb: number;
+            runtime: string;
+            setup: string[];
+        };
         EnvelopeChatChangedPayload: {
             /** @description The details, which depend on the type */
             data: components["schemas"]["ChatChangedPayload"];
@@ -909,6 +996,28 @@ export interface components {
         EnvelopeOverviewChangedPayload: {
             /** @description The details, which depend on the type */
             data: components["schemas"]["OverviewChangedPayload"];
+            /** @description Unique to this event */
+            id: string;
+            /** @description The part of Minke that published it */
+            source: string;
+            /**
+             * @description Version of CloudEvents
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description What it happened to */
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When it happened, in UTC
+             */
+            time: string;
+            /** @description What happened. The same as the name of the server-sent event */
+            type: string;
+        };
+        EnvelopeSandboxChangedPayload: {
+            /** @description The details, which depend on the type */
+            data: components["schemas"]["SandboxChangedPayload"];
             /** @description Unique to this event */
             id: string;
             /** @description The part of Minke that published it */
@@ -1103,6 +1212,130 @@ export interface components {
             /** @enum {string} */
             decision: "deny" | "allow_once" | "allow_session";
         };
+        SandboxChangedPayload: {
+            /** @description It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there */
+            elsewhere?: boolean;
+            failure?: components["schemas"]["SandboxFailure"];
+            /** @description False: programs can do all that the user can do */
+            isolated: boolean;
+            /** @description The command under way */
+            operation?: string;
+            /** @enum {string} */
+            phase: "unavailable" | "working" | "setting_up" | "setup_failed" | "failed" | "running" | "stopped" | "deleting";
+            /** @description What runs it: host, which is this computer itself, or docker */
+            runtime: string;
+            /**
+             * Format: date-time
+             * @description Missing when unknown
+             */
+            since?: string;
+            /** @description What the command is at */
+            stage?: string;
+            /** @description Why it is not running */
+            stopCause?: string;
+        };
+        SandboxConfig: {
+            /** @description False: the file is new or somebody edited it, and no sandbox starts until its content is approved */
+            approved: boolean;
+            /** @description What counts for a setting that is missing */
+            defaults: components["schemas"]["SandboxDefaults"];
+            /** @description What new sessions get. Missing when the file cannot be used */
+            effective?: components["schemas"]["EffectiveSandboxSettings"];
+            /** @description False: every setting has its default */
+            exists: boolean;
+            /** @description Absolute path of the file, also when there is none */
+            path: string;
+            /** @description Why the file cannot be used */
+            problem?: string;
+            /** @description Stands for the exact content. Empty without a file */
+            revision: string;
+            /** @description What the file says. Empty when it cannot be read */
+            settings: components["schemas"]["SandboxSettings"];
+        };
+        SandboxConfigApproval: {
+            /** @description The revision that the user has seen */
+            revision: string;
+        };
+        SandboxConfigChange: {
+            /** @description The revision that the change is based on. Empty when there was no file */
+            expectedRevision: string;
+            /** @description All settings. One that is missing is taken out of the file, and gets the default */
+            settings: components["schemas"]["SandboxSettings"];
+        };
+        SandboxDefaultSettings: {
+            /** Format: int64 */
+            cpus?: number;
+            image?: string;
+            /** Format: int64 */
+            memoryMb?: number;
+            /** @description docker or host */
+            runtime?: string;
+        };
+        SandboxDefaults: {
+            /** Format: int64 */
+            cpus: number;
+            image: string;
+            /** Format: int64 */
+            memoryMb: number;
+            /** @enum {string} */
+            runtime: "docker" | "host";
+        };
+        SandboxDefaultsChange: {
+            /** @description The revision that the change is based on. Empty when there was no file */
+            expectedRevision: string;
+            /** @description All of them. One that is missing is taken out of the file */
+            settings: components["schemas"]["SandboxDefaultSettings"];
+        };
+        SandboxDefaultsFile: {
+            /** @description Minke's own, for a setting that is missing */
+            defaults: components["schemas"]["SandboxDefaults"];
+            exists: boolean;
+            /** @description Absolute path of the file, also when there is none */
+            path: string;
+            /** @description Why the file cannot be used. No project can start a sandbox until it is repaired */
+            problem?: string;
+            /** @description Stands for the exact content. Empty without a file */
+            revision: string;
+            /** @description What the file says. Empty when it cannot be read */
+            settings: components["schemas"]["SandboxDefaultSettings"];
+        };
+        SandboxDetails: {
+            /**
+             * Format: int64
+             * @description Missing: no limit
+             */
+            cpus?: number;
+            /** @description Its ID in the runtime */
+            id?: string;
+            image?: string;
+            /**
+             * Format: int64
+             * @description Missing: no limit
+             */
+            memoryLimitMb?: number;
+            /**
+             * Format: int64
+             * @description Missing when it does not run
+             */
+            memoryUsedMb?: number;
+            /** @description What it sees of this computer. For one that isolates, there is nothing else */
+            mounts: components["schemas"]["SandboxMount"][];
+            /** @description Its name in the runtime. Missing without one of its own */
+            name?: string;
+            /** @description The servers in it */
+            ports: components["schemas"]["SandboxPort"][];
+            /** @description What runs it, for people */
+            runtimeName: string;
+            /**
+             * @description The project's settings as they are now, compared with what it was made of. Changed ones apply when it is made again
+             * @enum {string}
+             */
+            settings: "current" | "changed" | "not_approved" | "invalid";
+            /** @description Why the settings cannot be used */
+            settingsProblem?: string;
+            /** @description The project's commands, in order */
+            setup: components["schemas"]["SetupCommand"][];
+        };
         SandboxFailure: {
             /** Format: date-time */
             at: string;
@@ -1111,7 +1344,52 @@ export interface components {
             message: string;
             stage: string;
         };
+        SandboxMount: {
+            /** @enum {string} */
+            access: "read" | "write";
+            /** @description Where it is on this computer, or in the sandbox for a cache */
+            path: string;
+            /** @description What it is, for people */
+            purpose: string;
+        };
+        SandboxPort: {
+            /**
+             * Format: int64
+             * @description The port in the sandbox
+             */
+            inside: number;
+            /**
+             * Format: int64
+             * @description The port of localhost on this computer that leads to it
+             */
+            outside: number;
+        };
+        SandboxSettings: {
+            /** @description Folders such as ~/.cache/app that the project's sandboxes share and keep */
+            caches?: string[] | null;
+            /** @description Files that Git ignores, copied from the project into each new worktree */
+            copy?: string[] | null;
+            /** Format: int64 */
+            cpus?: number;
+            /** @description Variables. Not for secrets: the file is often committed */
+            env?: {
+                [key: string]: string;
+            };
+            /** @description An image with git and claude in it. By default, a small one of Minke's own */
+            image?: string;
+            /**
+             * Format: int64
+             * @description The most memory it can use
+             */
+            memoryMb?: number;
+            /** @description docker, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is */
+            runtime?: string;
+            /** @description Shell commands that run once in each new sandbox, in order */
+            setup?: string[] | null;
+        };
         SandboxState: {
+            /** @description It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there */
+            elsewhere?: boolean;
             failure?: components["schemas"]["SandboxFailure"];
             /** @description False: programs can do all that the user can do */
             isolated: boolean;
@@ -1119,6 +1397,8 @@ export interface components {
             operation?: string;
             /** @enum {string} */
             phase: "unavailable" | "working" | "setting_up" | "setup_failed" | "failed" | "running" | "stopped" | "deleting";
+            /** @description What runs it: host, which is this computer itself, or docker */
+            runtime: string;
             /**
              * Format: date-time
              * @description Missing when unknown
@@ -1152,6 +1432,8 @@ export interface components {
             /** @description Absolute path of the folder that the agent works in */
             folder: string;
             id: string;
+            /** @description False: the agent works on this computer itself, and can do all that the user can do */
+            isolated: boolean;
             name: string;
             projectId: string;
             worktree: components["schemas"]["WorktreeStatus"];
@@ -1187,6 +1469,11 @@ export interface components {
             status: "needs_you" | "working" | "setting_up" | "idle" | "stopped";
             /** Format: int64 */
             waitingMessages?: number;
+        };
+        SetupCommand: {
+            command: string;
+            /** @description It has succeeded in this sandbox */
+            done: boolean;
         };
         WorktreeChangedPayload: {
             /** @enum {string} */
@@ -1282,6 +1569,17 @@ export interface operations {
                          * @constant
                          */
                         event: "minke.overview.v1.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["EnvelopeSandboxChangedPayload"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "minke.sandbox.v1.changed";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
@@ -1478,6 +1776,169 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BranchList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sandbox-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "change-sandbox-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SandboxConfigChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "approve-sandbox-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SandboxConfigApproval"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sandbox-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxDefaultsFile"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "change-sandbox-defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SandboxDefaultsChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxDefaultsFile"];
                 };
             };
             /** @description Error */
@@ -2252,6 +2713,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SandboxState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-sandbox-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxDetails"];
                 };
             };
             /** @description Error */

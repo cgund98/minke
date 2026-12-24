@@ -5,9 +5,10 @@
   import { hasFolderPicker } from '../../infra/shell'
   import type { NewSession } from '../../state/draft.svelte'
   import type { Session } from '../../state/types'
-  import type { BranchChoice, Workspace } from '../../state/workspace.svelte'
+  import type { BranchChoice, SandboxConfig, Workspace } from '../../state/workspace.svelte'
   import Composer from '../composer/Composer.svelte'
   import OpenFolder from './OpenFolder.svelte'
+  import SandboxApproval from './SandboxApproval.svelte'
 
   interface Props {
     workspace: Workspace
@@ -46,6 +47,7 @@
   const bad = $derived(!!same || (checked && !!problem))
 
   let branches = $state.raw<BranchChoice>({ names: [], byDefault: '' })
+  let sandbox = $state.raw<SandboxConfig>()
 
   onMount(() => field?.focus())
 
@@ -64,6 +66,32 @@
     })
     return () => (isOld = true)
   })
+
+  $effect(() => {
+    sandbox = undefined
+    if (project) untrack(() => void readSandbox())
+  })
+
+  // Settings open over this screen, and can change them.
+  $effect(() => {
+    if (workspace.sandboxChanges && project) untrack(() => void readSandbox())
+  })
+
+  async function readSandbox() {
+    const wanted = project
+    const found = await workspace.sandboxConfig(wanted)
+    if (project === wanted) sandbox = found
+  }
+
+  async function approve() {
+    const wanted = project
+    const answer = sandbox && (await workspace.approveSandboxConfig(wanted, sandbox))
+    if (project !== wanted) return
+    if (typeof answer === 'string') {
+      failure = answer
+      await readSandbox() // Somebody has edited it since.
+    } else sandbox = answer
+  }
 
   async function choose(next: string) {
     failure = ''
@@ -89,7 +117,10 @@
     await asked // Whoever types fast is done before the branches are there.
     failure = starting.base ? await onstart() : 'Choose a source branch.'
     busy = false
-    if (failure) field?.focus()
+    if (failure) {
+      field?.focus()
+      void readSandbox() // It may be what was wrong.
+    }
   }
 
   function findProjects(text: string) {
@@ -147,7 +178,9 @@
       {:else if bad}{problem}
       {:else if project}
         Also names the session and its branch.
-        {#if !workspace.isSample}For now, Claude works without a sandbox.{/if}
+        {#if sandbox?.effective?.runtime === 'host'}Claude works on this computer, without a
+          sandbox.
+        {:else if sandbox?.effective}Claude works in a container.{/if}
       {:else}Minke opens Git repositories, because each session gets its own worktree.{/if}
     </p>
     <div class="places">
@@ -179,6 +212,9 @@
         {/if}
       {/if}
     </div>
+    {#if sandbox && (sandbox.problem || !sandbox.approved)}
+      <SandboxApproval config={sandbox} onapprove={approve} onreload={readSandbox} />
+    {/if}
   </div>
   <div class="composer">
     <Composer

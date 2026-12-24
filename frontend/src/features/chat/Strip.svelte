@@ -88,7 +88,8 @@
       act(() => session.answer(request.id, { decision: decision[answer] }))
     }}
   >
-    On this computer, without a sandbox, in <code>{session.info.folder}</code>
+    {session.info.isolated ? 'In a container' : 'On this computer, without a sandbox'}, in
+    <code>{session.info.folder}</code>
   </Approval>
 {:else if head && ['working', 'setting_up'].includes(head.status)}
   <StripFrame>

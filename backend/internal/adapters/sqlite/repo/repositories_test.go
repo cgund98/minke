@@ -103,6 +103,22 @@ func TestProjects(t *testing.T) {
 	require.ErrorIs(t, err, project.ErrNotFound)
 }
 
+func TestSandboxConfigApprovals(t *testing.T) {
+	dir := t.TempDir()
+	d := openWithProject(t, dir)
+	approvals := NewSandboxConfigRepository(d)
+	require.NoError(t, approvals.Approve(t.Context(), "p1", "r1"))
+	require.NoError(t, approvals.Approve(t.Context(), "p1", "r1"), "again")
+	require.Error(t, approvals.Approve(t.Context(), "none", "r1"))
+	require.NoError(t, d.Close())
+	approvals = NewSandboxConfigRepository(open(t, dir))
+	for revision, want := range map[string]bool{"r1": true, "r2": false} {
+		approved, err := approvals.IsApproved(t.Context(), "p1", revision)
+		require.NoError(t, err)
+		assert.Equal(t, want, approved)
+	}
+}
+
 func TestSessionNames(t *testing.T) {
 	d := openWithProject(t, t.TempDir())
 	ctx, sessions := t.Context(), NewSessionRepository(d)

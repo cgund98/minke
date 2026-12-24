@@ -18,7 +18,8 @@ const SANDBOX: Section = {
   ]
 }
 
-const GIT: Section = {
+/** What a project has besides its sandbox. */
+export const GIT: Section = {
   title: 'Git',
   rows: [
     { label: 'Commits', value: 'Keep each one' },

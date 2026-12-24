@@ -16,6 +16,7 @@ type Session struct {
 	Branch     string         `json:"branch" doc:"The branch that was made for it"`
 	BaseBranch string         `json:"baseBranch" doc:"The branch that it started from"`
 	Worktree   WorktreeStatus `json:"worktree"`
+	Isolated   bool           `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
 }
 
 // WorktreeStatus is whether a session's worktree can be used, and what it holds.
@@ -90,8 +91,10 @@ type SandboxState struct {
 	Operation string          `json:"operation,omitempty" doc:"The command under way"`
 	Stage     string          `json:"stage,omitempty" doc:"What the command is at"`
 	StopCause string          `json:"stopCause,omitempty" doc:"Why it is not running"`
+	Runtime   string          `json:"runtime" doc:"What runs it: host, which is this computer itself, or docker"`
 	Isolated  bool            `json:"isolated" doc:"False: programs can do all that the user can do"`
 	Failure   *SandboxFailure `json:"failure,omitempty"`
+	Elsewhere bool            `json:"elsewhere,omitempty" doc:"It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there"`
 }
 
 // SandboxFailure is why the last command did not work.
@@ -101,6 +104,46 @@ type SandboxFailure struct {
 	Log     string    `json:"log,omitempty" doc:"The end of the output"`
 	At      time.Time `json:"at"`
 }
+
+// SandboxDetails is what there is to know about a sandbox beyond its state.
+type SandboxDetails struct {
+	RuntimeName string `json:"runtimeName" doc:"What runs it, for people"`
+	Name        string `json:"name,omitempty" doc:"Its name in the runtime. Missing without one of its own"`
+	ID          string `json:"id,omitempty" doc:"Its ID in the runtime"`
+	Image       string `json:"image,omitempty"`
+	// MemoryUsedMB is measured for this answer.
+	MemoryUsedMB  *int           `json:"memoryUsedMb,omitempty" doc:"Missing when it does not run"`
+	MemoryLimitMB int            `json:"memoryLimitMb,omitempty" doc:"Missing: no limit"`
+	CPUs          int            `json:"cpus,omitempty" doc:"Missing: no limit"`
+	Ports         []SandboxPort  `json:"ports" nullable:"false" doc:"The servers in it"`
+	Mounts        []SandboxMount `json:"mounts" nullable:"false" doc:"What it sees of this computer. For one that isolates, there is nothing else"`
+	Setup         []SetupCommand `json:"setup" nullable:"false" doc:"The project's commands, in order"`
+	Settings      string         `json:"settings" enum:"current,changed,not_approved,invalid" doc:"The project's settings as they are now, compared with what it was made of. Changed ones apply when it is made again"`
+	// SettingsProblem goes with the last two.
+	SettingsProblem string `json:"settingsProblem,omitempty" doc:"Why the settings cannot be used"`
+}
+
+// SandboxPort is a server in a sandbox. It is reached on this computer only.
+type SandboxPort struct {
+	Inside  int `json:"inside" doc:"The port in the sandbox"`
+	Outside int `json:"outside" doc:"The port of localhost on this computer that leads to it"`
+}
+
+// SandboxMount is something of this computer that a sandbox sees.
+type SandboxMount struct {
+	Purpose string `json:"purpose" doc:"What it is, for people"`
+	Path    string `json:"path" doc:"Where it is on this computer, or in the sandbox for a cache"`
+	Access  string `json:"access" enum:"read,write"`
+}
+
+// SetupCommand is a line of the project's setup.
+type SetupCommand struct {
+	Command string `json:"command"`
+	Done    bool   `json:"done" doc:"It has succeeded in this sandbox"`
+}
+
+// SandboxDetailsOutput is a response with the details of a sandbox.
+type SandboxDetailsOutput struct{ Body SandboxDetails }
 
 // SandboxInput is the request of POST /api/v1/sessions/{sessionId}/sandbox/{command}.
 type SandboxInput struct {

@@ -56,6 +56,7 @@ up() {
   [ -f "$vite" ] || fail "run 'make setup' first"
   mkdir -p "$dir"
   # Build before stopping, so a compile error leaves the old copy running.
+  "$root/scripts/build-guest.sh"
   (cd "$root/backend" && go build -o "$api_bin.new" ./cmd/minke-api)
   down
   mv "$api_bin.new" "$api_bin"

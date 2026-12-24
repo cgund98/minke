@@ -1,0 +1,234 @@
+package claude
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/cgund98/minke/backend/internal/domain/project"
+	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
+)
+
+const (
+	// Where things are in a sandbox. minke-guest looks for the token there too.
+	settingsInSandbox = "/minke/claude"
+	tokenInSandbox    = "/minke/claude-token"
+
+	transcriptsFolder = "projects"
+	instructionsFile  = "CLAUDE.md"
+)
+
+// sharedFolders are the user's own additions to Claude, which sandboxes can read. Not
+// settings.json: its hooks and paths belong to this computer.
+var sharedFolders = []string{"skills", "agents", "commands", "rules", "output-styles"}
+
+// Projects lists the projects, into which the token must not leak.
+type Projects interface {
+	List(ctx context.Context) ([]project.Project, error)
+}
+
+// SandboxFiles keeps on this computer what Claude needs in the sandboxes that isolate.
+// The user's own ~/.claude is no such place: a sandbox that could write there could
+// plant a hook, which runs outside.
+type SandboxFiles struct {
+	folder       string // Minke's own.
+	userSettings string // The user's ~/.claude.
+	tokenFile    TokenFile
+	projects     Projects
+	logger       *slog.Logger
+}
+
+// TokenFile is where the user keeps a token of Claude for the sandboxes.
+type TokenFile struct {
+	Path string // May be empty.
+	// MayBeMissing is for the usual place, which nobody has named. It is looked at each
+	// time, so a file that comes later counts.
+	MayBeMissing bool
+}
+
+func (t TokenFile) absent() bool {
+	if t.Path == "" {
+		return true
+	}
+	_, err := os.Lstat(t.Path)
+	return t.MayBeMissing && errors.Is(err, fs.ErrNotExist)
+}
+
+// NewSandboxFiles returns SandboxFiles.
+func NewSandboxFiles(folder, userSettings string, tokenFile TokenFile, projects Projects, logger *slog.Logger) *SandboxFiles {
+	return &SandboxFiles{folder: folder, userSettings: userSettings, tokenFile: tokenFile, projects: projects, logger: logger}
+}
+
+// Transcripts is where the conversations of a session are. They outlive its sandboxes.
+func (f *SandboxFiles) Transcripts(sessionID string) string {
+	return filepath.Join(f.folder, "sessions", sessionID, "transcripts")
+}
+
+// Prepare makes the folders, and returns what a sandbox needs so that Claude works.
+func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string) (sandboxconfig.AgentNeeds, error) {
+	settings := filepath.Join(f.folder, "projects", projectID, "claude")
+	transcripts := f.Transcripts(sessionID)
+	for _, folder := range []string{settings, transcripts} {
+		if err := os.MkdirAll(folder, 0o700); err != nil {
+			return sandboxconfig.AgentNeeds{}, err
+		}
+	}
+	shared := f.shared()
+	if err := f.prepareSettings(settings, shared); err != nil {
+		return sandboxconfig.AgentNeeds{}, fmt.Errorf("prepare Claude's folder for the sandbox: %w", err)
+	}
+	needs := sandboxconfig.AgentNeeds{
+		Mounts: []sandbox.Mount{
+			{Purpose: "Claude's settings", Source: settings, Target: settingsInSandbox},
+			{Purpose: "Conversations", Source: transcripts, Target: path.Join(settingsInSandbox, transcriptsFolder)},
+		},
+		Env: []string{
+			"CLAUDE_CONFIG_DIR=" + settingsInSandbox,
+			"DISABLE_AUTOUPDATER=1", // The image decides the version.
+		},
+		Checks: []sandbox.Check{{
+			Args: []string{"/bin/sh", "-c", "claude --version"}, Missing: "The image needs Claude Code, as claude on its PATH.",
+		}},
+	}
+	for _, name := range shared {
+		needs.Mounts = append(needs.Mounts, sandbox.Mount{
+			Purpose: "Your " + strings.ReplaceAll(name, "-", " "), Source: filepath.Join(f.userSettings, name), Target: path.Join(settingsInSandbox, name), ReadOnly: true,
+		})
+	}
+	if !f.tokenFile.absent() {
+		token, which, err := f.checkTokenFile(ctx)
+		if err != nil {
+			return sandboxconfig.AgentNeeds{}, err
+		}
+		needs.Mounts = append(needs.Mounts, sandbox.Mount{Purpose: "Claude's token", Source: token, Target: tokenInSandbox, ReadOnly: true, File: which})
+	}
+	return needs, nil
+}
+
+func (f *SandboxFiles) shared() (names []string) {
+	for _, name := range sharedFolders {
+		if info, err := os.Stat(filepath.Join(f.userSettings, name)); err == nil && info.IsDir() {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// prepareSettings works on a folder that sandboxes can write to. So it stays inside, and
+// trusts nothing that is there.
+func (f *SandboxFiles) prepareSettings(folder string, shared []string) (err error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	if err := root.Chmod(".", 0o700); err != nil { // A sandbox may have changed it.
+		return err
+	}
+	// Docker needs a folder for each mount.
+	for _, name := range append([]string{transcriptsFolder}, shared...) {
+		info, err := root.Lstat(name)
+		if err == nil && !info.IsDir() {
+			err = root.Remove(name)
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+			return err
+		}
+	}
+	return f.copyInstructions(root)
+}
+
+// copyInstructions copies the user's CLAUDE.md. Mounted alone, a sandbox would keep the
+// old one when an editor replaces the file.
+func (f *SandboxFiles) copyInstructions(root *os.Root) error {
+	content, err := os.ReadFile(filepath.Join(f.userSettings, instructionsFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return removeFolder(root, instructionsFile)
+	}
+	if err != nil {
+		return err
+	}
+	info, err := root.Lstat(instructionsFile)
+	if err == nil && info.IsDir() {
+		if err := removeFolder(root, instructionsFile); err != nil {
+			return err
+		}
+	}
+	if err == nil && info.Mode().IsRegular() && info.Size() == int64(len(content)) {
+		if there, err := root.ReadFile(instructionsFile); err == nil && bytes.Equal(there, content) {
+			return nil
+		}
+	}
+	temporary := instructionsFile + "." + rand.Text() + ".new" // Another sandbox may be reading.
+	err = root.WriteFile(temporary, content, 0o600)
+	if err == nil {
+		err = root.Rename(temporary, instructionsFile)
+	}
+	if err != nil {
+		_ = root.Remove(temporary)
+	}
+	return err
+}
+
+// removeFolder removes a file or folder with all that is in it, also where a sandbox has
+// taken away the permission to.
+func removeFolder(root *os.Root, name string) error {
+	if info, err := root.Lstat(name); err == nil && info.IsDir() {
+		_ = fs.WalkDir(root.FS(), name, func(path string, entry fs.DirEntry, _ error) error {
+			if entry != nil && entry.IsDir() {
+				_ = root.Chmod(path, 0o700)
+			}
+			return nil // What is still in the way, RemoveAll says.
+		})
+	}
+	return root.RemoveAll(name)
+}
+
+// checkTokenFile returns the file itself, after any links, and which file it is. It never
+// opens it.
+func (f *SandboxFiles) checkTokenFile(ctx context.Context) (path, which string, err error) {
+	file, err := filepath.EvalSymlinks(f.tokenFile.Path)
+	if err != nil {
+		return "", "", fmt.Errorf("the file with Claude's token, %s, cannot be found", f.tokenFile.Path)
+	}
+	info, err := os.Stat(file)
+	if err != nil || !info.Mode().IsRegular() {
+		return "", "", fmt.Errorf("%s should be the file with Claude's token, but is not a file", f.tokenFile.Path)
+	}
+	projects, err := f.projects.List(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	for _, p := range projects {
+		folder, err := filepath.EvalSymlinks(p.Folder)
+		if err != nil {
+			continue // It is gone.
+		}
+		if strings.HasPrefix(file, folder+string(filepath.Separator)) {
+			return "", "", fmt.Errorf("the file with Claude's token is inside the project %s, where it could be committed. Move it elsewhere", p.Folder)
+		}
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		f.logger.Warn("other users can read the file with Claude's token; chmod 600 helps", "file", f.tokenFile.Path)
+	}
+	// An editor replaces a file instead of writing into it, and then a running sandbox has
+	// the old one.
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		which = strconv.FormatUint(stat.Ino, 10)
+	}
+	return file, which, nil
+}

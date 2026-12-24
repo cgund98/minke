@@ -30,6 +30,7 @@ type Stage string
 const (
 	StageFolder  Stage = "folder"
 	StageSandbox Stage = "sandbox"
+	StageCheck   Stage = "check" // Whether the image has what is needed.
 	StageSetup   Stage = "setup"
 )
 
@@ -41,6 +42,7 @@ const (
 	CauseAsked   StopCause = "asked"
 	CauseOutside StopCause = "outside" // Something other than Minke ended it.
 	CauseRuntime StopCause = "runtime" // The runtime went away under it.
+	CauseMemory  StopCause = "out_of_memory"
 )
 
 // Record is the stored row. It is written before the runtime is called, so
@@ -51,10 +53,14 @@ type Record struct {
 	Instance   string // Who holds the sandbox: Info.Instance.
 	Generation int
 
-	Spec       Spec
-	Setup      []string // Shell lines.
-	SetupLayer string   // SetupDone counts for these files only.
-	SetupDone  int
+	// Spec and Setup are what the sandbox was made with. Until the first start, only
+	// Spec.Runtime is known.
+	Spec  Spec
+	Setup []string // Shell lines.
+	// CheckedLayer is the files in which Spec.Checks have succeeded.
+	CheckedLayer string
+	SetupLayer   string // SetupDone counts for these files only.
+	SetupDone    int
 
 	Operation *Operation // Under way, or cut off by a crash.
 	Seen      *Facts     // The last answer. Nil: there is no sandbox.
@@ -81,13 +87,17 @@ type Failure struct {
 	Log         string // The end of the output.
 	Interrupted bool   // Minke stopped halfway; nothing is known to be wrong.
 	At          time.Time
+	cause       error // Not stored.
 }
+
+func (f *Failure) Unwrap() error { return f.cause }
 
 func (f *Failure) Error() string { return fmt.Sprintf("%s: %s", f.Stage, f.Message) }
 
 func (r *Record) setupFinished() bool {
 	return r.Seen != nil && r.SetupDone >= len(r.Setup) &&
-		(len(r.Setup) == 0 || r.SetupLayer == r.Seen.Layer)
+		(len(r.Setup) == 0 || r.SetupLayer == r.Seen.Layer) &&
+		(len(r.Spec.Checks) == 0 || r.CheckedLayer == r.Seen.Layer)
 }
 
 func (r *Record) running() bool { return r.Seen != nil && r.Seen.State == StateRunning }
@@ -161,12 +171,15 @@ type Status struct {
 	Stage     Stage
 	StopCause StopCause
 	Failure   *Failure
-	Isolated  bool
+	Runtime   RuntimeName
+	// Elsewhere means that it is unavailable because another daemon answers than the one
+	// that has it. A rebuild makes a new one here.
+	Elsewhere bool
 }
 
 // DeriveStatus alone decides what the user sees. It is never stored.
 func DeriveStatus(r Record, h Health) Status {
-	st := Status{ID: r.ID, Failure: r.Failure, StopCause: r.StopCause, Isolated: h.Info.Isolated}
+	st := Status{ID: r.ID, Failure: r.Failure, StopCause: r.StopCause, Runtime: r.Spec.Runtime}
 	is := func(p Phase, since time.Time) Status {
 		st.Phase, st.Since = p, since
 		return st
@@ -175,6 +188,7 @@ func DeriveStatus(r Record, h Health) Status {
 	case r.DeletedAt != nil:
 		return is(PhaseDeleting, *r.DeletedAt)
 	case !h.Up, r.Instance != "" && r.Instance != h.Info.Instance:
+		st.Elsewhere = h.Up
 		return is(PhaseUnavailable, h.Since)
 	case r.Operation != nil:
 		st.Operation, st.Stage = r.Operation.Kind, r.Operation.Stage

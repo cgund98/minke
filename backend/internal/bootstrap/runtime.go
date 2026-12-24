@@ -3,32 +3,29 @@
 package bootstrap
 
 import (
-	"cmp"
 	"log/slog"
-	"os"
 	"path/filepath"
 
 	"github.com/cgund98/minke/backend/internal/adapters/agentprocess"
 	"github.com/cgund98/minke/backend/internal/adapters/claude"
+	"github.com/cgund98/minke/backend/internal/adapters/docker"
 	"github.com/cgund98/minke/backend/internal/config"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 )
 
-func newAgentRuntime(cfg config.Config, engine *sandbox.Service, logger *slog.Logger) (agent.Runtime, error) {
-	transcripts, err := claudeTranscripts()
+func newAgentRuntime(cfg config.Config, engine *sandbox.Service, files *claude.SandboxFiles, logger *slog.Logger) (agent.Runtime, error) {
+	settings, err := claudeSettings()
 	if err != nil {
 		return nil, err
 	}
-	return claude.New(cfg.ClaudeCommand, transcripts, agentprocess.NewProcesses(engine, logger), logger), nil
-}
-
-// claudeTranscripts returns where Claude's CLI keeps its conversations. It runs on
-// this computer, so it looks at the same variable.
-func claudeTranscripts() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+	onHost := claude.Installation{Command: []string{cfg.ClaudeCommand}, Transcripts: filepath.Join(settings, "projects")}
+	installed := func(sessionID string) claude.Installation {
+		// A session without a sandbox has no agent either, and no transcript.
+		if status, err := engine.Status(sessionID); err == nil && status.Runtime.Isolated() {
+			return claude.Installation{Command: []string{docker.GuestCommand, "claude"}, Transcripts: files.Transcripts(sessionID), Isolated: true}
+		}
+		return onHost
 	}
-	return filepath.Join(cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")), "projects"), nil
+	return claude.New(installed, agentprocess.NewProcesses(engine, logger), logger), nil
 }

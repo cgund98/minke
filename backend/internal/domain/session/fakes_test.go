@@ -2,12 +2,14 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
 
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
@@ -24,6 +26,8 @@ type world struct {
 	whenAgentRemoved func()
 	status           worktree.Status
 	losses           []worktree.Losses // What each CheckRemoval finds, one after another.
+	config           sandboxconfig.Config
+	details          sandbox.Details
 }
 
 // repository is the world's sessions.
@@ -48,7 +52,7 @@ func newWorld() *world {
 func (w *world) service(t *testing.T) *Service {
 	t.Helper()
 	s := NewService(Options{
-		Repository: repository{w}, Projects: projects{}, Folders: w, Worktrees: worktrees{w}, Turns: w.turns, Sandboxes: w, Agents: w,
+		Repository: repository{w}, Projects: projects{}, Folders: w, Configs: w, Worktrees: worktrees{w}, Turns: w.turns, Sandboxes: w, Agents: w,
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(s.Close)
@@ -216,6 +220,20 @@ func (w *world) CheckFolder(path string) (string, error) {
 	return path, nil
 }
 
+func (w *world) ForProject(context.Context, project.Project) (sandboxconfig.Config, error) {
+	return w.config, w.failing["config"]
+}
+
+func (w *world) CopyMissing(from, to string, names []string) error {
+	return w.call(fmt.Sprint("copy ", names, " from ", from, " to ", to))
+}
+
+func (w *world) CheckNoSecrets(context.Context, string) error { return w.failing["secrets"] }
+
+func (w *world) Prepare(_ context.Context, sessionID, projectID string) (sandboxconfig.AgentNeeds, error) {
+	return sandboxconfig.AgentNeeds{Env: []string{"FOR=" + sessionID + "/" + projectID}}, w.failing["prepare agent"]
+}
+
 func (w *world) Create(_ context.Context, id string) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -266,6 +284,10 @@ func (w *world) RemoveSession(context.Context, string) error {
 		w.whenAgentRemoved()
 	}
 	return w.call("remove agent")
+}
+
+func (w *world) Details(context.Context, string) (sandbox.Details, error) {
+	return w.details, w.failing["details"]
 }
 
 func (w *world) PrepareSandboxStop(context.Context, string) error {

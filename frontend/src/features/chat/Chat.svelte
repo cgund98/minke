@@ -12,6 +12,7 @@
   import Conversation from './Conversation.svelte'
   import ErrorEntry from './ErrorEntry.svelte'
   import MessageView from './MessageView.svelte'
+  import SandboxButton from './SandboxButton.svelte'
   import SessionBar from './SessionBar.svelte'
   import Strip from './Strip.svelte'
 
@@ -36,6 +37,14 @@
 
   /** What keeps this session and others from going on. A popup shows it, unless it was closed. */
   const issue = $derived(workspace.isStopped(session) ? workspace.issue : undefined)
+
+  /** Which sandbox it is, and how it is when it is not as usual. */
+  const sandbox = $derived.by(() => {
+    const kind = session.info.isolated ? 'Container' : 'This computer'
+    const { state, short } = session.environment
+    const isUsual = !state || ['running', 'working', 'stopped'].includes(state.phase)
+    return isUsual && short !== 'out of memory' ? kind : `${kind}, ${short}`
+  })
 
   /** What deleting would lose. */
   const lost = $derived.by(() => {
@@ -109,6 +118,7 @@
     {#if running}<b>Claude is still working and will be stopped.</b>{/if}
     {#if lost && !leaves}<b>{lost}</b>{/if}
   {/snippet}
+  <SandboxButton onclick={() => onwindow('environment')}>{sandbox}</SandboxButton>
   {#if !session.sidebar.open}
     <!-- While it is open, the button to hide it is at the end of its tabs. -->
     <IconButton icon="panel" label="Show sidebar" aria-expanded="false" onclick={onsidebar} />

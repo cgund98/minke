@@ -9,6 +9,7 @@ import (
 
 	apiv1 "github.com/cgund98/minke/backend/api/v1/projects"
 	"github.com/cgund98/minke/backend/internal/domain/project"
+	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/problems"
 )
 
@@ -16,6 +17,7 @@ import (
 type Controller struct {
 	projects *project.Service
 	branches BranchLister
+	configs  *sandboxconfig.Service
 }
 
 // BranchLister lists the branches that a session can start from.
@@ -24,8 +26,8 @@ type BranchLister interface {
 }
 
 // NewController returns a Controller.
-func NewController(projects *project.Service, branches BranchLister) *Controller {
-	return &Controller{projects: projects, branches: branches}
+func NewController(projects *project.Service, branches BranchLister, configs *sandboxconfig.Service) *Controller {
+	return &Controller{projects: projects, branches: branches, configs: configs}
 }
 
 // RegisterRoutes registers the routes.
@@ -42,6 +44,7 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 		OperationID: "list-branches", Method: http.MethodGet, Path: "/api/v1/projects/{projectId}/branches",
 		Summary: "List the local branches of a project, the one with the newest commit first", Tags: []string{"Projects"},
 	}, c.ListBranches)
+	c.registerSandboxConfig(api)
 }
 
 // List handles GET /api/v1/projects.

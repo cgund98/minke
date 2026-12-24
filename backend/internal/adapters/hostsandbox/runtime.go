@@ -66,7 +66,7 @@ func (s storedSandbox) facts() sandbox.Facts {
 
 // Probe always succeeds: this computer is there.
 func (r *Runtime) Probe(context.Context) (sandbox.Info, error) {
-	return sandbox.Info{Name: "This computer", Instance: "host", Isolated: false}, nil
+	return sandbox.Info{Name: "This computer", Instance: "host"}, nil
 }
 
 // Create implements sandbox.Runtime.
@@ -263,6 +263,17 @@ func writeFile(path string, value any) error {
 		return err
 	}
 	return os.Rename(temporary, path)
+}
+
+// Sample implements sandbox.Runtime. There is nothing to measure: programs share the
+// memory and the ports of this computer.
+func (r *Runtime) Sample(context.Context, sandbox.Ref) (sandbox.Sample, error) {
+	return sandbox.Sample{}, nil
+}
+
+// Dial implements sandbox.Runtime. It is never needed, for the same reason.
+func (r *Runtime) Dial(context.Context, sandbox.Ref, int) (sandbox.Connection, error) {
+	return nil, sandbox.ErrNoNetwork
 }
 
 type stream struct {

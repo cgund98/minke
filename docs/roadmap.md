@@ -8,21 +8,21 @@ Each step ends in something that runs. Write its spec in `scratch/` first. When 
 
 | Step | Contents |
 | --- | --- |
-| 3. Container, terminal | A sandbox that isolates, a shell in the sidebar, stop, restart. Claude Code works here, signed in through the terminal |
+| 3. Terminal | A shell in the sidebar |
 | 4. Agent pane | What the chat view still lacks: attachments, command output, context usage |
 | 6. Pull requests | Open, follow, pick feedback, send it to the agent |
 | 7. Settings, errors, release | Popups, signing, updates |
 
-[Projects and sessions](reference/projects.md) work: open a repository, start a session in it, and talk to Claude Code. Every session has a [worktree](reference/worktrees.md) of its own, and the sidebar shows its changes and [its branch](reference/branches.md): commit, fold, squash, undo, and push. It shows the worktree's [files](reference/files.md) too, and paths in the chat open them. Until step 3, the [sandbox restricts nothing](reference/sandbox.md).
+[Projects and sessions](reference/projects.md) work: open a repository, start a session in it, and talk to Claude Code. Every session has a [worktree](reference/worktrees.md) of its own, and the sidebar shows its changes and [its branch](reference/branches.md): commit, fold, squash, undo, and push. It shows the worktree's [files](reference/files.md) too, and paths in the chat open them. Sessions work [in a container](reference/sandbox.md#containers) unless the user or the project [chooses](reference/sandbox-config.md) this computer, where nothing restricts them. The sidebar's [Environment window](reference/sandbox.md#the-environment-window) shows, stops, and rebuilds either.
 
-The UI for the rest of steps 3, 4, and 6 is built ahead of them, on [sample data](reference/repository.md#sample-data): the choice of a sandbox, pull requests, and the other windows of the sidebar. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below. The same goes for the choice between a container and a VM. In settings, only Colors works.
+The UI for the rest of steps 3, 4, and 6 is built ahead of them, on [sample data](reference/repository.md#sample-data): the choice of a sandbox, pull requests, and the other windows of the sidebar. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below. The same goes for the choice between a container and a VM: there are no VMs. In settings, Colors and the [sandbox](reference/sandbox-config.md#in-settings) work.
 
 Still missing: removing a project, shortening a conversation that has become too long, resolving conflicts, bringing in the source branch, and removing the worktrees of archived sessions. In the sample data, "Open in" and "Copy worktree path" do nothing, and the terminal takes a command but does not run it.
 
 Before step 4, test:
 
 - whether a session can move between `claude -p` and the interactive CLI with `--resume`
-- whether several containers can share one Claude config volume
+- whether several containers can use one folder of Claude settings at the same time. Those of a project do now
 
 ## Undecided
 
@@ -31,8 +31,6 @@ Callum decides these. The proposals are not decisions; do not build on one witho
 | Question | Proposal | Needed for |
 | --- | --- | --- |
 | Agent pane: the CLI's terminal or a chat view? | Terminal in step 3, then the chat view | Step 4 |
-| Container or VM first? | Container | Step 3 |
-| Where does Claude's sign-in live? | One Docker volume shared by all sessions. Code in any session could then read it | Step 3 |
 | What happens to a name whose branch is left over from a deleted session? It is refused now | Offer to go on with that branch | |
-| Where do Git hooks run once the sandbox isolates? The agent can change them, and they run on the host | | Step 3 |
+| Where do Git hooks run? The agent can change those in the worktree, and they run on the host, [outside the container](concepts/security.md#what-an-agent-can-do) | | Now |
 | Does Minke ask before it quits while an agent works? Agents [stop with it](reference/agent-runner.md#shutdown) either way | Ask | Step 3 |

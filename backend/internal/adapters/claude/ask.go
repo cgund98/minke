@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -20,12 +21,13 @@ const maxAnswer = 1 << 20
 // Ask runs a CLI of its own for one question. It loads none of the user's hooks, plugins,
 // or MCP servers, which could act or take long, and it saves no transcript.
 func (r *Runtime) Ask(ctx context.Context, q agent.OneOffQuestion) (string, error) {
-	process, err := r.processes.Start(ctx, q.SessionID, uuid.NewString(), agentprocess.Command{Args: []string{
-		r.command, "-p", "--output-format", "json", "--tools", "", "--safe-mode", "--no-session-persistence",
+	command := r.installed(q.SessionID).Command
+	process, err := r.processes.Start(ctx, q.SessionID, uuid.NewString(), agentprocess.Command{Args: append(slices.Clip(command),
+		"-p", "--output-format", "json", "--tools", "", "--safe-mode", "--no-session-persistence",
 		"--system-prompt", q.Instructions,
-	}})
+	)})
 	if errors.Is(err, exec.ErrNotFound) {
-		return "", fmt.Errorf("%w: there is no program %q on the PATH", agent.ErrNotInstalled, r.command)
+		return "", fmt.Errorf("%w: there is no program %q on the PATH", agent.ErrNotInstalled, command[0])
 	}
 	if err != nil {
 		return "", err

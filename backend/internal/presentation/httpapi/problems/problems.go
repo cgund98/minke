@@ -15,6 +15,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/observability"
@@ -54,6 +55,9 @@ var known = []struct {
 	{sandbox.ErrDeleting, http.StatusConflict, apiv1.TypeSandboxDeleting, "Sandbox is being deleted"},
 	{sandbox.ErrReplaced, http.StatusConflict, apiv1.TypeSandboxCommandReplaced, "Sandbox got a later command"},
 	{sandbox.ErrUnavailable, http.StatusServiceUnavailable, apiv1.TypeSandboxUnavailable, "Sandboxes are unavailable"},
+	{sandboxconfig.ErrInvalid, http.StatusUnprocessableEntity, apiv1.TypeSandboxConfigInvalid, "Sandbox settings are not valid"},
+	{sandboxconfig.ErrNotApproved, http.StatusConflict, apiv1.TypeSandboxConfigUnapproved, "Sandbox settings are not approved"},
+	{sandboxconfig.ErrChanged, http.StatusConflict, apiv1.TypeSandboxConfigChanged, "Sandbox settings have changed"},
 	{agent.ErrClosing, http.StatusServiceUnavailable, apiv1.TypeMinkeStopping, "Minke is stopping"},
 	{sandbox.ErrClosing, http.StatusServiceUnavailable, apiv1.TypeMinkeStopping, "Minke is stopping"},
 }

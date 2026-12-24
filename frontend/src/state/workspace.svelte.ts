@@ -1,3 +1,4 @@
+import type { Schemas } from '../api/events'
 import type { NewSession } from './draft.svelte'
 import type { Status } from './status'
 import type { Model, ModelChoice, Session } from './types'
@@ -21,6 +22,10 @@ export interface BranchChoice {
   byDefault: string
 }
 
+/** How a project wants its sandboxes. */
+export type SandboxConfig = Schemas['SandboxConfig']
+export type SandboxSettings = Schemas['SandboxSettings']
+
 export interface Found<S extends Session = Session> {
   session: S
   /** Lines of text from the session, in which the words may be. */
@@ -40,6 +45,8 @@ export abstract class Workspace<S extends Session = Session> {
   abstract readonly choice: ModelChoice
   /** The sample data also has what is not built: a choice of sandboxes, and attachments. */
   readonly isSample: boolean = false
+  /** Counts the changes of any project's sandbox settings. What was read before is out of date. */
+  sandboxChanges = $state(0)
 
   abstract status(session: S): Status
   abstract openFolder(path: string): Now<FolderAnswer>
@@ -47,6 +54,26 @@ export abstract class Workspace<S extends Session = Session> {
   abstract start(project: string, starting: NewSession): Now<S | string>
   /** The branches that a session can start from. */
   abstract branches(project: string): Now<BranchChoice>
+  /** Where a new session would work. Nothing if that is not known. */
+  abstract sandboxConfig(project: string): Now<SandboxConfig | undefined>
+  /** Agrees to what the project's settings run. Returns them as they are then, or what is wrong. */
+  abstract approveSandboxConfig(project: string, config: SandboxConfig): Now<SandboxConfig | string>
+  /**
+   * Writes the project's settings, all of them, in place of those that the person has seen.
+   * Returns them as they are then, or what is wrong.
+   */
+  abstract changeSandboxConfig(
+    project: string,
+    seen: SandboxConfig,
+    settings: SandboxSettings
+  ): Now<SandboxConfig | string>
+  /** The person's own defaults, for what the projects do not say. They need no approval. */
+  abstract sandboxDefaults(): Now<SandboxConfig | undefined>
+  /** Writes them, as `changeSandboxConfig` does. */
+  abstract changeSandboxDefaults(
+    seen: SandboxConfig,
+    settings: SandboxSettings
+  ): Now<SandboxConfig | string>
   /** Why a new session cannot have this name, or nothing. */
   abstract nameProblem(name: string): string
   /** Renames, or says what is wrong. */

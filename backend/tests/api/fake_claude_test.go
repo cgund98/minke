@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // fakeClaudeVariable makes the test binary act as Claude's CLI.
@@ -23,11 +25,13 @@ const fakeClaudeVariable = "FAKE_CLAUDE"
 // transcript as the CLI does. The first word of a message says what to do:
 //
 //	say …  answers with the rest
-//	ask    asks for approval to run a command, then says "Done"
+//	ask    asks for approval to run a command, unless it need not, then says "Done"
+//	sh …   runs the rest in a shell, and answers with the output
 //	hang   starts a program and works until it is interrupted
 //	deaf   the same, but it does not answer an interruption
 //	crash  ends in the middle of its turn
 type fakeClaude struct {
+	run        string // Not the PID, which containers use again.
 	transcript string
 	parent     string
 	count      int
@@ -73,6 +77,10 @@ func answerOnce() {
 }
 
 func runFakeClaude() {
+	if slices.Contains(os.Args, "--version") {
+		fmt.Println("1.0.0 (Fake Claude)")
+		return
+	}
 	if slices.Contains(os.Args, "--no-session-persistence") {
 		answerOnce()
 		return
@@ -82,7 +90,7 @@ func runFakeClaude() {
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		panic(err)
 	}
-	c := &fakeClaude{transcript: filepath.Join(folder, id+".jsonl")}
+	c := &fakeClaude{run: uuid.NewString(), transcript: filepath.Join(folder, id+".jsonl")}
 	c.parent = lastEntry(c.transcript)
 	lines := bufio.NewScanner(os.Stdin)
 	lines.Buffer(nil, 8<<20)
@@ -153,9 +161,22 @@ func (c *fakeClaude) message(id, text string) {
 		c.settle("assistant", fields{"id": "ask-" + id, "stop_reason": "tool_use", "content": []fields{{
 			"type": "tool_use", "id": c.asked, "name": "Bash", "input": fields{"command": "make"},
 		}}})
+		if slices.Contains(os.Args, "bypassPermissions") {
+			c.settle("user", fields{"content": []fields{{"type": "tool_result", "tool_use_id": c.asked, "content": "ran"}}})
+			c.text("Done")
+			c.end("completed")
+			return
+		}
 		c.say(fields{"type": "control_request", "request_id": "request-" + id, "request": fields{
 			"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": c.asked, "input": fields{"command": "make"},
 		}})
+	case "sh":
+		output, err := exec.Command("/bin/sh", "-c", rest).CombinedOutput()
+		if err != nil {
+			output = append(output, err.Error()...)
+		}
+		c.text(strings.TrimSpace(string(output)))
+		c.end("completed")
 	case "hang", "deaf":
 		c.deaf = word == "deaf"
 		child := exec.Command("sleep", "300")
@@ -176,7 +197,7 @@ func (c *fakeClaude) message(id, text string) {
 }
 
 func (c *fakeClaude) text(text string) {
-	id := fmt.Sprintf("answer-%d-%d", os.Getpid(), c.count)
+	id := fmt.Sprintf("answer-%s-%d", c.run, c.count)
 	c.say(fields{"type": "stream_event", "event": fields{"type": "message_start", "message": fields{"id": id}}})
 	c.settle("assistant", fields{"id": id, "stop_reason": "end_turn", "content": []fields{{"type": "text", "text": text}}})
 }
@@ -187,7 +208,7 @@ func (c *fakeClaude) end(reason string) {
 
 func (c *fakeClaude) settle(kind string, message fields) {
 	c.count++
-	c.write(kind, fmt.Sprintf("entry-%d-%d", os.Getpid(), c.count), message)
+	c.write(kind, fmt.Sprintf("entry-%s-%d", c.run, c.count), message)
 }
 
 // write puts an entry into the stream and the transcript.

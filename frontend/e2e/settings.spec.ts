@@ -1,0 +1,120 @@
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, openProject, test } from './projects'
+
+// A project's .minke/sandbox.toml, changed in Settings.
+
+test.use({ expectedErrors: /status of 4(09|22)/ })
+
+test('makes the sandbox file, changes it, and says what is wrong', async ({
+  page,
+  shell,
+  repository
+}) => {
+  const file = join(repository, '.minke', 'sandbox.toml')
+  await rm(shell.sandboxDefaults)
+  await page.goto('/')
+  await openProject(page, shell, repository)
+  await expect(page.getByText('Claude works in a container.')).toBeVisible() // Without being told.
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'app' }).click()
+
+  const image = settings.getByRole('textbox', { name: /^Image/ })
+  await expect(image).toHaveAttribute('placeholder', /minke-docker-agent/)
+
+  await settings.getByRole('spinbutton', { name: /^Memory/ }).fill('100')
+  await settings.getByRole('button', { name: 'Add command' }).click()
+  await page.keyboard.type('make deps')
+  await settings.getByRole('button', { name: 'Add variable' }).click()
+  await page.keyboard.type('MODE')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('dev')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByRole('alert')).toContainText('memory_mb has to be between')
+
+  await settings.getByRole('spinbutton', { name: /^Memory/ }).fill('2048')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByText('Saved.')).toBeVisible()
+  const text = await readFile(file, 'utf8')
+  for (const line of ['memory_mb = 2048', "setup = ['make deps']", "MODE = 'dev'"])
+    expect(text).toContain(line)
+
+  await settings.getByRole('combobox', { name: /^New sessions work in/ }).click()
+  await page.getByRole('option', { name: 'This computer' }).click()
+  await expect(image).toBeHidden()
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByText('Saved.')).toBeVisible()
+  expect(await readFile(file, 'utf8')).toMatch(/runtime = ['"]host['"]/)
+  expect(await readFile(file, 'utf8')).toContain('memory_mb = 2048')
+
+  // The screen below knows.
+  await page.keyboard.press('Escape')
+  await expect(settings).toBeHidden()
+  await expect(page.getByText('Claude works on this computer, without a sandbox.')).toBeVisible()
+})
+
+test('neither overwrites an edit from outside, nor forgets what was typed', async ({
+  page,
+  shell,
+  repository
+}) => {
+  const file = join(repository, '.minke', 'sandbox.toml')
+  await rm(shell.sandboxDefaults)
+  await mkdir(join(repository, '.minke'))
+  await writeFile(file, '# Ours\ncpus = 1\n')
+  await page.goto('/')
+  await openProject(page, shell, repository)
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'app' }).click()
+  await settings.getByRole('button', { name: 'Approve' }).click()
+  const image = settings.getByRole('textbox', { name: /^Image/ })
+  await image.fill('acme/app:1')
+
+  // Leaving asks first.
+  await page.keyboard.press('Escape')
+  const question = page.getByRole('alertdialog', { name: 'Discard your changes?' })
+  await question.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(image).toHaveValue('acme/app:1')
+
+  await writeFile(file, '# Ours\nimage = "acme/other:2"\n')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByRole('alert')).toContainText('has changed since')
+  expect(await readFile(file, 'utf8')).toContain('acme/other:2')
+  await settings.getByRole('button', { name: /^Discard mine/ }).click()
+  await expect(settings.getByRole('button', { name: 'Approve' })).toBeVisible()
+})
+
+test('the defaults count for every project that says nothing else', async ({
+  page,
+  shell,
+  repository
+}) => {
+  await page.goto('/')
+  await openProject(page, shell, repository)
+  await expect(page.getByText('Claude works on this computer, without a sandbox.')).toBeVisible()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByRole('tab', { name: 'app' }).click()
+  const place = settings.getByRole('combobox', { name: /^New sessions work in/ })
+  await expect(place).toContainText('Default: this computer')
+
+  await settings.getByRole('tab', { name: 'Sandbox' }).click()
+  await expect(place).toContainText('This computer')
+  await place.click()
+  await page.getByRole('option', { name: 'A container' }).click()
+  await settings.getByRole('spinbutton', { name: /^Memory/ }).fill('8192')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByText('Saved.')).toBeVisible()
+  expect(await readFile(shell.sandboxDefaults, 'utf8')).toBe('memory_mb = 8192\n')
+
+  await settings.getByRole('tab', { name: 'app' }).click()
+  await expect(place).toContainText('Default: a container')
+  await expect(settings.getByRole('spinbutton', { name: /^Memory/ })).toHaveAttribute(
+    'placeholder',
+    '8192'
+  )
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('Claude works in a container.')).toBeVisible()
+})

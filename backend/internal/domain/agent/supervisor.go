@@ -106,7 +106,7 @@ func newSupervisor(dependencies supervisorDependencies, id string, stored Stored
 		requests: make(chan func()), results: make(chan func(), 2),
 		wake: make(chan struct{}, 1), ended: make(chan struct{}), loaded: make(chan struct{}),
 		requested: restoreRequested(stored), observed: restoreObserved(stored),
-		history: dependencies.runtime.NewHistory(stored.ConversationID), conversationID: stored.ConversationID,
+		history: dependencies.runtime.NewHistory(id, stored.ConversationID), conversationID: stored.ConversationID,
 		answers: map[string]Answer{}, allowed: allowed, sentMessages: map[MessageID]bool{}, recovering: stored.RunID != "",
 		status: StatusStopped, since: stored.LastActiveAt, quietSince: wallClock(),
 	}

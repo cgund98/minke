@@ -1,18 +1,25 @@
 package bootstrap
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sync"
 	"time"
 
 	"github.com/cgund98/minke/backend/internal/adapters/agentprocess"
+	"github.com/cgund98/minke/backend/internal/adapters/claude"
+	"github.com/cgund98/minke/backend/internal/adapters/docker"
 	"github.com/cgund98/minke/backend/internal/adapters/folders"
 	"github.com/cgund98/minke/backend/internal/adapters/git"
+	"github.com/cgund98/minke/backend/internal/adapters/hostports"
 	"github.com/cgund98/minke/backend/internal/adapters/hostsandbox"
+	"github.com/cgund98/minke/backend/internal/adapters/sandboxfile"
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite"
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite/repo"
 	"github.com/cgund98/minke/backend/internal/config"
@@ -22,6 +29,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
@@ -46,11 +54,20 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	if err != nil {
 		return nil, fmt.Errorf("open the database: %w", err)
 	}
-	hostRuntime, err := hostsandbox.New(filepath.Join(cfg.AppPath, "host-sandboxes"), logger)
+	projectRepository := repo.NewProjectRepository(database)
+	runtimes, err := newSandboxRuntimes(cfg, database.OwnerID(), logger)
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
-	projectRepository := repo.NewProjectRepository(database)
+	userSettings, err := claudeSettings()
+	if err != nil {
+		return nil, errors.Join(err, database.Close())
+	}
+	agentFiles := claude.NewSandboxFiles(cfg.AppPath, userSettings,
+		claude.TokenFile{Path: cfg.ClaudeTokenFile, MayBeMissing: cfg.ClaudeTokenIsDefault}, projectRepository, logger)
+	configFiles := sandboxfile.New(logger)
+	configs := sandboxconfig.NewFactory(
+		configFiles, sandboxfile.NewDefaults(cfg.SandboxDefaultsFile()), repo.NewSandboxConfigRepository(database), sandboxconfig.GlobalDefaults, goruntime.NumCPU())
 	sessionRepository := repo.NewSessionRepository(database)
 	worktreeRepository := repo.NewWorktreeRepository(database)
 	bus := events.NewBus()
@@ -59,12 +76,17 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	engine := sandbox.NewService(sandbox.Options{
 		Owner:      database.OwnerID(),
 		Repository: repo.NewSandboxRepository(database),
-		Workspace:  session.NewWorkspace(sessionRepository, worktrees),
-		// Restricts nothing: agents can do all that the user can do.
-		Runtime: hostRuntime,
-		Logger:  logger,
+		Workspace: session.NewWorkspace(session.WorkspaceOptions{
+			Repository: sessionRepository, Projects: projectRepository, Worktrees: worktrees,
+			Configs: configs, AgentFiles: agentFiles, Files: configFiles, Git: git.Worktrees{},
+			User: sandbox.User{UID: os.Getuid(), GID: os.Getgid()},
+		}),
+		Runtimes:  runtimes,
+		HostPorts: hostports.New(logger),
+		Events:    bus,
+		Logger:    logger,
 	})
-	agentRuntime, err := newAgentRuntime(cfg, engine, logger)
+	agentRuntime, err := newAgentRuntime(cfg, engine, agentFiles, logger)
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
@@ -98,11 +120,12 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 			Chats: chats, Overview: overview, Events: bus,
 			Projects: project.NewService(projectRepository, folders.Checker{}, git.Inspector{}),
 			Sessions: session.NewService(session.Options{
-				Repository: sessionRepository, Projects: projectRepository, Folders: folders.Checker{},
+				Repository: sessionRepository, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
 				Worktrees: worktrees, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
 			}),
-			Branches: branches,
-			Files:    worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
+			Branches:       branches,
+			SandboxConfigs: sandboxconfig.NewService(configs, projectRepository),
+			Files:          worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
 		},
 		database: database, worktrees: worktrees, sandboxes: engine, supervisors: supervisors,
 	}
@@ -112,6 +135,29 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	}
 	branches.ReadAll(worktreeRepository)
 	return app, nil
+}
+
+func newSandboxRuntimes(cfg config.Config, owner string, logger *slog.Logger) (map[sandbox.RuntimeName]sandbox.Runtime, error) {
+	// Restricts nothing: agents can do all that the user can do.
+	host, err := hostsandbox.New(filepath.Join(cfg.AppPath, "host-sandboxes"), logger)
+	if err != nil {
+		return nil, err
+	}
+	hosts, err := docker.DefaultHosts(os.Getenv)
+	if err != nil {
+		// Only the projects that use Docker need it.
+		logger.Warn("cannot use Docker", "error", err)
+	}
+	return map[sandbox.RuntimeName]sandbox.Runtime{
+		sandbox.RuntimeHost: host, sandbox.RuntimeDocker: docker.New(owner, hosts, logger),
+	}, nil
+}
+
+// claudeSettings returns the user's own folder of Claude's CLI. The CLI looks at the same
+// variable.
+func claudeSettings() (string, error) {
+	home, err := os.UserHomeDir()
+	return cmp.Or(os.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(home, ".claude")), err
 }
 
 // agentsCloseTimeout leaves the sandboxes their part of the time to close. An agent

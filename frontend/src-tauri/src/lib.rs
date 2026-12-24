@@ -14,7 +14,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::api_connection,
             commands::restart_api,
-            commands::choose_folder
+            commands::choose_folder,
+            commands::open_folder,
+            commands::open_server
         ])
         .setup(|app| {
             sidecar::start(app.handle());

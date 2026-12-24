@@ -1,7 +1,6 @@
 <script lang="ts">
   import { DropdownMenu } from 'bits-ui'
   import { onMount } from 'svelte'
-  import Icon from '../../components/ui/Icon.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import type { WindowId } from '../../state/sidebar.svelte'
   import type { SampleSession } from '../../state/types'
@@ -10,6 +9,7 @@
   import Conversation from './Conversation.svelte'
   import ErrorEntry from './ErrorEntry.svelte'
   import MessageView from './MessageView.svelte'
+  import SandboxButton from './SandboxButton.svelte'
   import SessionBar from './SessionBar.svelte'
   import SampleStrip from './SampleStrip.svelte'
   import Turn from './Turn.svelte'
@@ -68,14 +68,7 @@
     {#if running}<b>The session is still running and will be stopped.</b>{/if}
     {#if losesChanges}<b>Changes you have not committed will be lost.</b>{/if}
   {/snippet}
-  <button
-    type="button"
-    class="sandbox"
-    title="Show environment"
-    onclick={() => onwindow('environment')}
-  >
-    <Icon name="sandbox" size={14} />{session.environment.title}
-  </button>
+  <SandboxButton onclick={() => onwindow('environment')}>{session.environment.title}</SandboxButton>
   {#if !session.sidebar.open}
     <!-- While it is open, the button to hide it is at the end of its tabs. -->
     <IconButton icon="panel" label="Show sidebar" aria-expanded="false" onclick={onsidebar} />
@@ -140,20 +133,6 @@
     margin: 0;
     color: var(--muted);
     font-size: 13px;
-  }
-
-  .sandbox {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
-    color: var(--muted);
-    font-size: 12.5px;
-  }
-
-  .sandbox:hover {
-    color: var(--text);
   }
 
   b {

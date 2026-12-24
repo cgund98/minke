@@ -12,6 +12,7 @@ const session = (id: string, projectId = 'p1'): Schemas['Session'] => ({
   projectId,
   name: id,
   folder: '/work/app',
+  isolated: false,
   archived: false,
   createdAt: AT,
   branch: id,

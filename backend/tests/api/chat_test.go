@@ -175,6 +175,12 @@ func TestChat(t *testing.T) {
 	sandbox := decode[sessions.SandboxState](t, s.do(t, http.MethodGet, session+"/sandbox", nil, nil), http.StatusOK)
 	assert.Equal(t, "running", sandbox.Phase)
 	assert.False(t, sandbox.Isolated)
+	details := decode[sessions.SandboxDetails](t, s.do(t, http.MethodGet, session+"/sandbox/details", nil, nil), http.StatusOK)
+	assert.Equal(t, "current", details.Settings)
+	assert.NotEmpty(t, details.RuntimeName)
+	assert.Empty(t, details.ID, "nobody can look for it")
+	assert.Nil(t, details.MemoryUsedMB)
+	assert.Empty(t, details.Ports)
 
 	found := decode[chat.SearchResults](t, s.do(t, http.MethodGet, "/api/v1/search?q=THERE", nil, nil), http.StatusOK)
 	require.Len(t, found.Matches, 2)

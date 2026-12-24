@@ -160,8 +160,8 @@
       {#key session.id}
         {#if sample}
           <SampleSidebar {...sample} {size} onclose={() => toggleSidebar(false)} />
-        {:else if live}
-          <LiveSidebar session={live} {size} onclose={() => toggleSidebar(false)} />
+        {:else if workspace instanceof LiveWorkspace && live}
+          <LiveSidebar {workspace} session={live} {size} onclose={() => toggleSidebar(false)} />
         {/if}
       {/key}
     {/if}
@@ -192,7 +192,7 @@
   onopen={open}
 />
 {#if route.settings}
-  <Settings projects={workspace.projects} {version} onclose={() => route.closeSettings()} />
+  <Settings {workspace} {version} onclose={() => route.closeSettings()} />
 {/if}
 
 <style>

@@ -220,44 +220,64 @@ type indexCopy struct{ folder string }
 func (i indexCopy) remove() { _ = os.RemoveAll(i.folder) }
 
 func (i indexCopy) call(w worktree.Worktree, args ...string) call {
-	return call{folder: w.Folder, args: args, env: []string{"GIT_INDEX_FILE=" + filepath.Join(i.folder, "index")}}
+	return call{folder: w.Folder, args: args, env: []string{"GIT_INDEX_FILE=" + i.file()}}
 }
 
-func stageInCopy(ctx context.Context, w worktree.Worktree) (index indexCopy, err error) {
+func (i indexCopy) file() string { return filepath.Join(i.folder, "index") }
+
+func copyIndex(w worktree.Worktree) (index indexCopy, err error) {
 	index.folder, err = os.MkdirTemp("", "minke-index-")
 	if err != nil {
 		return index, err
 	}
-	defer func() {
-		if err != nil {
-			index.remove()
-		}
-	}()
-	if err := copyFile(filepath.Join(w.Registration, "index"), filepath.Join(index.folder, "index")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	target, err := os.OpenFile(index.file(), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		err = errors.Join(copyInto(target, filepath.Join(w.Registration, "index")), target.Close())
+	}
+	if errors.Is(err, fs.ErrNotExist) { // Git makes a new one, but takes no empty file.
+		err = os.Remove(index.file())
+	}
+	if err != nil {
+		index.remove()
+	}
+	return index, err
+}
+
+// copyInto copies an index with its time. Git trusts what the index says about a file only
+// if the index is newer than the file, so a newer copy would hide an edit that came right
+// after a commit.
+func copyInto(target *os.File, from string) error {
+	source, err := os.Open(from) //nolint:gosec // Git's own file, or our copy of it.
+	if err != nil {
+		return err
+	}
+	defer func() { _ = source.Close() }()
+	info, err := source.Stat()
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(target, source); err != nil {
+		return err
+	}
+	return os.Chtimes(target.Name(), info.ModTime(), info.ModTime())
+}
+
+func stageInCopy(ctx context.Context, w worktree.Worktree) (index indexCopy, err error) {
+	index, err = copyIndex(w)
+	if err != nil {
 		return index, err
 	}
-	_, err = index.call(w, "add", "--all", "--ignore-errors").run(ctx)
+	err = index.stage(ctx, w, "--ignore-errors")
 	var command *commandError
 	if errors.As(err, &command) && command.code == 1 {
 		// Only some files cannot be added, such as a repository without a commit. The rest
 		// can still be shown and pushed. A commit fails, and says which they are.
 		err = nil
 	}
+	if err != nil {
+		index.remove()
+	}
 	return index, refused(err)
-}
-
-func copyFile(from, to string) (err error) {
-	source, err := os.Open(from) //nolint:gosec // Git's own file.
-	if err != nil {
-		return err
-	}
-	defer func() { _ = source.Close() }()
-	target, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // In a new folder of ours.
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(target, source)
-	return errors.Join(err, target.Close())
 }
 
 // step is a command that changes something. The setting means nothing to Git: CleanUp
@@ -289,10 +309,43 @@ func (Branches) FoldAll(ctx context.Context, w worktree.Worktree, skipHooks bool
 }
 
 func stageAndCommit(ctx context.Context, w worktree.Worktree, input string, skipHooks bool, args ...string) error {
-	if _, err := step(ctx, w, "", "add", "--all"); err != nil {
+	if err := stageForCommit(ctx, w); err != nil {
 		return commitProblem(err, skipHooks)
 	}
-	return commit(ctx, w, input, skipHooks, args...)
+	out, err := run(ctx, w.Folder, "rev-list", "--parents", "--max-count=1", "HEAD")
+	if err != nil {
+		return commitProblem(err, skipHooks)
+	}
+	head, parents, _ := strings.Cut(strings.TrimSpace(out), " ")
+	parent := head
+	message := "Git found nothing to commit."
+	if slices.Contains(args, "--amend") {
+		parent, message = parents, "The changes take back all that the last commit does. Nothing would be left of it."
+	}
+	// Whether something is left is decided here. Git would explain that nothing is with a
+	// status, for which it enters submodules.
+	nothing := stopped(branch.ProblemCommit, message, "")
+	mayBeEmpty := parent == "" || strings.Contains(parent, " ") || operationIn(w) // The first commit, or a merge.
+	if !mayBeEmpty {
+		_, err := run(ctx, w.Folder, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", parent, "--")
+		if err == nil {
+			return nothing
+		}
+		var command *commandError
+		if !errors.As(err, &command) || command.code != 1 {
+			return commitProblem(err, skipHooks)
+		}
+	}
+	if err := commit(ctx, w, input, skipHooks, append(args, "--allow-empty")...); err != nil || mayBeEmpty || skipHooks {
+		return err
+	}
+	// A hook may have taken back every change.
+	_, err = run(ctx, w.Folder, "diff", "--quiet", "--no-ext-diff", "--no-textconv", parent, "HEAD", "--")
+	if err == nil {
+		_, err = step(ctx, w, "", "update-ref", "-m", "take back an empty commit", "HEAD", head)
+		return errors.Join(nothing, refused(err))
+	}
+	return nil
 }
 
 // Reword leaves out what is staged.
@@ -310,8 +363,7 @@ func commit(ctx context.Context, w worktree.Worktree, input string, skipHooks bo
 	return commitProblem(err, skipHooks)
 }
 
-// commitProblem tells a hook from Git, which itself fails with another code than 1,
-// except when there is nothing to commit.
+// commitProblem tells a hook from Git, which itself fails with another code than 1.
 func commitProblem(err error, skipHooks bool) error {
 	var command *commandError
 	if !errors.As(err, &command) {
@@ -319,10 +371,6 @@ func commitProblem(err error, skipHooks bool) error {
 	}
 	output := strings.TrimSpace(command.output + "\n" + command.stdout)
 	switch {
-	case strings.Contains(output, "doing so would make\nit empty"):
-		return stopped(branch.ProblemCommit, "The changes take back all that the last commit does. Nothing would be left of it.", output)
-	case strings.Contains(command.stdout, "nothing to commit"):
-		return stopped(branch.ProblemCommit, "Git found nothing to commit.", output)
 	case command.code == 1 && !skipHooks:
 		return stopped(branch.ProblemCommitHook, "A hook stopped the commit.", output)
 	}
@@ -366,6 +414,9 @@ func (Branches) HeadOf(ctx context.Context, w worktree.Worktree) (string, error)
 	return commitOf(ctx, w.Folder, "HEAD")
 }
 
+// wrongUsage is what Git ends with when it does not know an option.
+const wrongUsage = 129
+
 var rejected = regexp.MustCompile(`(?m)^!\t[^\t]*\t\[(remote )?rejected\] ?(?:\((.*)\))?`)
 
 // Push always names the commit that it replaces. Without it, Git would trust what it last
@@ -377,7 +428,7 @@ func (Branches) Push(ctx context.Context, w worktree.Worktree, origin string, fo
 		return err
 	}
 	// A server that says nothing for a minute is given up.
-	args := []string{"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "push", "--porcelain"}
+	args := []string{"-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60", "push", "--porcelain", "--recurse-submodules=no"}
 	if force || origin == "" {
 		args = append(args, "--force-with-lease="+ref+":"+origin)
 	}
@@ -412,7 +463,7 @@ func (Branches) Push(ctx context.Context, w worktree.Worktree, origin string, fo
 func (Branches) Fetch(ctx context.Context, w worktree.Worktree) error {
 	ref := originRefs + w.Branch
 	_, err := step(ctx, w, "", "-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=60",
-		"fetch", "--quiet", "--no-tags", "origin", "+"+headRefs+w.Branch+":"+ref)
+		"fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin", "+"+headRefs+w.Branch+":"+ref)
 	var command *commandError
 	if errors.As(err, &command) && strings.Contains(command.output, "couldn't find remote ref") {
 		_, err = step(ctx, w, "", "update-ref", "-d", ref) // Somebody has deleted it there.
@@ -434,14 +485,25 @@ func (Branches) CherryPick(ctx context.Context, w worktree.Worktree, commits []s
 		_, err := step(ctx, w, "", append([]string{"-c", "core.hooksPath=/dev/null", "cherry-pick"}, args...)...)
 		return err
 	}
-	err := pick(commits...)
-	// Only a newer Git has --empty=drop.
-	for range commits {
-		var command *commandError
-		if !errors.As(err, &command) || !strings.Contains(command.output, "cherry-pick is now empty") {
-			break
+	err := pick(append([]string{"--empty=drop"}, commits...)...)
+	var command *commandError
+	if errors.As(err, &command) && command.code == wrongUsage {
+		// Before Git 2.45. It explains with a status that a commit is empty, for which it
+		// enters submodules.
+		found, findErr := anyGitlinks(ctx, w, commits)
+		if findErr != nil {
+			return refused(findErr)
 		}
-		err = pick("--skip")
+		if found {
+			return stopped(branch.ProblemCommit, "With submodules, Minke needs Git 2.45 or newer to bring commits in. Nothing was changed.", "")
+		}
+		err = pick(commits...)
+		for range commits {
+			if !errors.As(err, &command) || !strings.Contains(command.output, "cherry-pick is now empty") {
+				break
+			}
+			err = pick("--skip")
+		}
 	}
 	return giveUp(ctx, w, err, "cherry-pick")
 }
@@ -452,7 +514,7 @@ func giveUp(ctx context.Context, w worktree.Worktree, err error, operation strin
 	if !errors.As(err, &command) {
 		return err
 	}
-	unmerged, listErr := run(ctx, w.Folder, "diff", "--name-only", "--diff-filter=U", "-z")
+	unmerged, listErr := run(ctx, w.Folder, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=all", "-z")
 	if operationIn(w) {
 		if _, abortErr := step(ctx, w, "", operation, "--abort"); abortErr != nil {
 			return errors.Join(err, abortErr)

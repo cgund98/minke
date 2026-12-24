@@ -1,0 +1,3 @@
+# Built by scripts/build-guest.sh, and embedded in the API.
+*
+!.gitignore

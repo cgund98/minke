@@ -105,9 +105,13 @@ func answering(rest func(p *fakeProcess, got object)) *fakeStarter {
 	}}
 }
 
+func claudeWith(transcripts string) func(string) Installation {
+	return func(string) Installation { return Installation{Command: []string{"claude"}, Transcripts: transcripts} }
+}
+
 func start(t *testing.T, starter *fakeStarter) (*running, func() []agent.Event) {
 	t.Helper()
-	runtime := New("claude", t.TempDir(), starter, slog.New(slog.DiscardHandler))
+	runtime := New(claudeWith(t.TempDir()), starter, slog.New(slog.DiscardHandler))
 	started, err := runtime.Start(t.Context(), agent.StartOptions{SessionID: "s", RunID: "r"})
 	require.NoError(t, err)
 	a := started.(*running)
@@ -277,7 +281,7 @@ func TestStartOfAConversation(t *testing.T) {
 		t.Helper()
 		w := newTranscript(t)
 		w.turn(0)
-		return New("claude", w.projects, starter, slog.New(slog.DiscardHandler)).Start(t.Context(), agent.StartOptions{ConversationID: id})
+		return New(claudeWith(w.projects), starter, slog.New(slog.DiscardHandler)).Start(t.Context(), agent.StartOptions{ConversationID: id})
 	}
 	ends := func(output string) func(p *fakeProcess, got object) {
 		return func(p *fakeProcess, _ object) { p.errorOutput = output; p.exit() }
@@ -320,10 +324,23 @@ func TestStartOfAConversation(t *testing.T) {
 	t.Run("is given up when nobody waits", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		starter := &fakeStarter{answer: func(*fakeProcess, object) { cancel() }}
-		_, err := New("claude", t.TempDir(), starter, slog.New(slog.DiscardHandler)).Start(ctx, agent.StartOptions{})
+		_, err := New(claudeWith(t.TempDir()), starter, slog.New(slog.DiscardHandler)).Start(ctx, agent.StartOptions{})
 		require.ErrorIs(t, err, context.Canceled)
 		assert.True(t, starter.processes[0].killed)
 	})
+}
+
+func TestOnlyAnIsolatedAgentUsesToolsWithoutAsking(t *testing.T) {
+	for isolated, mode := range map[bool]string{false: "manual", true: "bypassPermissions"} {
+		starter := answering(nil)
+		installed := func(string) Installation {
+			return Installation{Command: []string{"claude"}, Transcripts: t.TempDir(), Isolated: isolated}
+		}
+		a, err := New(installed, starter, slog.New(slog.DiscardHandler)).Start(t.Context(), agent.StartOptions{})
+		require.NoError(t, err)
+		assert.Contains(t, strings.Join(starter.processes[0].args, " "), "--permission-prompt-tool stdio --permission-mode "+mode+" ")
+		require.NoError(t, a.Stop(t.Context()))
+	}
 }
 
 type missingProgram struct{ fakeStarter }
@@ -333,7 +350,7 @@ func (*missingProgram) Start(context.Context, string, string, agentprocess.Comma
 }
 
 func TestStartWithoutTheCLI(t *testing.T) {
-	runtime := New("claude", t.TempDir(), &missingProgram{}, slog.New(slog.DiscardHandler))
+	runtime := New(claudeWith(t.TempDir()), &missingProgram{}, slog.New(slog.DiscardHandler))
 	_, err := runtime.Start(t.Context(), agent.StartOptions{})
 	require.ErrorIs(t, err, agent.ErrNotInstalled)
 	assert.ErrorContains(t, err, `"claude"`)

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 )
@@ -33,8 +34,8 @@ func (s *supervisor) perform(ctx context.Context, kind CommandKind, cause StopCa
 	}
 	if kind == CommandStart && DeriveStatus(s.row, s.backend.Health()).Phase == PhaseRunning {
 		// The usual case for a message, without showing "Starting" each time. If it
-		// does not run after all, the full way finds out why.
-		if s.lookAround(ctx, CauseOutside) == nil && s.row.running() {
+		// does not run after all, or its settings are old, the full way does the rest.
+		if s.lookAround(ctx, CauseOutside) == nil && s.row.running() && s.hasCurrentSettings(ctx) {
 			return nil
 		}
 	}
@@ -48,6 +49,9 @@ func (s *supervisor) perform(ctx context.Context, kind CommandKind, cause StopCa
 	err := s.save(ctx)
 	if err == nil {
 		err = s.sameInstance(ctx)
+	}
+	if errors.Is(err, ErrOtherInstance) && (kind == CommandRebuild || kind == CommandDelete) {
+		err = s.moveHere(ctx)
 	}
 	if err == nil {
 		err = s.steps(ctx, kind)
@@ -88,7 +92,7 @@ func (s *supervisor) steps(ctx context.Context, kind CommandKind) error {
 			return err
 		}
 	case CommandRebuild:
-		if err := s.replaceSandbox(ctx); err != nil {
+		if err := s.rebuild(ctx); err != nil {
 			return err
 		}
 	case CommandRetry:
@@ -109,20 +113,23 @@ func (s *supervisor) bringUp(ctx context.Context) error {
 	if err := s.enter(ctx, StageSandbox); err != nil {
 		return err
 	}
+	if err := s.applySettings(ctx); err != nil {
+		return err
+	}
 	if err := s.removeAllBut(ctx, s.row.Generation); err != nil {
 		return err
 	}
 	ref := s.ref()
 	facts, err := s.backend.runtime.Inspect(ctx, ref)
 	if errors.Is(err, ErrNotFound) || err == nil && facts.State == StatePartial {
-		err = s.backend.runtime.Create(ctx, ref, s.row.Spec)
+		err = notUsable(s.backend.runtime.Create(ctx, ref, s.row.Spec))
 	}
 	if err != nil {
 		return err
 	}
 	if facts.State != StateRunning {
 		if err := s.backend.runtime.Start(ctx, ref); err != nil {
-			return err
+			return notUsable(err)
 		}
 		if facts, err = s.backend.runtime.Inspect(ctx, ref); err != nil {
 			return err
@@ -134,7 +141,100 @@ func (s *supervisor) bringUp(ctx context.Context) error {
 		return err
 	}
 	s.markRecovered()
+	if err := s.check(ctx); err != nil {
+		return err
+	}
 	return s.setUp(ctx)
+}
+
+// notUsable makes a Failure of what the runtime refused, such as an image that does
+// not exist. An outage, and a command that was given up, stay what they are.
+func notUsable(err error) error {
+	if err == nil || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrNotFound) ||
+		errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return &Failure{Stage: StageSandbox, Message: err.Error(), At: now(), cause: err}
+}
+
+// hasCurrentSettings is false also when they cannot be read. The full way then says
+// why.
+func (s *supervisor) hasCurrentSettings(ctx context.Context) bool {
+	if s.backend.processes.busy(s.ref()) {
+		return true // See applySettings.
+	}
+	if s.row.Failure != nil {
+		return false // The last try to apply them did not work.
+	}
+	spec, setup, err := s.workspace.Plan(ctx, s.id, s.row.Spec.Runtime)
+	return err == nil && s.madeWith(spec, setup)
+}
+
+func (s *supervisor) madeWith(spec Spec, setup []string) bool {
+	return reflect.DeepEqual(spec, s.row.Spec) && slices.Equal(setup, s.row.Setup)
+}
+
+// withoutFiles leaves out which files are mounted.
+func withoutFiles(spec Spec) Spec {
+	spec.Mounts = slices.Clone(spec.Mounts)
+	for i := range spec.Mounts {
+		spec.Mounts[i].File = ""
+	}
+	return spec
+}
+
+// applySettings reads the settings again. When they have changed, a new sandbox takes
+// the place of the old one. One in which a program runs is left alone: the settings
+// wait for the next start, or a rebuild.
+func (s *supervisor) applySettings(ctx context.Context) error {
+	if s.row.running() && s.backend.processes.busy(s.ref()) {
+		return nil
+	}
+	spec, setup, err := s.workspace.Plan(ctx, s.id, s.row.Spec.Runtime)
+	switch {
+	case err != nil:
+		return err
+	case s.madeWith(spec, setup):
+		return nil
+	case s.row.Spec.Dir == "": // The first start.
+		s.row.Spec, s.row.Setup = spec, setup
+		return s.save(ctx)
+	case reflect.DeepEqual(withoutFiles(spec), withoutFiles(s.row.Spec)) && slices.Equal(setup, s.row.Setup):
+		// A start mounts the new file. The sandbox itself can stay.
+		if err := s.halt(ctx); err != nil {
+			return err
+		}
+		s.row.Spec = spec
+		return s.save(ctx)
+	}
+	s.logger.Info("the settings of a sandbox have changed; making a new one", "sandbox", s.id)
+	return s.replaceSandbox(ctx, spec, setup)
+}
+
+// check finds out once whether the image has what is needed, so that a miss is one
+// clear failure, and not a strange one later.
+func (s *supervisor) check(ctx context.Context) error {
+	if len(s.row.Spec.Checks) == 0 || s.row.CheckedLayer == s.row.Seen.Layer {
+		return nil
+	}
+	if err := s.enter(ctx, StageCheck); err != nil {
+		return err
+	}
+	for n, check := range s.row.Spec.Checks {
+		id := ProcessID(fmt.Sprintf("check-%s-%d", s.row.Operation.ID, n))
+		code, log, err := s.runToEnd(ctx, id, Command{Args: check.Args})
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if err != nil {
+			return &Failure{Stage: StageCheck, Message: err.Error(), Interrupted: true, At: now(), cause: err}
+		}
+		if code != 0 {
+			return &Failure{Stage: StageCheck, ExitCode: code, Message: check.Missing, Log: log, At: now()}
+		}
+	}
+	s.row.CheckedLayer = s.row.Seen.Layer // Saved by the next enter, or by settle.
+	return nil
 }
 
 // setUp runs the commands that have not succeeded in these files.
@@ -208,24 +308,38 @@ func waitFor(group *sync.WaitGroup) <-chan struct{} {
 	return done
 }
 
-// replaceSandbox creates the new sandbox while the old one still works, so a
-// failure costs nothing. One save moves from old to new; bringUp then removes the
-// old one, also after a crash.
-func (s *supervisor) replaceSandbox(ctx context.Context) error {
+// rebuild makes a new sandbox with the current settings, also when they are the same.
+func (s *supervisor) rebuild(ctx context.Context) error {
+	if s.row.Spec.Dir == "" {
+		return nil // There is none yet. The way up makes the first.
+	}
+	if err := s.enter(ctx, StageFolder); err != nil {
+		return err
+	}
+	if err := s.workspace.EnsureFolder(ctx, s.id); err != nil {
+		return err
+	}
 	if err := s.enter(ctx, StageSandbox); err != nil {
 		return err
 	}
-	spec, setup, err := s.workspace.Plan(ctx, s.id)
+	spec, setup, err := s.workspace.Plan(ctx, s.id, s.row.Spec.Runtime)
 	if err != nil {
 		return err
 	}
+	return s.replaceSandbox(ctx, spec, setup)
+}
+
+// replaceSandbox creates the new sandbox while the old one still works, so a
+// failure costs nothing. One save moves from old to new; bringUp then removes the
+// old one, also after a crash.
+func (s *supervisor) replaceSandbox(ctx context.Context, spec Spec, setup []string) error {
 	if err := s.removeAllBut(ctx, s.row.Generation); err != nil { // An earlier attempt's.
 		return err
 	}
 	next := s.ref()
 	next.Generation++
 	if err := s.backend.runtime.Create(ctx, next, spec); err != nil {
-		return err
+		return notUsable(err)
 	}
 	if err := s.halt(ctx); err != nil {
 		return err
@@ -322,6 +436,7 @@ func (s *supervisor) lookAround(ctx context.Context, cause StopCause) error {
 	if s.row.running() {
 		return s.backend.processes.openFor(ctx, s.ref(), s.row.Seen.Boot)
 	}
+	s.backend.processes.dropPorts(s.ref())
 	return nil
 }
 
@@ -348,6 +463,9 @@ func (s *supervisor) look(ctx context.Context, cause StopCause) error {
 		s.row.StopCause = "" // Also after a stop that did not happen.
 	case was && s.row.StopCause != CauseAsked:
 		s.row.StopCause = cause
+		if s.row.Seen != nil && s.row.Seen.OutOfMemory {
+			s.row.StopCause = CauseMemory
+		}
 	}
 	return nil
 }
@@ -365,6 +483,19 @@ func (s *supervisor) sameInstance(ctx context.Context) error {
 		return ErrOtherInstance
 	}
 	return nil
+}
+
+// moveHere gives up the sandbox that another daemon has, which may never answer again,
+// such as a Docker that was reset. Only that sandbox's own files are lost. If the daemon
+// comes back, what it still has is removed there as an orphan, or by the next command.
+func (s *supervisor) moveHere(ctx context.Context) error {
+	info, err := s.backend.runtime.Probe(ctx)
+	if err != nil {
+		return err
+	}
+	s.logger.Info("giving up a sandbox that another daemon has", "sandbox", s.id)
+	s.row.Instance, s.row.Seen, s.row.StopCause = info.Instance, nil, ""
+	return s.save(ctx)
 }
 
 // enter records a stage before its work begins, and is where a replaced command

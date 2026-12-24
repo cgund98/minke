@@ -1,0 +1,201 @@
+import { fireEvent, render, screen } from '@testing-library/svelte'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createApiClient } from '../../api/client'
+import type { Schemas } from '../../api/events'
+import { FakeApi } from '../../api/fake-api'
+import { LiveWorkspace } from '../../state/live-workspace.svelte'
+import LiveEnvironment from './LiveEnvironment.svelte'
+
+const AT = '2026-01-02T03:04:05Z'
+const DETAILS = '/sessions/s1/sandbox/details'
+
+let api: FakeApi
+let workspace: LiveWorkspace
+let stop: () => void
+let state: Schemas['SandboxState']
+let details: Schemas['SandboxDetails']
+let config: Schemas['SandboxConfig']
+
+beforeEach(async () => {
+  state = { phase: 'running', since: AT, runtime: 'docker', isolated: true }
+  details = {
+    runtimeName: 'Docker',
+    name: 'minke-s1-g1',
+    id: '0123456789abcdef',
+    image: 'app:1',
+    memoryUsedMb: 300,
+    memoryLimitMb: 4096,
+    cpus: 2,
+    ports: [{ inside: 5173, outside: 50001 }],
+    mounts: [
+      { purpose: 'Worktree', path: '/work/app/one', access: 'write' },
+      { purpose: 'Claude’s token', path: '/tokens/claude', access: 'read' }
+    ],
+    setup: [
+      { command: 'pnpm install', done: true },
+      { command: 'make seed', done: false }
+    ],
+    settings: 'current'
+  }
+  config = {
+    exists: true,
+    defaults: { runtime: 'docker', image: 'd:1', memoryMb: 4096, cpus: 2 },
+    path: '',
+    approved: false,
+    revision: 'r',
+    settings: { image: 'app:2' }
+  }
+  api = new FakeApi()
+  api.projects = [{ id: 'p1', name: 'app', folder: '/work/app', createdAt: AT, lastUsedAt: AT }]
+  api.sessions = [
+    {
+      id: 's1',
+      projectId: 'p1',
+      name: 'one',
+      folder: '/work/app/one',
+      isolated: true,
+      archived: false,
+      createdAt: AT,
+      branch: 'one',
+      baseBranch: 'main',
+      worktree: { condition: 'creating' }
+    }
+  ]
+  api.answer = (request) => {
+    if (request.url.endsWith(DETAILS)) return Response.json(details)
+    if (request.url.endsWith('/approve')) {
+      config = { ...config, approved: true }
+      details = { ...details, settings: 'changed' }
+    }
+    if (request.url.includes('/sandbox-config')) return Response.json(config)
+    if (request.url.includes('/s1/sandbox')) return Response.json(state)
+    return undefined
+  }
+  vi.stubGlobal('fetch', api.fetch)
+  workspace = new LiveWorkspace()
+  stop = workspace.follow(createApiClient({ origin: 'http://127.0.0.1:5000', token: 'secret' }))
+  await vi.waitUntil(() => workspace.ready)
+})
+afterEach(() => stop())
+
+async function open() {
+  const session = workspace.find('s1')!
+  await session.environment.load()
+  await session.environment.measure()
+  return render(LiveEnvironment, { workspace, session })
+}
+
+test.each<[Partial<Schemas['SandboxState']>, string, string | undefined]>([
+  [{}, 'Running in a container', 'Restart'],
+  [{ phase: 'working', operation: 'restart' }, 'Container is restarting', undefined],
+  [{ phase: 'setting_up', stage: 'setup' }, 'Container is being set up', undefined],
+  [{ phase: 'stopped' }, 'Container stopped', 'Start'],
+  [{ phase: 'stopped', since: undefined }, 'Container has not started yet', 'Start'],
+  [{ phase: 'stopped', stopCause: 'out_of_memory' }, 'ran out of memory', 'Start again'],
+  [{ phase: 'setup_failed' }, 'Setup failed', 'Try again'],
+  [{ phase: 'failed' }, 'Container did not start', 'Try again'],
+  [{ phase: 'unavailable' }, 'Docker does not answer', 'Check again'],
+  [
+    { phase: 'unavailable', elsewhere: true },
+    'Another Docker has this container',
+    'Make a new container'
+  ]
+])('%o says so, and offers what helps', async (changes, words, button) => {
+  state = { ...state, ...changes }
+  await open()
+  expect(screen.getByRole('status').textContent).toContain(words)
+  const buttons = [
+    'Restart',
+    'Start',
+    'Try again',
+    'Start again',
+    'Check again',
+    'Make a new container'
+  ]
+  expect(buttons.filter((name) => screen.queryByRole('button', { name }))).toEqual(
+    button ? [button] : []
+  )
+})
+
+test('a new container takes the place of one in another Docker', async () => {
+  state = { ...state, phase: 'unavailable', elsewhere: true }
+  await open()
+  screen.getByRole('button', { name: 'Make a new container' }).click()
+  await vi.waitFor(() =>
+    expect(api.requests).toContainEqual(expect.stringContaining('/s1/sandbox/rebuild'))
+  )
+})
+
+test('follows the events, and links to a server while it runs', async () => {
+  await open()
+  expect(screen.getByRole('link', { name: 'localhost:50001' }).getAttribute('href')).toBe(
+    'http://localhost:50001'
+  )
+  api.send('minke.sandbox.v1.changed', { ...state, phase: 'stopped' }, 's1')
+  await vi.waitFor(() =>
+    expect(screen.getByRole('status').textContent).toContain('Container stopped')
+  )
+  expect(screen.queryByRole('link')).toBeNull()
+})
+
+test('a failed setup shows which command it was, and its output', async () => {
+  state = {
+    ...state,
+    phase: 'setup_failed',
+    failure: { stage: 'setup', message: 'make seed ended with code 2.', log: 'no database', at: AT }
+  }
+  await open()
+  expect(screen.getAllByRole('listitem').map((item) => item.textContent.trim())).toEqual([
+    expect.stringMatching(/^Done:\s*Worktree/),
+    expect.stringMatching(/^Done:/),
+    expect.stringMatching(/^Done:/),
+    expect.stringMatching(/^Done:\s*pnpm install/),
+    expect.stringMatching(/^Failed:\s*make seed/)
+  ])
+  expect(screen.getByRole('region', { name: 'Setup log' }).textContent).toBe('no database')
+})
+
+test('an image without Claude fails before the setup', async () => {
+  state = {
+    ...state,
+    phase: 'setup_failed',
+    failure: { stage: 'check', message: 'The image needs Claude Code.', at: AT }
+  }
+  await open()
+  expect(screen.getByText('The image needs Claude Code.')).toBeTruthy()
+  const failed = screen.getAllByRole('listitem').filter((item) => /Failed:/.test(item.textContent))
+  expect(failed.map((item) => item.textContent)).toEqual([expect.stringContaining('What Claude')])
+})
+
+test('before the first start, no limit is claimed', async () => {
+  state = { ...state, phase: 'stopped', since: undefined }
+  details = { runtimeName: 'Docker', ports: [], mounts: [], setup: [], settings: 'current' }
+  await open()
+  expect(screen.getByRole('button', { name: /^Resources/ }).textContent).toContain('Set when it')
+})
+
+test('settings that were edited are approved here', async () => {
+  details = { ...details, settings: 'not_approved' }
+  await open()
+  await fireEvent.click(await screen.findByRole('button', { name: 'Approve' }))
+  await screen.findByText(/settings have changed/)
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+})
+
+test('says what is within reach', async () => {
+  await open()
+  await fireEvent.click(screen.getByRole('button', { name: /What it can reach/ }))
+  expect(screen.getByText('/tokens/claude')).toBeTruthy()
+  expect(screen.getByText('The internet, and servers on this computer')).toBeTruthy()
+})
+
+test('measures only while it is open', async () => {
+  const { unmount } = await open()
+  await vi.waitFor(() => expect(api.count(`GET ${DETAILS}`)).toBeGreaterThan(1))
+  unmount()
+  vi.useFakeTimers()
+  const before = api.count(`GET ${DETAILS}`)
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(api.count(`GET ${DETAILS}`)).toBe(before)
+  vi.useRealTimers()
+})

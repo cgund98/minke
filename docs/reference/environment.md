@@ -40,9 +40,10 @@ MINKE_CLAUDE_COMMAND=/opt/homebrew/bin/claude
 | --- | --- | --- |
 | `openapi/openapi.json` | The Go routes and `backend/api/v1/` | `make generate` |
 | `frontend/src/api/schema.d.ts` | `openapi/openapi.json` | `make generate` |
+| `backend/internal/adapters/docker/guest/` | `backend/cmd/minke-guest/` | `make guest` |
 | `site/` | `docs/` | `make docs` |
 
-The first two are committed, and the last is not.
+The first two are committed, and the others are not. `make up`, `make dev-api`, and the build of the app make the third by themselves.
 
 ## Verification
 

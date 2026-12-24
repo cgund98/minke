@@ -100,6 +100,16 @@ func TestHealth(t *testing.T) {
 - Claude is `backend/tests/api/fake_claude_test.go`, which does what the first word of a message says, such as `say`, `ask`, or `crash`. The test binary itself acts as the CLI. It writes a transcript as Claude's CLI does, and continues it when a conversation is resumed.
 - Go caches test results and cannot see that a test depends on a binary it built. `startServer` works around that, so always start the server through it.
 
+## Tests with Docker
+
+The tests with real containers are skipped, unless you name an image that you have and that has `git` in it:
+
+```bash
+make test-docker IMAGE=cgundlach13/minke-docker-agent:0.1.0
+```
+
+Run them when you change `backend/internal/adapters/docker/`, `backend/cmd/minke-guest/`, or the sandbox engine. They pull nothing, and remove the containers and images that they make.
+
 ## End-to-end tests
 
 Import `test` and `expect` from `frontend/e2e/test.ts`, not from Playwright.
@@ -126,3 +136,4 @@ No automated test opens the real window. After changing `frontend/src-tauri/`:
 2. Quit the app. The log must end with `stopping` and `stopped`, and no `minke-api` may be left running.
 3. Start it again and kill only `minke-api`. The window must say that the local API stopped, and "Try again" must bring it back.
 4. On the new-session screen, choose **Open Folder** in the project menu. The system's folder picker must open. Cancel it, open it again, and choose a repository.
+5. In a session, open the Environment window. **Open in** must open the worktree in each app that you have, and say so when one is missing. With a server running in a container, its link must open the browser.

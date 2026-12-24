@@ -42,3 +42,18 @@ func TestNothingInASubmoduleIsIgnored(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, ignored)
 }
+
+func TestLookingForIgnoredFilesRunsNothingOfAPlantedRepository(t *testing.T) {
+	trap := newTrap(t)
+	w := withSubmodule(t, true)
+	require.NoError(t, os.Mkdir(filepath.Join(w.Folder, "planted"), 0o700))
+	trap.plant(t, filepath.Join(w.Folder, "planted"), "")
+	trap.plant(t, filepath.Join(w.Folder, "library"), "")
+	require.NoError(t, os.RemoveAll(trap.mark)) // Planting may have run it.
+
+	for _, path := range []string{"planted", "planted/inside.txt", "library", "library/inside.txt"} {
+		_, err := IgnoreChecker{}.Ignored(t.Context(), w, []string{path})
+		require.NoError(t, err)
+		trap.requireNotRun(t, path)
+	}
+}

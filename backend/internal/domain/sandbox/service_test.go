@@ -244,8 +244,38 @@ func TestAnOutageIsNotAStop(t *testing.T) {
 		time.Sleep(2 * probeInterval)
 		assert.Equal(t, PhaseUnavailable, phase(t, service))
 		require.ErrorIs(t, service.Do(t.Context(), "s", CommandStart), ErrOtherInstance)
+		status, err := service.Status("s")
+		require.NoError(t, err)
+		assert.True(t, status.Elsewhere)
 		service.Close(t.Context())
 	})
+}
+
+func TestASandboxOfAnotherDaemonCanBeGivenUp(t *testing.T) {
+	for _, kind := range []CommandKind{CommandRebuild, CommandDelete} {
+		t.Run(string(kind), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w := newWorld("make")
+				service := w.start(t)
+				require.NoError(t, service.Create(t.Context(), "s"))
+				require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+				synctest.Wait()
+				w.runtime.mu.Lock()
+				w.runtime.instance, w.runtime.sandboxes = "two", map[Ref]Facts{}
+				w.runtime.mu.Unlock()
+				require.NoError(t, service.Do(t.Context(), "s", kind))
+				if kind == CommandDelete {
+					assert.Empty(t, w.repository.rows)
+				} else {
+					assert.Equal(t, "two", w.repository.row("s").Instance)
+					assert.Len(t, w.runtime.refs(), 1)
+					assert.Equal(t, []string{"make", "make"}, w.runtime.ran(), "the new one is set up too")
+					require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+				}
+				service.Close(t.Context())
+			})
+		})
+	}
 }
 
 func TestCloseStopsWhatRunsWithinItsTime(t *testing.T) {
@@ -262,6 +292,27 @@ func TestCloseStopsWhatRunsWithinItsTime(t *testing.T) {
 		assert.LessOrEqual(t, time.Since(begin), 3*time.Second)
 		assert.Equal(t, CommandStop, w.repository.row("s").Operation.Kind, "the next start finishes it")
 		require.ErrorIs(t, service.Do(t.Context(), "s", CommandStart), ErrClosing)
+	})
+}
+
+func TestCloseDoesNotWaitForAProgramThatHangsAtItsStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld()
+		service := w.start(t)
+		require.NoError(t, service.Create(t.Context(), "s"))
+		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+		synctest.Wait()
+		before, _ := block("Exec")
+		w.runtime.setBefore(before)
+		started := async(func() error {
+			_, err := service.StartProcess(t.Context(), "s", "p", Command{Args: []string{"claude"}})
+			return err
+		})
+		synctest.Wait()
+		begin := time.Now()
+		service.Close(t.Context())
+		assert.LessOrEqual(t, time.Since(begin), 3*time.Second)
+		require.Error(t, <-started)
 	})
 }
 

@@ -22,7 +22,7 @@ const carryRefs = "refs/minke/carry/"
 
 // canRewrite says whether merge-tree takes --merge-base, which it does since Git 2.40.
 func canRewrite(ctx context.Context, w worktree.Worktree) (bool, error) {
-	out, err := run(ctx, w.Folder, "version")
+	out, err := runIn(ctx, w, "version")
 	if err != nil {
 		return false, refused(err)
 	}
@@ -42,14 +42,14 @@ func parseVersion(out string) (major, minor int) {
 
 // stepWith is step with variables.
 func stepWith(ctx context.Context, w worktree.Worktree, input string, env []string, args ...string) (string, error) {
-	return call{folder: w.Folder, args: append([]string{"-c", stepMark(w)}, args...), input: input, env: env}.run(ctx)
+	return callIn(w, append([]string{"-c", stepMark(w)}, args...)...).with(env...).reading(input).run(ctx)
 }
 
 // merge puts what theirs did since base on top of ours, without touching a file. All three
 // are commits: before Git 2.45 it took no trees. The tree has markers where both changed
 // the same lines, in the files of conflicts.
 func merge(ctx context.Context, w worktree.Worktree, base, ours, theirs string) (tree string, conflicts []string, err error) {
-	out, err := run(ctx, w.Folder, "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--merge-base="+base, ours, theirs)
+	out, err := runIn(ctx, w, "merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", "--merge-base="+base, ours, theirs)
 	var command *commandError
 	if errors.As(err, &command) && command.code == 1 {
 		out, err = command.stdout, nil
@@ -74,7 +74,7 @@ func wrap(ctx context.Context, w worktree.Worktree, tree, message string, parent
 }
 
 func treeOf(ctx context.Context, w worktree.Worktree, commit string) (string, error) {
-	out, err := run(ctx, w.Folder, "rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
+	out, err := runIn(ctx, w, "rev-parse", "--verify", "--end-of-options", commit+"^{tree}")
 	return strings.TrimSpace(out), refused(err)
 }
 
@@ -85,7 +85,7 @@ type oldCommit struct {
 }
 
 func readOldCommit(ctx context.Context, w worktree.Worktree, commit string) (c oldCommit, err error) {
-	out, err := run(ctx, w.Folder, "log", "-1", "--no-show-signature", "--encoding=UTF-8", "--date=raw",
+	out, err := runIn(ctx, w, "log", "-1", "--no-show-signature", "--encoding=UTF-8", "--date=raw",
 		"--format=%H%x00%P%x00%T%x00%an%x00%ae%x00%ad%x00%B", commit, "--")
 	if err != nil {
 		return c, refused(err)
@@ -180,7 +180,7 @@ func rewriteOne(ctx context.Context, w worktree.Worktree, tip string, pick branc
 
 // signsCommits reads a setting that only git commit looks at itself.
 func signsCommits(ctx context.Context, w worktree.Worktree) (bool, error) {
-	out, err := optional(run(ctx, w.Folder, "config", "--type=bool", "--get", "commit.gpgSign"))
+	out, err := optional(runIn(ctx, w, "config", "--type=bool", "--get", "commit.gpgSign"))
 	return out == "true", err
 }
 
@@ -208,11 +208,11 @@ func (Branches) BaseTip(ctx context.Context, w worktree.Worktree, base string) (
 }
 
 func baseTip(ctx context.Context, w worktree.Worktree, base string) (string, error) {
-	local, err := commitOf(ctx, w.Folder, headRefs+base)
+	local, err := commitIn(ctx, w, headRefs+base)
 	if err != nil {
 		return "", err
 	}
-	origin, err := commitOf(ctx, w.Folder, originRefs+base)
+	origin, err := commitIn(ctx, w, originRefs+base)
 	if err != nil || origin == "" || origin == local {
 		return local, err
 	}
@@ -226,7 +226,7 @@ func baseTip(ctx context.Context, w worktree.Worktree, base string) (string, err
 }
 
 func isAncestor(ctx context.Context, w worktree.Worktree, old, young string) (bool, error) {
-	_, err := run(ctx, w.Folder, "merge-base", "--is-ancestor", old, young)
+	_, err := runIn(ctx, w, "merge-base", "--is-ancestor", old, young)
 	var command *commandError
 	if errors.As(err, &command) && command.code == 1 {
 		return false, nil
@@ -358,11 +358,11 @@ func (Branches) FinishCarry(ctx context.Context, w worktree.Worktree, c branch.C
 
 // whereIs returns the commit of the branch, and whether it is checked out.
 func whereIs(ctx context.Context, w worktree.Worktree) (commit string, on bool, err error) {
-	head, err := optional(run(ctx, w.Folder, "symbolic-ref", "--quiet", "HEAD"))
+	head, err := optional(runIn(ctx, w, "symbolic-ref", "--quiet", "HEAD"))
 	if err != nil {
 		return "", false, err
 	}
-	commit, err = commitOf(ctx, w.Folder, headRefs+w.Branch)
+	commit, err = commitIn(ctx, w, headRefs+w.Branch)
 	return commit, head == headRefs+w.Branch, err
 }
 
@@ -442,7 +442,7 @@ func halfWritten(ctx context.Context, w worktree.Worktree, now, after treeEntry)
 	}
 	var contents [2]string
 	for i, entry := range []treeEntry{now, after} {
-		out, err := run(ctx, w.Folder, "cat-file", "blob", entry.hash)
+		out, err := runIn(ctx, w, "cat-file", "blob", entry.hash)
 		if err != nil {
 			return false, refused(err)
 		}
@@ -485,7 +485,7 @@ type treeChange struct {
 }
 
 func diffTrees(ctx context.Context, w worktree.Worktree, from, to string) (changes []treeChange, err error) {
-	out, err := run(ctx, w.Folder, "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", from, to)
+	out, err := runIn(ctx, w, "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", from, to)
 	if err != nil {
 		return nil, refused(err)
 	}
@@ -514,7 +514,7 @@ func checkWay(ctx context.Context, w worktree.Worktree, known string, changes []
 	if len(added) == 0 {
 		return nil
 	}
-	out, err := run(ctx, w.Folder, "ls-tree", "-r", "-z", "--name-only", known)
+	out, err := runIn(ctx, w, "ls-tree", "-r", "-z", "--name-only", known)
 	if err != nil {
 		return refused(err)
 	}

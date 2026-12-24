@@ -33,10 +33,15 @@ Git is asked before the sandbox starts and before each Git step. In between, Min
 | `project_missing` | The repository is not at its path | Put it back, then Check again |
 | `missing` | There is no folder, or an empty one | Restore worktree |
 | `disconnected` | The files are there without their `.git` file, and Git still knows the worktree | Restore worktree |
-| `unrecognized` | Something else is there | Move it away, then Check again |
-| `ready` | Git names this folder as the top of this worktree | |
+| `unrecognized` | Something else is there, or the `.git` file names another place | Move it away, then Check again |
+| `ready` | The `.git` file names this worktree, and Git can use it | |
 
-It is not enough that Git answers. Without its `.git` file, Git finds the project around the worktree, and `git add -A` would stage files there. So Minke and the sandbox set `GIT_CEILING_DIRECTORIES`, which keeps Git from looking above the worktree. That does not help where the path of the project has a colon in it.
+It is not enough that Git answers. Without its `.git` file, Git finds the project around the worktree, and `git add -A` would stage files there. And a `.git` file that somebody changed can lead Git to settings that [start a program](../concepts/security.md#what-an-agent-can-do). So for each command in a worktree, Minke:
+
+1. Reads the `.git` file itself, and refuses when it does not name this worktree as Git would write it. A path through a link does not count, because the link can lead elsewhere later.
+2. Tells Git the worktree's own folder in `GIT_DIR`. Git then does not read the file, also when it changes in between. Hooks see the same `GIT_DIR` as when you commit by hand.
+
+For the agent's own Git, and for hooks, `GIT_CEILING_DIRECTORIES` keeps Git from looking above the worktree. That does not help where the path of the project has a colon in it.
 
 **When a worktree is gone, its sandbox is stopped.** A folder moved to the Trash takes running programs along: the agent would go on writing there. Up to 7 seconds of work can end up in the Trash. For `project_missing` nothing is stopped.
 
@@ -65,7 +70,7 @@ Commits are always safe. **Changes that were neither committed nor staged are lo
 | `discard` | Removes it with its changes |
 | `keep` | Leaves the folder. The only way for `unrecognized` and `project_missing` |
 
-The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. So do changes in a submodule, which count as one file. A repository that Git did not make itself for a submodule [is not entered](branches.md#submodules), and counts as a change. Ignored files do not count, but are deleted. If Git refuses in the last moment, such as for a new file, the folder stays, and only the log says so. The folder is removed in the background; the next start goes on with what was cut off.
+The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. So do changes in a submodule, which count as one file. A repository that Git did not make itself for a submodule [is not entered](branches.md#submodules), and counts as a change. Ignored files do not count, but are deleted. Minke looks once more right before, when nothing runs there any more. If there is something new, the folder stays, and only the log says so. Git itself then looks for nothing, as it would follow the `.git` file for that. The folder is removed in the background; the next start goes on with what was cut off.
 
 Archiving a session leaves its worktree as it is.
 
@@ -93,6 +98,7 @@ Archiving a session leaves its worktree as it is.
 
 - `backend/internal/domain/worktree/` has tests for the conditions, what Restore does, the jobs, and removals that were cut off.
 - `backend/internal/adapters/git/worktrees_test.go` covers the same with a real Git, among it a `kill -9` during the checkout.
+- `backend/internal/adapters/git/git_file_test.go` puts another repository in place of the `.git` file, with settings that start a program, and checks that nothing runs.
 - `backend/tests/api/worktrees_test.go` covers the real API: deleted, restored, refused, and removed worktrees.
 - `frontend/e2e/worktrees.spec.ts` covers the screens.
 - `frontend/src-tauri/src/open_in.rs` has tests for finding an editor and for refused paths, and `frontend/e2e/open-in.spec.ts` covers the menus. That an editor really opens is a [check by hand](../guides/testing.md#the-tauri-shell).

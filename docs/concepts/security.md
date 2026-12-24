@@ -32,7 +32,7 @@ There, what stands between an agent and the computer is the CLI's own rules and 
 
 **Git hooks run on the computer too.** Minke commits and pushes with the project's hooks, and an agent can change those. `.git/hooks` is read-only in a container. But a project can keep its hooks in the worktree, as Husky does, and an agent can edit those. **That is a way out of the container** which is still open. Look at changes to hooks before you commit.
 
-**So does Git itself.** The settings of a repository can name programs, and an agent can make a repository inside of its worktree, or in place of a submodule. Git would start those programs when it looks for changes there. Minke's own Git [never enters such a repository](../reference/branches.md#submodules). Yours does: `git status` in a terminal, an editor that shows changes, and a hook that calls Git. Look for a `.git` that you do not know before you use other tools in a worktree.
+**So does Git itself.** The settings of a repository can name programs, and an agent can make a repository inside of its worktree, or in place of a submodule. Git would start those programs when it looks for changes there. Minke's own Git [never enters such a repository](../reference/branches.md#submodules), and does not follow a worktree's `.git` file that [names another place](../reference/worktrees.md#conditions). Yours does: `git status` in a terminal, an editor that shows changes, and a hook that calls Git. Look for a `.git` that you do not know before you use other tools in a worktree.
 
 The API's token does not reach agents. But on this computer they run as the same user, so nothing keeps them from looking for it.
 

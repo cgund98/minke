@@ -200,22 +200,11 @@ func changedSubmodules(ctx context.Context, at call, modules string) (changed []
 // them, in the worktree's registration, and else "". An agent in a container cannot write
 // there.
 func submoduleRepository(folder, modules string) string {
-	file := filepath.Join(folder, ".git")
-	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+	place := gitFileTarget(folder)
+	if place == "" {
 		return ""
 	}
-	content, err := os.ReadFile(file) //nolint:gosec // Its size is known, and only a path is taken from it.
-	if err != nil {
-		return ""
-	}
-	place, ok := strings.CutPrefix(strings.TrimSpace(string(content)), "gitdir: ")
-	if !ok {
-		return ""
-	}
-	if !filepath.IsAbs(place) {
-		place = filepath.Join(folder, place)
-	}
-	place, err = filepath.EvalSymlinks(place)
+	place, err := filepath.EvalSymlinks(place)
 	if err != nil {
 		return ""
 	}
@@ -248,11 +237,11 @@ func (Worktrees) CountLosses(ctx context.Context, w worktree.Worktree) (losses w
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	modules := filepath.Join(w.Registration, "modules")
-	files, err := changedFiles(ctx, call{folder: w.Folder})
+	files, err := changedFiles(ctx, callIn(w))
 	if err != nil {
 		return losses, refused(err)
 	}
-	submodules, err := changedSubmodules(ctx, call{folder: w.Folder}, modules)
+	submodules, err := changedSubmodules(ctx, callIn(w), modules)
 	if err != nil {
 		return losses, refused(err)
 	}
@@ -278,7 +267,7 @@ func (Worktrees) CountLosses(ctx context.Context, w worktree.Worktree) (losses w
 	if len(setAside) > 0 && operationIn(w) {
 		tip = headRefs + w.Branch // What the paused rebase has made are copies.
 	}
-	out, err := run(ctx, w.Folder, "rev-list", "--count", tip, "--not", "--branches", "--tags", "--remotes")
+	out, err := runIn(ctx, w, "rev-list", "--count", tip, "--not", "--branches", "--tags", "--remotes")
 	if err != nil {
 		return losses, refused(err)
 	}
@@ -323,12 +312,12 @@ func countSubmoduleCommits(ctx context.Context, modules string) (count int, err 
 
 // anyGitlinks looks in the index and in commits.
 func anyGitlinks(ctx context.Context, w worktree.Worktree, commits []string) (bool, error) {
-	links, _, err := listGitlinks(ctx, call{folder: w.Folder})
+	links, _, err := listGitlinks(ctx, callIn(w))
 	if err != nil || len(links) > 0 {
 		return len(links) > 0, err
 	}
 	for _, commit := range commits {
-		out, err := run(ctx, w.Folder, "ls-tree", "-r", "-z", commit)
+		out, err := runIn(ctx, w, "ls-tree", "-r", "-z", commit)
 		if err != nil || strings.HasPrefix(out, gitlinkMode+" ") || strings.Contains(out, "\x00"+gitlinkMode+" ") {
 			return err == nil, err
 		}

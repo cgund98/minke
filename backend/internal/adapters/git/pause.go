@@ -37,7 +37,7 @@ func (b Branches) SetAside(ctx context.Context, w worktree.Worktree) (string, er
 		return "", err
 	}
 	defer index.remove()
-	head, err := commitOf(ctx, w.Folder, "HEAD")
+	head, err := commitIn(ctx, w, "HEAD")
 	if err != nil {
 		return "", err
 	}
@@ -156,7 +156,7 @@ func todoOf(ctx context.Context, w worktree.Worktree, onto string, picks []branc
 
 // ContinueRebase takes the files as they are for the result.
 func (Branches) ContinueRebase(ctx context.Context, w worktree.Worktree, setAside string) error {
-	at, err := commitOf(ctx, w.Folder, "REBASE_HEAD")
+	at, err := commitIn(ctx, w, "REBASE_HEAD")
 	if err != nil {
 		return err
 	}
@@ -168,7 +168,7 @@ func (Branches) ContinueRebase(ctx context.Context, w worktree.Worktree, setAsid
 	if !errors.As(err, &command) {
 		return err
 	}
-	now, commitErr := commitOf(ctx, w.Folder, "REBASE_HEAD")
+	now, commitErr := commitIn(ctx, w, "REBASE_HEAD")
 	if commitErr != nil {
 		return commitErr
 	}
@@ -264,7 +264,7 @@ func ignoredBy(ctx context.Context, w worktree.Worktree, commit string, paths []
 	if len(paths) == 0 {
 		return nil, nil //nolint:nilnil // None is an answer.
 	}
-	out, err := run(ctx, w.Folder, "ls-tree", "-r", "-z", "--full-tree", "--name-only", commit)
+	out, err := runIn(ctx, w, "ls-tree", "-r", "-z", "--full-tree", "--name-only", commit)
 	if err != nil {
 		return nil, refused(err)
 	}
@@ -277,7 +277,7 @@ func ignoredBy(ctx context.Context, w worktree.Worktree, commit string, paths []
 		if filepath.Base(path) != ".gitignore" {
 			continue
 		}
-		rules, err := run(ctx, w.Folder, "cat-file", "blob", commit+":"+path)
+		rules, err := runIn(ctx, w, "cat-file", "blob", commit+":"+path)
 		if err != nil {
 			return nil, refused(err)
 		}
@@ -344,7 +344,7 @@ func (Branches) PutBack(ctx context.Context, w worktree.Worktree, setAside strin
 		merged, before, mine := found[0], found[1], found[2]
 		marked := false
 		if merged.isFile() {
-			content, err := run(ctx, w.Folder, "cat-file", "blob", merged.hash)
+			content, err := runIn(ctx, w, "cat-file", "blob", merged.hash)
 			if err != nil {
 				return back, refused(err)
 			}
@@ -371,7 +371,7 @@ func (Branches) PutBack(ctx context.Context, w worktree.Worktree, setAside strin
 }
 
 func entryAt(ctx context.Context, w worktree.Worktree, tree, path string) (treeEntry, error) {
-	out, err := run(ctx, w.Folder, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", tree, "--", path)
+	out, err := runIn(ctx, w, "--literal-pathspecs", "ls-tree", "-z", "--full-tree", tree, "--", path)
 	fields := strings.Fields(out)
 	if err != nil || len(fields) < 3 || fields[1] == "tree" {
 		return treeEntry{}, refused(err)
@@ -410,7 +410,7 @@ func (Branches) PausedAt(ctx context.Context, w worktree.Worktree, head string, 
 	if !rebaseFrom(w, head) {
 		return nil, nil //nolint:nilnil // None is an answer.
 	}
-	commit, err := commitOf(ctx, w.Folder, "REBASE_HEAD")
+	commit, err := commitIn(ctx, w, "REBASE_HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -455,7 +455,7 @@ var (
 )
 
 func unmergedIn(ctx context.Context, w worktree.Worktree) ([]string, error) {
-	paths, _, err := listUnmerged(ctx, call{folder: w.Folder})
+	paths, _, err := listUnmerged(ctx, callIn(w))
 	return paths, refused(err)
 }
 

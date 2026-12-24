@@ -21,7 +21,7 @@ func (IgnoreChecker) Ignored(ctx context.Context, w worktree.Worktree, paths []s
 	for _, path := range paths {
 		input.WriteString("./" + path + "\x00") // A name such as ":a" has a meaning for Git.
 	}
-	out, err := call{folder: w.Folder, args: []string{"check-ignore", "-z", "--stdin"}, input: input.String()}.run(ctx)
+	out, err := callIn(w, "check-ignore", "-z", "--stdin").reading(input.String()).run(ctx)
 	if isRefusal(err) {
 		return nil, nil //nolint:nilerr // It ignores none of them, or they are in a submodule.
 	}

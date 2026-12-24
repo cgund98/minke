@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { DropdownMenu } from 'bits-ui'
   import { readFile } from '../../mock/files'
+  import { SAMPLE_APPS } from '../../mock/sandbox'
   import type { SampleSession } from '../../state/types'
+  import OpenInItems from '../open-in/OpenInItems.svelte'
   import FileWindow from './FileWindow.svelte'
   import { MISSING } from './windows'
 
@@ -19,13 +20,7 @@
   instead={file.kind === 'missing' ? MISSING : "This file's contents are not in the sample data."}
 >
   {#snippet actions()}
-    <DropdownMenu.Group>
-      <DropdownMenu.GroupHeading class="group">Open in</DropdownMenu.GroupHeading>
-      <!-- These need a real worktree. -->
-      {#each ['VS Code', 'Zed', 'Finder'] as app (app)}
-        <DropdownMenu.Item class="item">{app}</DropdownMenu.Item>
-      {/each}
-    </DropdownMenu.Group>
-    <DropdownMenu.Separator class="separator" />
+    <!-- These need a real worktree. -->
+    <OpenInItems apps={SAMPLE_APPS} onopen={() => {}} />
   {/snippet}
 </FileWindow>

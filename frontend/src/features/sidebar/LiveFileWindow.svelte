@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { installedApps } from '../../state/installed-apps.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
+  import OpenInItems from '../open-in/OpenInItems.svelte'
   import FileWindow from './FileWindow.svelte'
   import PictureWindow from './PictureWindow.svelte'
   import { insteadOf, textOf } from './windows'
@@ -23,7 +25,15 @@
       ? `${session.info.folder}/${path}`
       : undefined
   )
+  /** The menu has Finder already. */
+  const editors = $derived(installedApps.ids.filter((app) => app !== 'finder'))
 </script>
+
+{#snippet actions()}
+  {#if inFinder}
+    <OpenInItems apps={editors} onopen={(app) => void session.openIn(app, path)} />
+  {/if}
+{/snippet}
 
 {#if view?.kind === 'image' && inFinder}
   <PictureWindow
@@ -31,6 +41,7 @@
     id="file:{path}"
     {path}
     {inFinder}
+    {actions}
     version={view.version}
     load={() => session.worktreePicture(path)}
   />
@@ -40,6 +51,7 @@
     branch={session.branch}
     {path}
     {inFinder}
+    {actions}
     onproblem={(problem) => (session.problem = problem)}
     file={textOf(view)}
     instead={insteadOf(view) || live.problem || 'Loading…'}

@@ -5,9 +5,10 @@
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import type { Port } from '../../state/environment.svelte'
+  import { APP_NAMES, type AppId } from '../../state/installed-apps.svelte'
   import type { Sidebar } from '../../state/sidebar.svelte'
   import Copyable from './Copyable.svelte'
-  import { APPS, type Act, type App, type EnvironmentAbout, type SetupStep } from './environment'
+  import type { Act, EnvironmentAbout, SetupStep } from './environment'
   import WindowBody from './WindowBody.svelte'
 
   interface Props {
@@ -27,8 +28,9 @@
     ports: Port[]
     onfix: () => void
     onact: (act: Act) => void
-    /** Opens the worktree in an app. Without it, there is no menu. */
-    onopen?: (app: App) => void
+    /** The apps that can open the worktree. Without any, there is no menu. */
+    apps: readonly AppId[]
+    onopen: (app: AppId) => void
     /** Opens a server. Without it, the browser follows the link. */
     onport?: (outside: number) => void
     /** What the person has to know or decide first. */
@@ -49,6 +51,7 @@
     problem,
     path,
     ports,
+    apps,
     onfix,
     onact,
     onopen,
@@ -120,16 +123,16 @@
       <h3>Worktree</h3>
       <div class="path">
         <Copyable text={path} what="worktree path" />
-        {#if onopen}
+        {#if apps.length}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger class="trigger">
               Open in <Icon name="down" size={12} />
             </DropdownMenu.Trigger>
             <DropdownMenu.Portal>
               <DropdownMenu.Content class="popover" style="width: 160px" align="end" sideOffset={4}>
-                {#each APPS as app (app)}
+                {#each apps as app (app)}
                   <DropdownMenu.Item class="item" onSelect={() => onopen(app)}>
-                    {app}
+                    {APP_NAMES[app]}
                   </DropdownMenu.Item>
                 {/each}
               </DropdownMenu.Content>

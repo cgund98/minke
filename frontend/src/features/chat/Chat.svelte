@@ -3,12 +3,14 @@
   import { onMount } from 'svelte'
   import type { Call } from '../../state/calls'
   import type { FilePlace } from '../../state/file-links'
+  import { installedApps } from '../../state/installed-apps.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
   import { attachmentWindow, type WindowId } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
   import { issueWords, stoppedBy } from '../../state/session-error'
   import IconButton from '../../components/ui/IconButton.svelte'
+  import OpenInItems from '../open-in/OpenInItems.svelte'
   import Composer from '../composer/Composer.svelte'
   import DropTarget from '../composer/DropTarget.svelte'
   import Conversation from './Conversation.svelte'
@@ -94,12 +96,19 @@
 
   onMount(() => {
     composer?.focus()
+    void installedApps.refresh()
     return workspace.show(session)
   })
 </script>
 
-<!-- Something else, such as a terminal or the review host, may have changed the branch. -->
-<svelte:window onfocus={() => session.readBranch(true)} />
+<!-- Something else, such as a terminal or the review host, may have changed the branch, and the
+     person may have installed an editor. -->
+<svelte:window
+  onfocus={() => {
+    session.readBranch(true)
+    void installedApps.refresh()
+  }}
+/>
 
 <SessionBar
   {workspace}
@@ -110,6 +119,9 @@
   onasking={() => (session.losses = undefined)}
 >
   {#snippet places()}
+    {#if session.worktree.condition === 'ready'}
+      <OpenInItems apps={installedApps.ids} onopen={(app) => void session.openIn(app)} />
+    {/if}
     <DropdownMenu.Item
       class="item"
       onSelect={() => void navigator.clipboard.writeText(session.info.folder)}

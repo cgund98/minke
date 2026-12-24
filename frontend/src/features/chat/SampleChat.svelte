@@ -6,6 +6,8 @@
   import type { WindowId } from '../../state/sidebar.svelte'
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
+  import { SAMPLE_APPS } from '../../mock/sandbox'
+  import OpenInItems from '../open-in/OpenInItems.svelte'
   import Composer from '../composer/Composer.svelte'
   import DropTarget from '../composer/DropTarget.svelte'
   import Conversation from './Conversation.svelte'
@@ -66,14 +68,8 @@
 
 <SessionBar {workspace} {session} {onarchive} {ondelete}>
   {#snippet places()}
-    <DropdownMenu.Group>
-      <DropdownMenu.GroupHeading class="group">Open in</DropdownMenu.GroupHeading>
-      <!-- These, and copying the path, need a real worktree. -->
-      {#each ['VS Code', 'Zed', 'Finder'] as app (app)}
-        <DropdownMenu.Item class="item">{app}</DropdownMenu.Item>
-      {/each}
-    </DropdownMenu.Group>
-    <DropdownMenu.Separator class="separator" />
+    <!-- These, and copying the path, need a real worktree. -->
+    <OpenInItems apps={SAMPLE_APPS} onopen={() => {}} />
     <DropdownMenu.Item class="item">Copy worktree path</DropdownMenu.Item>
   {/snippet}
   {#snippet consequences()}

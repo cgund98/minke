@@ -32,6 +32,10 @@ export class Shell {
   readonly sandboxDefaults: string
   /** In place of the person's own, which is used when none is named. */
   readonly claudeToken: string
+  /** The apps that can open a worktree. */
+  apps = ['zed', 'finder']
+  /** Why opening something in one of them fails. */
+  cannotOpen = ''
   /** What was opened in other apps: the arguments of the commands. */
   readonly opened: unknown[] = []
   /** The pages that were opened in the person's browser. */
@@ -178,7 +182,12 @@ export class Shell {
         return {}
       case 'choose_folder':
         return { value: this.foldersToChoose.shift() ?? null }
-      case 'open_folder':
+      case 'installed_apps':
+        return { value: this.apps }
+      case 'open_in':
+        if (this.cannotOpen) return { error: this.cannotOpen }
+        this.opened.push(args)
+        return {}
       case 'show_in_finder':
       case 'open_server':
         this.opened.push(args)

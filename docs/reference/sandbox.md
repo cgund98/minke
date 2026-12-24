@@ -112,7 +112,7 @@ A program that listens in a container, such as a development server, is reached 
 
 It is in the sidebar, and the button in the top bar that names the sandbox opens it. It shows the state, the [commands](#commands), a failed setup with the end of its output, servers as links, and what is measured. Settings that were edited can be [approved](sandbox-config.md#approval) there too. For a session without a container, it says that every file of the user is within reach. Stop and Restart ask first while Claude works, and Rebuild always does.
 
-The state follows the event [`minke.sandbox.v1.changed`](events.md#event-types). The rest is read every 3 seconds while the window is open. "Open in" starts VS Code, Zed, or Finder, and is there only in the desktop app.
+The state follows the event [`minke.sandbox.v1.changed`](events.md#event-types). The rest is read every 3 seconds while the window is open. "Open in" [starts an editor or Finder](worktrees.md#open-in-another-app) with the worktree.
 
 ## How it recovers
 

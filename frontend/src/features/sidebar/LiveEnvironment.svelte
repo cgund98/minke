@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import Button from '../../components/ui/Button.svelte'
-  import { canOpenApps, openFolder, openServer } from '../../infra/shell'
+  import { canOpenApps, openIn, openServer } from '../../infra/shell'
+  import { installedApps } from '../../state/installed-apps.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
   import { doing } from '../../state/live-environment.svelte'
@@ -11,7 +12,7 @@
   import Blank from './Blank.svelte'
   import Copyable from './Copyable.svelte'
   import Environment from './Environment.svelte'
-  import type { Act, App, EnvironmentAbout, SetupStep } from './environment'
+  import type { Act, EnvironmentAbout, SetupStep } from './environment'
   import Facts from './Facts.svelte'
   import Fold from './Fold.svelte'
 
@@ -144,8 +145,6 @@
     await readConfig()
   }
 
-  const APP_IDS = { 'VS Code': 'vscode', Zed: 'zed', Finder: 'finder' } as const
-
   async function open(action: Promise<void>) {
     environment.problem = ''
     try {
@@ -199,9 +198,8 @@
         sandbox.elsewhere ? 'rebuild' : phase === 'unavailable' ? 'start' : 'retry'
       )}
     onact={act}
-    onopen={canOpenApps() && session.worktree.condition === 'ready'
-      ? (app: App) => void open(openFolder(session.info.folder, APP_IDS[app]))
-      : undefined}
+    apps={session.worktree.condition === 'ready' ? installedApps.ids : []}
+    onopen={(app) => void open(openIn(app, session.info.folder))}
     onport={canOpenApps() ? (port) => void open(openServer(port)) : undefined}
   >
     {#snippet notice()}

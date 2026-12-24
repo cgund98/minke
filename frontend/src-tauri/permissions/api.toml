@@ -10,8 +10,8 @@ commands.allow = ["choose_folder"]
 
 [[permission]]
 identifier = "allow-open"
-description = "Open a folder in an editor or in Finder, show a file in Finder, and open a port of this computer in the browser."
-commands.allow = ["open_folder", "show_in_finder", "open_server"]
+description = "See which editors are installed, open a worktree or a file in one or in Finder, show a file in Finder, and open a port of this computer in the browser."
+commands.allow = ["installed_apps", "open_in", "show_in_finder", "open_server"]
 
 [[permission]]
 identifier = "allow-open-in-browser"

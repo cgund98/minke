@@ -2,6 +2,7 @@ import { untrack } from 'svelte'
 import type { ApiClient } from '../api/client'
 import type { Schemas } from '../api/events'
 import { answerOf, type Answer } from '../api/request'
+import { openIn, type AppId } from '../infra/shell'
 import { Activity, type SubagentWork } from './activity.svelte'
 import { callFrom, type Call, type CallDetail } from './calls'
 import { callGroupsIn, messagesFrom } from './chat-messages'
@@ -402,6 +403,16 @@ export class LiveSession implements Session {
         body: { model, effort }
       })
     )
+  }
+
+  /** Opens the worktree, or a file in it, in another app. */
+  async openIn(app: AppId, file?: string): Promise<void> {
+    this.problem = ''
+    try {
+      await openIn(app, this.info.folder, file)
+    } catch (error) {
+      this.problem = String(error)
+    }
   }
 
   /** Changes the name, or moves the session to or from the archive. Returns the problem. */

@@ -46,6 +46,8 @@ The window can ask for any [file](../reference/files.md) of a worktree by its pa
 
 So the API opens files through Go's `os.Root`, which the system holds to one folder. It refuses `..`, full paths, and links that lead outside. Checking the text of a path would miss the links. A link with a full path is refused even if it leads back inside.
 
+The shell checks too, before it [opens a file in an editor](../reference/worktrees.md#open-in-another-app): it follows every link, and refuses a file that is not in the worktree.
+
 A picture in what Claude writes is drawn only if it is in the worktree. One on the web stays a link: loading it would send its address, in which an agent could put anything, without a click.
 
 Text of a file never becomes markup. The Markdown parser returns data, and the page that shows it also holds the API's token.

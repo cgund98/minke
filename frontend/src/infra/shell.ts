@@ -35,14 +35,25 @@ export async function chooseFolder(): Promise<string | undefined> {
   return (await invoke<string | null>('choose_folder')) ?? undefined
 }
 
-/** Whether openFolder, showInFinder, and openServer work. A browser cannot start apps. */
+/** The apps that can open a worktree, by the names that the shell has for them. */
+export type AppId = 'vscode' | 'vscode-insiders' | 'cursor' | 'zed' | 'finder'
+
+/** Whether openIn, showInFinder, and openServer work. A browser cannot start apps. */
 export function canOpenApps(): boolean {
   return isTauri()
 }
 
-/** Opens a folder in an app. Rejects with a sentence, such as when the app is missing. */
-export async function openFolder(path: string, app: 'vscode' | 'zed' | 'finder'): Promise<void> {
-  await invoke('open_folder', { path, app })
+/** Which of the apps are on this computer, in the order of a menu. */
+export async function installedApps(): Promise<AppId[]> {
+  return isTauri() ? invoke<AppId[]>('installed_apps') : []
+}
+
+/**
+ * Opens a folder in an app, or a file of that folder. Rejects with a sentence, such as when the app
+ * is missing.
+ */
+export async function openIn(app: AppId, folder: string, file?: string): Promise<void> {
+  await invoke('open_in', { app, folder, file })
 }
 
 /** Shows a file in Finder, without opening it. Rejects with a sentence. */

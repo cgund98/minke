@@ -69,11 +69,32 @@ The UI sends `discard` only for exactly the losses that its dialog has named. Co
 
 Archiving a session leaves its worktree as it is.
 
+## Open in another app
+
+**Open in** starts another app with the worktree. It is in the session menu and in the [Environment window](sandbox.md#the-environment-window), while the worktree is `ready`. The [menu of a file](files.md#actions) opens that file in an editor, in the window of its worktree. All of them work only in the desktop app: a browser cannot start apps. There, both menus show a grayed-out item instead, and the Environment window shows nothing.
+
+| App | Found by |
+| --- | --- |
+| VS Code, VS Code Insiders, Cursor, Zed | The app in `/Applications` or `~/Applications` |
+| Finder | Always there. It shows the worktree in the folder around it |
+
+- Settings, under General, has a switch for each app that is installed. The menus leave out those that are off. All are on at first, also one that is installed later. This is remembered on this computer. "Show in Finder" in the menu of a file always stays.
+- The menus list only what is installed. Minke looks when a session is shown and when its window gets the focus.
+- An editor is started through the program inside its app, such as `code`, so its shell command does not have to be installed.
+- Minke does not ask Spotlight for apps elsewhere. It would also find an app in a repository that only pretends to be an editor, and Minke would run it outside of the sandbox.
+- VS Code, its Insiders version, and Cursor do not get a `.code-workspace` file: they would load the folders that it names, which can be outside of the worktree.
+- An editor that stops with an error within 10 seconds could not be opened, and the chat says so. The Environment window shows its own errors.
+- The shell refuses a file that is not in the worktree, or a link that leads out of it.
+- An editor runs outside of the sandbox. [Security](../concepts/security.md#what-an-agent-can-do) says what that means for a worktree that an agent has changed.
+
+`frontend/src-tauri/src/open_in.rs` does this.
+
 ## Verification
 
 - `backend/internal/domain/worktree/` has tests for the conditions, what Restore does, the jobs, and removals that were cut off.
 - `backend/internal/adapters/git/worktrees_test.go` covers the same with a real Git, among it a `kill -9` during the checkout.
 - `backend/tests/api/worktrees_test.go` covers the real API: deleted, restored, refused, and removed worktrees.
 - `frontend/e2e/worktrees.spec.ts` covers the screens.
+- `frontend/src-tauri/src/open_in.rs` has tests for finding an editor and for refused paths, and `frontend/e2e/open-in.spec.ts` covers the menus. That an editor really opens is a [check by hand](../guides/testing.md#the-tauri-shell).
 - Tried by hand with Claude Code: a conversation goes on after its worktree was moved away and restored.
 - Not covered: submodules except in a deletion and [in commits](branches.md#submodules), Git LFS, the Trash of the Finder itself, and a project that is moved for good.

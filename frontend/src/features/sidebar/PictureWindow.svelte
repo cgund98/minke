@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ToggleGroup } from 'bits-ui'
-  import { onMount, untrack } from 'svelte'
+  import { onMount, untrack, type Snippet } from 'svelte'
   import BlobImage from '../../components/ui/BlobImage.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import { keepTrying, NOT_LOADED, type PictureAnswer } from '../../components/ui/picture-loading'
@@ -25,9 +25,11 @@
     /** Another one when the picture has changed. */
     version: string
     load: () => Promise<PictureAnswer>
+    /** Menu items above the others. */
+    actions?: Snippet
   }
 
-  let { session, id, path, copied = path, inFinder, version, load }: Props = $props()
+  let { session, id, path, copied = path, inFinder, version, load, actions }: Props = $props()
 
   /** Kept in `toggled`, so that it goes for every picture of the session. */
   const FULL = 'full-size'
@@ -105,7 +107,12 @@
         />
       {/each}
     {/if}
-    <FileMenu path={copied} {inFinder} onproblem={(problem) => (session.problem = problem)} />
+    <FileMenu
+      path={copied}
+      {inFinder}
+      onproblem={(problem) => (session.problem = problem)}
+      {actions}
+    />
   {/snippet}
 </WindowBar>
 

@@ -13,6 +13,3 @@ export interface SetupStep {
 }
 
 export type Act = 'Stop' | 'Restart' | 'Rebuild'
-
-export const APPS = ['VS Code', 'Zed', 'Finder'] as const
-export type App = (typeof APPS)[number]

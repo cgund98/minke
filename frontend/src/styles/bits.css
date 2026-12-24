@@ -61,6 +61,11 @@
   color: var(--text);
 }
 
+.item[data-disabled] {
+  color: var(--muted);
+  cursor: default;
+}
+
 .item.danger {
   color: var(--error);
 }
@@ -160,4 +165,31 @@
 
 .trigger svg {
   color: var(--muted);
+}
+
+/* Something that is on or off, and changes at once */
+.switch {
+  flex: none;
+  width: 30px;
+  height: 18px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--input-line);
+}
+
+.switch > span {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--soft);
+}
+
+.switch[data-state='checked'] {
+  background: var(--button);
+}
+
+.switch[data-state='checked'] > span {
+  background: var(--button-text);
+  transform: translateX(12px);
 }

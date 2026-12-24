@@ -2,6 +2,7 @@
 //! Go API that runs beside it. Projects, sessions, and git belong to the API.
 
 mod commands;
+mod open_in;
 mod sidecar;
 
 use tauri::{Manager, RunEvent};
@@ -15,10 +16,11 @@ pub fn run() {
             commands::api_connection,
             commands::restart_api,
             commands::choose_folder,
-            commands::open_folder,
             commands::show_in_finder,
             commands::open_server,
-            commands::open_in_browser
+            commands::open_in_browser,
+            open_in::installed_apps,
+            open_in::open_in
         ])
         .setup(|app| {
             sidecar::start(app.handle());

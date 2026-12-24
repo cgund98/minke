@@ -66,7 +66,7 @@ In a Markdown file, links start in the folder of that file, or at the top with a
 
 ## Actions
 
-The menu of a file's window copies its path. In the desktop app it also shows the file in Finder. Minke does not open files in other apps: an agent may have made one, and opening could run it.
+The menu of a file's window copies its path. In the desktop app it also shows the file in Finder, and opens a file of the worktree [in an editor](worktrees.md#open-in-another-app), unless it is `missing` or `unreadable`. Minke never opens a file in the app that the system has for it: an agent may have made the file, and opening could run it.
 
 ## Markdown
 

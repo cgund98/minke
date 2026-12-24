@@ -1,8 +1,12 @@
 // Stands in for the containers and VMs. Names, runtimes, limits, and logs are made up.
+import type { AppId } from '../state/installed-apps.svelte'
 import type { Environment } from '../state/environment.svelte'
 import type { SampleSession } from '../state/types'
 
 export const START_MS = 1_400
+
+/** The apps on the made-up computer. */
+export const SAMPLE_APPS: readonly AppId[] = ['vscode', 'zed', 'finder']
 
 export interface Facts {
   name: string

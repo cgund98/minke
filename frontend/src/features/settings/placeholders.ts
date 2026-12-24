@@ -37,7 +37,6 @@ export const SECTIONS: Section[] = [
     title: 'General',
     rows: [
       { label: 'Text size', value: 'Medium' },
-      { label: 'Open files in', value: 'Zed' },
       {
         label: 'Notify me when a session needs me',
         value: 'On',

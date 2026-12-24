@@ -138,6 +138,6 @@ No automated test opens the real window. After changing `frontend/src-tauri/`:
 2. Quit the app. The log must end with `stopping` and `stopped`, and no `minke-api` may be left running.
 3. Start it again and kill only `minke-api`. The window must say that the local API stopped, and "Try again" must bring it back.
 4. On the new-session screen, choose **Open Folder** in the project menu. The system's folder picker must open. Cancel it, open it again, and choose a repository.
-5. In a session, open the Environment window. **Open in** must open the worktree in each app that you have, and say so when one is missing. With a server running in a container, its link must open the browser.
+5. In a session, **Open in** in the session menu must list the editors that you have, and open the worktree in each. In the menu of a file, it must open that file in the same window of the editor. In the Environment window, it must list the same. With a server running in a container, its link must open the browser.
 6. Drop a file from the file manager on a chat, and on the new-session screen. It must wait under the message box. Dropped on the navbar, it must do nothing. Then drag a tab of the sidebar to another place.
 7. Choose **Show in Finder** in the menu of a file's window. Finder selects the file and does not open it.

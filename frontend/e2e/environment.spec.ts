@@ -19,7 +19,7 @@ test('the environment says where Claude works, and stops and starts it', async (
   await page.getByRole('button', { name: 'Open in' }).click()
   await page.getByRole('menuitem', { name: 'Zed' }).click()
   const folder = `${repository}/.minke/worktrees/first`
-  await expect.poll(() => shell.opened).toEqual([{ path: folder, app: 'zed' }])
+  await expect.poll(() => shell.opened).toEqual([{ app: 'zed', folder }])
 
   await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect(status).toContainText('Sandbox stopped')

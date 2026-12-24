@@ -1,6 +1,6 @@
 <script lang="ts">
   import Button from '../../components/ui/Button.svelte'
-  import { factsOf, SETUP_LOG } from '../../mock/sandbox'
+  import { factsOf, SAMPLE_APPS, SETUP_LOG } from '../../mock/sandbox'
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import Copyable from './Copyable.svelte'
@@ -94,6 +94,7 @@
   log={condition === 'failed' ? SETUP_LOG : undefined}
   path={facts.path}
   ports={environment.ports}
+  apps={SAMPLE_APPS}
   onfix={() => workspace.startSandbox(session, condition === 'offline' ? 'Checking' : 'Starting')}
   onact={act}
   onopen={() => {

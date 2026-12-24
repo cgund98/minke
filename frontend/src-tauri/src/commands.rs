@@ -47,27 +47,6 @@ pub async fn choose_folder(window: WebviewWindow) -> Result<Option<String>, Stri
     }
 }
 
-/// An app that can open a worktree.
-#[derive(Clone, Copy, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FolderApp {
-    VsCode,
-    Zed,
-    Finder,
-}
-
-/// Opens a folder in an app.
-#[tauri::command]
-pub async fn open_folder(path: String, app: FolderApp) -> Result<(), String> {
-    let arguments = folder_arguments(&path, app)?;
-    let problem = match app {
-        FolderApp::VsCode => "VS Code could not be opened. Is it installed?",
-        FolderApp::Zed => "Zed could not be opened. Is it installed?",
-        FolderApp::Finder => "Finder could not show the folder.",
-    };
-    open(&arguments, problem)
-}
-
 /// Shows a file in Finder. It does not open the file: an agent may have made it, and opening could
 /// run it.
 #[tauri::command]
@@ -89,19 +68,6 @@ pub async fn open_server(port: u16) -> Result<(), String> {
         &[&format!("http://localhost:{port}")],
         "The browser could not be opened.",
     )
-}
-
-/// The arguments for `open`. Finder shows the folder instead of opening it, because opening
-/// one whose name ends in `.app` would run it.
-fn folder_arguments(path: &str, app: FolderApp) -> Result<Vec<&str>, String> {
-    if !Path::new(path).is_absolute() || !Path::new(path).is_dir() {
-        return Err("The folder is not there.".to_owned());
-    }
-    Ok(match app {
-        FolderApp::VsCode => vec!["-a", "Visual Studio Code", path],
-        FolderApp::Zed => vec!["-a", "Zed", path],
-        FolderApp::Finder => vec!["-R", path],
-    })
 }
 
 fn open(arguments: &[&str], problem: &str) -> Result<(), String> {
@@ -130,39 +96,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_folders_that_are_there_are_opened() {
-        let folder = std::env::temp_dir();
-        let folder = folder.to_str().unwrap();
-        assert_eq!(
-            folder_arguments(folder, FolderApp::Finder).unwrap(),
-            ["-R", folder]
-        );
-        assert_eq!(
-            folder_arguments(folder, FolderApp::Zed).unwrap(),
-            ["-a", "Zed", folder]
-        );
-        for wrong in ["-a", "tmp", "/minke-test/none", "https://example.com"] {
-            assert!(
-                folder_arguments(wrong, FolderApp::VsCode).is_err(),
-                "{wrong}"
-            );
-        }
-    }
-
-    #[test]
     fn only_files_that_are_there_are_shown() {
         let program = std::env::current_exe().unwrap();
         let program = program.to_str().unwrap();
         assert_eq!(finder_arguments(program).unwrap(), ["-R", program]);
         for wrong in ["-a", "/", "/minke-test/none", "https://example.com"] {
             assert!(finder_arguments(wrong).is_err(), "{wrong}");
-        }
-    }
-
-    #[test]
-    fn apps_have_the_names_that_the_page_uses() {
-        for name in ["vscode", "zed", "finder"] {
-            assert!(serde_json::from_str::<FolderApp>(&format!("\"{name}\"")).is_ok());
         }
     }
 

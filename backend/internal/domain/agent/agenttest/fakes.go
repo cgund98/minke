@@ -482,6 +482,19 @@ func (h *history) FullEntries(_ context.Context, key string) ([]agent.Entry, err
 	return nil, agent.ErrNoEntry
 }
 
+func (h *history) SubagentEntries(context.Context, string, bool) ([]agent.Entry, error) {
+	return nil, nil
+}
+
+func (h *history) FindCalls(_ context.Context, text string) (places []agent.CallPlace, err error) {
+	h.cli.mu.Lock()
+	defer h.cli.mu.Unlock()
+	for _, id := range agent.CallsContaining(h.cli.Saved, text) {
+		places = append(places, agent.CallPlace{Key: id})
+	}
+	return places, nil
+}
+
 func (h *history) Search(_ context.Context, words []string, limit int) (found []agent.Entry, err error) {
 	h.cli.mu.Lock()
 	defer h.cli.mu.Unlock()

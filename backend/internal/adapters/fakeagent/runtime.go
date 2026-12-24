@@ -5,6 +5,7 @@
 //	write …   has the rest as text that it is still writing, until it is interrupted
 //	ask       asks for approval to run a command, then says "Done"
 //	question  asks a question, then says what was chosen
+//	work      reads, edits, runs tests that fail and then pass, asks a subagent, and says "Worked"
 //	hang      works until it is interrupted
 //	busy      fails because the model's servers are busy
 //	limit     fails because of a usage limit, which ends in an hour

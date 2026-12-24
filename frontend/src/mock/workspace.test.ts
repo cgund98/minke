@@ -137,7 +137,7 @@ test('stopping the sandbox stops Claude', () => {
   workspace.stopSandbox(session)
 
   expect(session.environment.condition).toBe('stopped')
-  expect(session.state).toMatchObject({ kind: 'uncommitted', files: 3 })
+  expect(session.state).toMatchObject({ kind: 'uncommitted', files: 19 })
 })
 
 test('the navbar keeps the most recent sessions, and any that is running or open', () => {

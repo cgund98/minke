@@ -77,6 +77,36 @@ func (s *Service) FullItem(ctx context.Context, id, key string) (agent.ChatItem,
 	return readFullItem(ctx, history, key)
 }
 
+// SubagentCalls returns the calls that the subagent of a call has made so far, and what
+// it has said since the last one.
+func (s *Service) SubagentCalls(ctx context.Context, id, callKey string) (calls []agent.ChatItem, said string, err error) {
+	history, err := s.historyOf(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	return readSubagentCalls(ctx, history, callKey)
+}
+
+// FullSubagentCall returns one call of a subagent with all of its output.
+func (s *Service) FullSubagentCall(ctx context.Context, id, callKey, key string) (agent.ChatItem, error) {
+	history, err := s.historyOf(ctx, id)
+	if err != nil {
+		return agent.ChatItem{}, err
+	}
+	return readFullSubagentCall(ctx, history, callKey, key)
+}
+
+// FindCalls returns the calls of a session that have a text in what was sent or came
+// back. It reads the whole conversation, so it does not use the history of the
+// session's Supervisor, which would wait for it.
+func (s *Service) FindCalls(ctx context.Context, id, text string) ([]agent.CallPlace, error) {
+	stored, err := s.repository.GetBySessionID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.runtime.NewHistory(id, stored.ConversationID).FindCalls(ctx, text)
+}
+
 func (s *Service) historyOf(ctx context.Context, id string) (history agent.ConversationHistory, err error) {
 	err = s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {
 		history = supervisor.History()

@@ -5,6 +5,7 @@
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
   import { isFile, pathOf, type SidebarSize } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
+  import ActivityWindow from './ActivityWindow.svelte'
   import Blank from './Blank.svelte'
   import Branch from './Branch.svelte'
   import CodeReview from './CodeReview.svelte'
@@ -36,11 +37,18 @@
 
   /** Without a worktree there is nothing to read. The chat says why. */
   const isGone = $derived(session.worktree.condition !== 'ready')
+  const calls = $derived(session.activity.all.length)
   const offers = $derived.by((): Offer[] => [
     { id: 'changes', about: branch.all.length ? sum(branch.all) : 'none yet' },
     { id: 'files', about: '' },
     { id: 'branch', about: branch.commits.length ? many(branch.commits.length, 'commit') : '' },
     { id: 'review', about: branch.review?.reference ?? '' },
+    {
+      id: 'activity',
+      about: calls
+        ? `${calls}${session.hasOlder ? '+' : ''} ${calls === 1 ? 'call' : 'calls'}`
+        : 'none yet'
+    },
     { id: 'environment', about: session.environment.short }
   ])
 </script>
@@ -48,6 +56,14 @@
 <Sidebar sidebar={session.sidebar} {offers} {size} {onclose}>
   {#snippet view(id)}
     {#if id === 'environment'}<LiveEnvironment {workspace} {session} />
+    {:else if id === 'activity'}
+      <!-- The conversation outlives the worktree. -->
+      <ActivityWindow
+        activity={session.activity}
+        {size}
+        folder={session.info.folder}
+        onfile={(place) => session.sidebar.showFile(place)}
+      />
     {:else if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
     {:else if isGone}<Blank>The worktree cannot be used. The chat says why.</Blank>
     {:else if isFile(id)}<LiveFileWindow {session} path={pathOf(id)} />

@@ -2,14 +2,19 @@
   import Icon from '../../components/ui/Icon.svelte'
   import Inline from '../../components/ui/Inline.svelte'
   import type { FilePlace } from '../../state/file-links'
+  import type { Activity } from '../../state/activity.svelte'
+  import type { Call } from '../../state/calls'
   import type { Message } from '../../state/types'
   import Prose from '../sidebar/Prose.svelte'
-  import Activity from './Activity.svelte'
+  import CallList from './CallList.svelte'
   import Feedback from './Feedback.svelte'
   import Turn from './Turn.svelte'
 
   interface Props {
     message: Message
+    activity: Activity
+    /** Shows a call in Activity. */
+    oncall: (call: Call, line: HTMLElement) => void
     /** What pressing a file does, or nothing if there is nothing to show. */
     linkTo: (path: string) => (() => void) | undefined
     /** The folder of the worktree, for the files that Claude names in full. */
@@ -18,7 +23,7 @@
     onfile?: (place: FilePlace) => void
   }
 
-  let { message, linkTo, folder = '', onfile }: Props = $props()
+  let { message, activity, oncall, linkTo, folder = '', onfile }: Props = $props()
 </script>
 
 {#if message.kind === 'user'}
@@ -58,7 +63,7 @@
       {#each message.parts as part, index (index)}
         {#if part.kind === 'text'}<p><Inline text={part.text} /></p>
         {:else if part.kind === 'markdown'}<Prose text={part.text} chatIn={folder} {onfile} />
-        {:else if part.kind === 'activity'}<Activity {...part} {linkTo} />
+        {:else if part.kind === 'calls'}<CallList group={part} {activity} {oncall} />
         {:else}
           <ul>
             {#each part.items as item, index (index)}<li><Inline text={item} /></li>{/each}
@@ -151,6 +156,8 @@
 
   .agent {
     display: grid;
+    /* The long lines of a list of calls are cut, and do not widen it. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     overflow-wrap: anywhere;
   }

@@ -40,6 +40,7 @@ type ChatRow struct {
 type ChatItem struct {
 	Kind          string        `json:"kind" enum:"user,text,tool,error,interrupted,continued,compacted"`
 	At            *time.Time    `json:"at,omitempty"`
+	EndedAt       *time.Time    `json:"endedAt,omitempty" doc:"Of a tool that has ended"`
 	Text          string        `json:"text,omitempty"`
 	Message       *MessageDraft `json:"message,omitempty" doc:"Of a user's message"`
 	Delivery      string        `json:"delivery,omitempty" enum:"waiting,sending,held,failed" doc:"Of a message that the agent does not have yet"`
@@ -57,6 +58,7 @@ type ChatTool struct {
 	Name        string `json:"name" doc:"The CLI's name for the tool"`
 	Title       string `json:"title,omitempty" doc:"The command, path, or pattern"`
 	Description string `json:"description,omitempty"`
+	Input       string `json:"input,omitempty" doc:"All that was sent, as JSON. Only in a row that was asked for by its key"`
 }
 
 // ChatResult is how a tool ended.
@@ -66,6 +68,29 @@ type ChatResult struct {
 	Failed          bool   `json:"failed,omitempty"`
 	Added           int    `json:"added,omitempty" doc:"Lines that an edit added"`
 	Removed         int    `json:"removed,omitempty" doc:"Lines that an edit removed"`
+	Created         bool   `json:"created,omitempty" doc:"The edit made a new file"`
+	ExitCode        *int   `json:"exitCode,omitempty" doc:"Of a command. Missing: not known"`
+	Lines           int    `json:"lines,omitempty" doc:"Lines that a read returned, or a search found"`
+	Files           int    `json:"files,omitempty" doc:"Files that a search found"`
+	Calls           int    `json:"calls,omitempty" doc:"Calls that a subagent made"`
+	Background      bool   `json:"background,omitempty" doc:"A subagent has only started, and goes on. The output is not its answer"`
+
+	Patch   []ChatPatchHunk  `json:"patch,omitempty" doc:"Of an edit. Only in a row that was asked for by its key"`
+	Excerpt *ChatFileExcerpt `json:"excerpt,omitempty" doc:"Of a read. Only in a row that was asked for by its key"`
+	Image   string           `json:"image,omitempty" doc:"A picture that was read, as a data: URL. Only in a row that was asked for by its key"`
+}
+
+// ChatPatchHunk is a run of lines that an edit changed.
+type ChatPatchHunk struct {
+	Before int      `json:"before" doc:"The number of the first line before the edit"`
+	After  int      `json:"after" doc:"The number of the first line after the edit"`
+	Lines  []string `json:"lines" nullable:"false" doc:"Each starts with a space, '+', or '-'"`
+}
+
+// ChatFileExcerpt is what a tool read of a file.
+type ChatFileExcerpt struct {
+	First int    `json:"first" doc:"The number of the first line"`
+	Text  string `json:"text"`
 }
 
 // ChatProblem is why something did not work.
@@ -213,11 +238,47 @@ type PageOutput struct{ Body ChatPage }
 // RowInput is the request of GET /api/v1/sessions/{sessionId}/chat/{key}.
 type RowInput struct {
 	sessions.SessionInput
-	Key string `path:"key" maxLength:"200"`
+	Key    string `path:"key" maxLength:"200"`
+	Inside string `query:"inside" maxLength:"200" doc:"The key of the subagent's row, for a call that a subagent made"`
 }
 
 // RowOutput is the response of GET /api/v1/sessions/{sessionId}/chat/{key}.
 type RowOutput struct{ Body ChatRow }
+
+// SubagentCalls is what a subagent has done so far.
+type SubagentCalls struct {
+	Rows []ChatRow `json:"rows" nullable:"false"`
+	Said string    `json:"said,omitempty" doc:"What it has said since its last call. Its answer, once it has ended"`
+}
+
+// SubagentCallsInput is the request of GET /api/v1/sessions/{sessionId}/chat/{key}/calls.
+type SubagentCallsInput struct {
+	sessions.SessionInput
+	Key string `path:"key" maxLength:"200" doc:"Of the subagent's row"`
+}
+
+// SubagentCallsOutput is the response of GET /api/v1/sessions/{sessionId}/chat/{key}/calls.
+type SubagentCallsOutput struct{ Body SubagentCalls }
+
+// CallPlace names a tool's row.
+type CallPlace struct {
+	Key    string `json:"key"`
+	Inside string `json:"inside,omitempty" doc:"The key of the row of the subagent that made the call"`
+}
+
+// FoundCalls is the answer to a search in the calls of a session.
+type FoundCalls struct {
+	Calls []CallPlace `json:"calls" nullable:"false"`
+}
+
+// FindCallsInput is the request of GET /api/v1/sessions/{sessionId}/calls.
+type FindCallsInput struct {
+	sessions.SessionInput
+	Text string `query:"text" required:"true" minLength:"1" maxLength:"500" doc:"In what was sent or came back. Upper and lower case are the same"`
+}
+
+// FindCallsOutput is the response of GET /api/v1/sessions/{sessionId}/calls.
+type FindCallsOutput struct{ Body FoundCalls }
 
 // MessageInput names a message.
 type MessageInput struct {

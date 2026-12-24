@@ -190,3 +190,29 @@ test('a message that could not be sent is back in the box, and keeps its ID', as
   expect(sent).toHaveLength(2)
   expect(sent[0]).toBe(sent[1])
 })
+
+test('a subagent in the background goes on while Claude waits for an answer', async () => {
+  const tool = { kind: 'command' as const, name: 'Bash', title: 'make' }
+  const requests = [{ id: 'r', toolKey: 'other', tool }]
+  const agent: Schemas['ChatRow'] = {
+    key: 'agent',
+    order: 2,
+    revision: 1,
+    item: {
+      kind: 'tool',
+      tool: { kind: 'agent', name: 'Agent', title: 'Look' },
+      result: { output: 'Async agent launched successfully.', background: true }
+    }
+  }
+  const head = { status: 'needs_you' as const, since: AT, requests }
+  api.overview = { listId: 'o', revision: 1, rows: [row('s1', 'needs_you')] }
+  api.chat = {
+    listId: 'c',
+    revision: 1,
+    rows: [agent, { key: 'head', order: 0, revision: 1, head }]
+  }
+  const { activity } = workspace.find('s1')!
+  workspace.show(workspace.find('s1')!)
+  await vi.waitUntil(() => activity.all.length)
+  expect(activity.goesOn(activity.all[0]!)).toBe(true)
+})

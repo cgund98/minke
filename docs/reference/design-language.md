@@ -122,6 +122,7 @@ Anything that opens, closes, or takes the arrow keys is built on [Bits UI](https
 | A section that folds | Bits UI's `Collapsible` |
 | A line that resizes what is beside it | `Divider`: drag it, use the arrow keys, or double-click to reset |
 | Copy a value | `CopyButton` |
+| One tool call on a line | `CallRow`, in `features/sidebar/`, for the chat and Activity |
 | Text with `code` in it, line counts, a status dot | `Inline`, `Counts`, `Dot` |
 
 The named components are in `frontend/src/components/ui/`. Bits UI often renders its elements at the end of the page, out of reach of a component's own styles. So the shared looks are classes in `frontend/src/styles/bits.css`: `popover`, `item`, `group`, `separator`, `overlay`, `dialog`, `trigger`, and `search-field`. Pass one as `class`, and use `style` only for a size.
@@ -143,6 +144,7 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 | Window | Shows |
 | --- | --- |
 | Changes | The diff of the whole branch, of what is not committed, or of one commit |
+| Activity | Every [tool call](#tool-calls) in the session, one in full at a time |
 | Files | The worktree as a tree. A [file](files.md) opens in a window of its own and follows the disk. In the sample data, marks show where it changed |
 | Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
 | Terminal | A shell in the sandbox |
@@ -158,6 +160,36 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 - **Say "code review", not "pull request".** The host's own name appears only where a button leads there. A new action must not merge.
 - A window starts with a 36px bar that names what it shows. Its actions sit in that bar or in one at the bottom.
 - On a tab, the arrow keys move between tabs, Alt with an arrow key moves the tab, and Delete closes it.
+- Closing the last tab closes the sidebar. Opened again, it offers every window.
+
+## Tool calls
+
+The chat says what Claude did, and Activity shows how. The words for both are in `frontend/src/state/calls.ts`.
+
+In the chat, calls with no text between them are one group:
+
+- A group is closed at first, and is one line: what was changed, then what was looked at, then what ran, and how long it took. A call that runs has its own line below, also while the group is closed.
+- An open group has a line for each call: a verb, what it acts on, how it went, and how long it took if that was a second or more. After 20 calls, a button shows the rest.
+- A failure is red while it stands. When the same command has worked later in the group, it is gray and says "1 failed, then passed".
+- A command of several lines goes by its description, because its first line says little.
+- A time is left out when a person was asked first, because it would include the wait.
+- Pressing a line opens Activity at that call. The line stays where it was, and is marked while Activity shows its call.
+
+Activity shows one call in full: a command with its output, an edit as a diff, a read as the file, and a subagent as its task, its own calls, and its answer. **Raw** shows exactly what was sent and returned.
+
+- The bar says which call it is. Pressing that lists every call. When the sidebar covers the chat, the list always shows.
+- Finding looks in whole inputs and outputs, also of calls that are not loaded. It lists those that are, and looks again when a call ends. When long outputs could not be searched, it says so.
+- Stepping back from the first call loads earlier messages until there is a call to show.
+- A subagent in the background shows what it has said last, and has no time.
+- Pressing a call in the chat ends a filter or search that would hide it.
+- A failed command starts at the end of its output, where the reason is.
+- The heading of a group leads back to it in the chat.
+
+| Key | Does |
+| --- | --- |
+| Left, Right | The call before or after, from anywhere in Activity but the search field. The chat follows |
+| Up, Down | The same, in the list and the search field |
+| Enter, Shift and Enter | The next or previous call that was found, in the search field |
 
 ## Keyboard and screen readers
 

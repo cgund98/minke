@@ -2,7 +2,9 @@ import { untrack } from 'svelte'
 import type { ApiClient } from '../api/client'
 import type { Schemas } from '../api/events'
 import { answerOf } from '../api/request'
-import { messagesFrom } from './chat-messages'
+import { Activity, type SubagentWork } from './activity.svelte'
+import { callFrom, type Call, type CallDetail } from './calls'
+import { callGroupsIn, messagesFrom } from './chat-messages'
 import { Draft } from './draft.svelte'
 import { LiveBranch } from './live-branch.svelte'
 import { LiveEnvironment } from './live-environment.svelte'
@@ -32,6 +34,7 @@ export class LiveSession implements Session {
   readonly sidebar = new Sidebar()
   readonly branch: LiveBranch
   readonly environment: LiveEnvironment
+  readonly activity: Activity
   readonly files = new LiveFiles((folder) =>
     answerOf(
       this.#host.client.GET('/api/v1/sessions/{sessionId}/files', {
@@ -87,6 +90,24 @@ export class LiveSession implements Session {
         return host.client
       }
     })
+    this.activity = new Activity(
+      {
+        get groups() {
+          return callGroupsIn(session.messages)
+        },
+        get hasOlder() {
+          return session.hasOlder
+        },
+        get working() {
+          return session.#mayWork
+        },
+        loadOlder: () => session.loadOlder(),
+        detail: (call) => session.#detail(call),
+        inner: (call) => session.#callsInside(call),
+        find: (text) => session.#findCalls(text)
+      },
+      this.sidebar
+    )
   }
 
   readonly project = $derived.by(() => this.#host.projectName(this.info.projectId))
@@ -95,6 +116,8 @@ export class LiveSession implements Session {
   readonly updatedAt = $derived(Date.parse(this.summary?.since ?? this.info.createdAt))
 
   readonly working = $derived(['working', 'setting_up'].includes(this.summary?.status ?? ''))
+  /** Subagents in the background go on while Claude waits for an answer. */
+  readonly #mayWork = $derived.by(() => this.working || !!this.head?.requests?.length)
   readonly worktree = $derived(this.info.worktree)
 
   /** What deleting the session would lose, as far as it is known. */
@@ -118,7 +141,7 @@ export class LiveSession implements Session {
     const said = (this.#chat?.rows ?? []).filter(({ item }) => item && !item.delivery)
     // The newest error is in the conversation too. While it is open, it is shown once.
     if (this.head?.problem && this.error && said.at(-1)?.item?.kind === 'error') said.pop()
-    return messagesFrom(said)
+    return messagesFrom(said, this.info.folder)
   })
   /** What Claude does not have yet. */
   readonly waiting = $derived(messagesFrom(this.#waitingRows))
@@ -174,25 +197,62 @@ export class LiveSession implements Session {
     }
   }
 
-  async loadOlder(): Promise<void> {
+  /** Returns whether there is more of the conversation now. */
+  async loadOlder(): Promise<boolean> {
     const before = this.#chat?.older
-    if (!before) return
+    if (!before) return false
     const { data, problem } = await answerOf(
       this.#host.client.GET('/api/v1/sessions/{sessionId}/chat', {
         params: { ...this.#params(), query: { before } }
       })
     )
-    if (this.#chat?.older !== before) return
-    if (data)
-      this.#chat = {
-        ...this.#chat,
-        rows: inOrder(mergeRows(data.rows, this.#chat.rows)),
-        older: data.olderCursor
-      }
-    else {
+    if (this.#chat?.older !== before) return false
+    if (!data) {
       this.problem = problem ?? ''
       void this.load() // The conversation may have gone on from an earlier point.
+      return false
     }
+    this.#chat = {
+      ...this.#chat,
+      rows: inOrder(mergeRows(data.rows, this.#chat.rows)),
+      older: data.olderCursor
+    }
+    return true
+  }
+
+  async #detail({ key, inside }: Call): Promise<CallDetail | undefined> {
+    const { data } = await answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/chat/{key}', {
+        params: { path: { sessionId: this.id, key }, query: { inside } }
+      })
+    )
+    return data?.item && { input: data.item.tool?.input ?? '', result: data.item.result }
+  }
+
+  async #callsInside(agent: Call): Promise<SubagentWork | undefined> {
+    const { data } = await answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/chat/{key}/calls', {
+        params: { path: { sessionId: this.id, key: agent.key } }
+      })
+    )
+    if (!data) return undefined
+    const goesOn = this.activity.goesOn(agent)
+    const calls = data.rows.flatMap((row): Call[] => {
+      const call = callFrom(row, this.info.folder)
+      if (!call) return []
+      const state = call.state === 'stopped' && goesOn ? 'running' : call.state
+      return [{ ...call, inside: agent.key, state }]
+    })
+    return { calls, said: data.said }
+  }
+
+  async #findCalls(text: string): Promise<string[] | undefined> {
+    const { data } = await answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/calls', {
+        params: { ...this.#params(), query: { text } }
+      })
+    )
+    return data?.calls.map(({ key }) => key)
   }
 
   /** Sends what is in the message box. When that fails, the text is back in the box. */

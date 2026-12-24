@@ -2,6 +2,7 @@
 // are the source. The rest is the shape of the sample data.
 
 import type { Branch } from './branch.svelte'
+import type { CallGroup } from './calls'
 import type { Draft } from './draft.svelte'
 import type { Environment } from './environment.svelte'
 import type { Sidebar } from './sidebar.svelte'
@@ -47,17 +48,12 @@ export interface Attachment {
   image?: string
 }
 
-export type ActivityDetail =
-  /** `result` is a word on how it went. */
-  | { kind: 'note' | 'command'; text: string; result?: string }
-  | { kind: 'file'; path: string; changes: string }
-
 /** Text may hold `code` between backticks. */
 export type AgentPart =
   | { kind: 'text'; text: string }
   | { kind: 'markdown'; text: string }
   | { kind: 'list'; items: string[] }
-  | { kind: 'activity'; label: string; time: string; details: ActivityDetail[] }
+  | ({ kind: 'calls' } & CallGroup)
 
 export interface FeedbackItem {
   kind: 'comment' | 'check'

@@ -94,6 +94,8 @@ type ToolCall struct {
 	Name        string // The CLI's name for the tool.
 	Title       string // The command, path, or pattern.
 	Description string
+	// Input is all that was sent, as JSON. Only when one entry was asked for.
+	Input string `json:",omitempty"`
 }
 
 // ToolResult is how a call ended.
@@ -104,6 +106,37 @@ type ToolResult struct {
 	Failed          bool
 	Decision        Decision // How it was approved, when a person was asked.
 	Added, Removed  int      // Lines, of an edit.
+	Created         bool     // The edit made a new file.
+	ExitCode        *int     // Of a command. Nil: not known.
+	Lines           int      // That a read returned, or a search found.
+	Files           int      // That a search found.
+	Calls           int      // That a subagent made.
+	Background      bool     // A subagent has only started. Output says so, and is not its answer.
+
+	// The rest is only there when one entry was asked for.
+
+	Patch   []PatchHunk  `json:",omitempty"` // Of an edit.
+	Excerpt *FileExcerpt `json:",omitempty"` // Of a read.
+	Image   string       `json:",omitempty"` // Of a picture that was read, as a data: URL.
+}
+
+// PatchHunk is a run of lines that an edit changed. Each starts with a space, '+', or '-'.
+type PatchHunk struct {
+	Before, After int // The number of the first line, before the edit and after it.
+	Lines         []string
+}
+
+// FileExcerpt is what a tool read of a file.
+type FileExcerpt struct {
+	First int // The number of the first line.
+	Text  string
+}
+
+// CallPlace names a tool call of a conversation.
+type CallPlace struct {
+	Key string
+	// Inside is the call of the subagent that made it. Empty: the agent itself did.
+	Inside string
 }
 
 // MaxRowOutput is how much of a tool's output a row of the chat carries.

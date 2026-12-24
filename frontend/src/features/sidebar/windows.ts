@@ -17,6 +17,7 @@ const TOOLS: Record<ToolId, Tool> = {
   changes: { title: 'Changes', icon: 'changes' },
   files: { title: 'Files', icon: 'folder' },
   branch: { title: 'Branch', icon: 'branch' },
+  activity: { title: 'Activity', icon: 'activity' },
   terminal: { title: 'Terminal', icon: 'terminal' },
   review: { title: 'Code review', icon: 'pr' },
   environment: { title: 'Environment', icon: 'sandbox' }

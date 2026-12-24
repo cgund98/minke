@@ -131,7 +131,7 @@ test('the strip moves nothing when it appears, grows, and goes away', async ({
   const approval = strip(page).getByRole('group', { name: 'Claude asks' })
   await expect(approval).toBeVisible()
   expect(await box(chat(page))).toEqual(transcript)
-  const last = chat(page).getByRole('button', { name: 'Running 1 command' })
+  const last = chat(page).getByRole('button', { name: 'Running make' })
   expect(Math.abs((await bottom(last)) - end)).toBeLessThan(12)
 
   // What it covers can be scrolled to.

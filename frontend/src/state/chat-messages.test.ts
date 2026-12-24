@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Schemas } from '../api/events'
-import { messagesFrom } from './chat-messages'
+import { callGroupsIn, messagesFrom } from './chat-messages'
 
 type Item = Schemas['ChatItem']
 
@@ -39,13 +39,12 @@ test('what Claude says and does without a break is one message', () => {
     parts: [
       { kind: 'markdown', text: 'First' },
       {
-        kind: 'activity',
-        label: 'Read 1 file, ran 1 command, edited 1 file',
-        time: '',
-        details: [
-          { kind: 'note', text: 'a.ts' },
-          { kind: 'command', text: 'make', result: 'failed' },
-          { kind: 'file', path: 'a.ts', changes: '+2 −1' }
+        kind: 'calls',
+        key: 'k2',
+        calls: [
+          { key: 'k2', path: 'a.ts', state: 'done' },
+          { key: 'k3', title: 'make', path: undefined, state: 'failed' },
+          { key: 'k4', path: 'a.ts', state: 'done', result: { added: 2, removed: 1 } }
         ]
       },
       { kind: 'markdown', text: 'Done' }
@@ -54,13 +53,18 @@ test('what Claude says and does without a break is one message', () => {
   expect(messages[2]).toMatchObject({ note: 'Waiting for Claude' })
 })
 
-test('tools after a text are another activity', () => {
+test('calls after a text are another group', () => {
   const [message] = messagesFrom(
-    rows(tool('read', 'a'), { kind: 'text', text: 'x' }, tool('read', 'b', { open: true }))
+    rows(
+      tool('read', 'a'),
+      { kind: 'text', text: 'x' },
+      tool('read', 'b', { result: undefined, open: true })
+    )
   )
-  if (message?.kind !== 'agent') throw new Error('not from Claude')
-  const activities = message.parts.filter((part) => part.kind === 'activity')
-  expect(activities.map(({ label }) => label)).toEqual(['Read 1 file', 'Reading 1 file'])
+  expect(callGroupsIn([message!])).toMatchObject([
+    { key: 'k0', calls: [{ state: 'done' }] },
+    { key: 'k2', calls: [{ state: 'running' }] }
+  ])
 })
 
 test('says what a person denied, and what went wrong', () => {
@@ -70,6 +74,17 @@ test('says what a person denied, and what went wrong', () => {
       problem: { kind: 'other', message: 'It broke.' }
     })
   )
-  expect(denied).toMatchObject({ parts: [{ details: [{ result: 'denied' }] }] })
+  expect(denied).toMatchObject({ parts: [{ calls: [{ state: 'denied' }] }] })
   expect(failed).toMatchObject({ kind: 'record', text: 'It broke.' })
+})
+
+test('files are named from the top of the worktree', () => {
+  const messages = messagesFrom(
+    rows(tool('read', '/w/one/a.ts'), tool('read', '/w/one-two/a.ts')),
+    '/w/one'
+  )
+  expect(callGroupsIn(messages)[0]!.calls.map(({ path }) => path)).toEqual([
+    'a.ts',
+    '/w/one-two/a.ts'
+  ])
 })

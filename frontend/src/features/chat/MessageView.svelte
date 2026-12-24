@@ -1,13 +1,14 @@
 <script lang="ts">
-  import Icon from '../../components/ui/Icon.svelte'
   import Inline from '../../components/ui/Inline.svelte'
+  import type { PictureAnswer } from '../../components/ui/picture-loading'
   import type { FilePlace } from '../../state/file-links'
   import type { Activity } from '../../state/activity.svelte'
   import type { Call } from '../../state/calls'
-  import type { Message } from '../../state/types'
+  import type { Attachment, Message } from '../../state/types'
   import Prose from '../sidebar/Prose.svelte'
   import CallList from './CallList.svelte'
   import Feedback from './Feedback.svelte'
+  import SentFiles from './SentFiles.svelte'
   import Turn from './Turn.svelte'
 
   interface Props {
@@ -15,6 +16,15 @@
     activity: Activity
     /** Shows a call in Activity. */
     oncall: (call: Call, line: HTMLElement) => void
+    /** Returns a picture that the person has sent. */
+    picture?: (id: string) => Promise<PictureAnswer>
+    onattachment?: (file: Attachment) => void
+    /** Returns a picture of the worktree. Without it, they are links. */
+    worktreePicture?: (path: string) => Promise<PictureAnswer>
+    /** Claude is still at work on this message. */
+    working?: boolean
+    /** Claude is at work on this or another message, and may change a picture. */
+    changing?: boolean
     /** What pressing a file does, or nothing if there is nothing to show. */
     linkTo: (path: string) => (() => void) | undefined
     /** The folder of the worktree, for the files that Claude names in full. */
@@ -23,34 +33,36 @@
     onfile?: (place: FilePlace) => void
   }
 
-  let { message, activity, oncall, linkTo, folder = '', onfile }: Props = $props()
+  let {
+    message,
+    activity,
+    oncall,
+    picture = () => Promise.resolve('No longer there'),
+    onattachment,
+    worktreePicture,
+    working = false,
+    changing = false,
+    linkTo,
+    folder = '',
+    onfile
+  }: Props = $props()
 </script>
 
 {#if message.kind === 'user'}
-  {const pictures = $derived(message.files.filter((file) => file.image))}
-  {const others = $derived(message.files.filter((file) => !file.image))}
   <div class="user">
     <span class="sr">You:</span>
-    {#if pictures.length}
-      <div class={['pictures', { one: pictures.length === 1 }]}>
-        {#each pictures as { id, name, image } (id)}<img
-            src={image}
-            alt={name}
-            title={name}
-          />{/each}
-      </div>
-    {/if}
-    {#if others.length}
-      <div class="files">
-        {#each others as { id, name } (id)}
-          <span title={name}><Icon name="file" size={14} /><span>{name}</span></span>
-        {/each}
-      </div>
-    {/if}
+    {#if message.files.length}<SentFiles
+        files={message.files}
+        load={picture}
+        onopen={onattachment}
+      />{/if}
     {#if message.text}<p>{message.text}</p>{/if}
     {#if message.note}<small>{message.note}</small>{/if}
   </div>
 {:else if message.kind === 'feedback'}
+  {#if message.files.length}
+    <div class="user"><SentFiles files={message.files} load={picture} onopen={onattachment} /></div>
+  {/if}
   <Feedback lead={message.text} note={message.note} items={message.items} {linkTo} />
 {:else if message.kind === 'record'}
   <p class="record">
@@ -62,7 +74,14 @@
     <div class="agent">
       {#each message.parts as part, index (index)}
         {#if part.kind === 'text'}<p><Inline text={part.text} /></p>
-        {:else if part.kind === 'markdown'}<Prose text={part.text} chatIn={folder} {onfile} />
+        {:else if part.kind === 'markdown'}<Prose
+            text={part.text}
+            chatIn={folder}
+            {onfile}
+            picture={worktreePicture}
+            waits={working}
+            {changing}
+          />
         {:else if part.kind === 'calls'}<CallList group={part} {activity} {oncall} />
         {:else}
           <ul>
@@ -99,59 +118,6 @@
   .user small {
     color: var(--muted);
     font-size: 12.5px;
-  }
-
-  .pictures {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-  }
-
-  .pictures img {
-    display: block;
-    width: 100%;
-    aspect-ratio: 16 / 10;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    object-fit: cover;
-    object-position: top;
-  }
-
-  .pictures.one {
-    grid-template-columns: auto;
-  }
-
-  .one img {
-    width: auto;
-    max-width: 100%;
-    max-height: 200px;
-    aspect-ratio: auto;
-  }
-
-  .files {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 6px;
-  }
-
-  .files > span {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    max-width: 270px;
-    height: 30px;
-    padding: 0 11px 0 9px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    color: var(--soft);
-    font-size: 13px;
-  }
-
-  .files span span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   .agent {

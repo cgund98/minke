@@ -4,6 +4,7 @@ package bootstrap
 
 import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/codereview"
@@ -13,6 +14,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/attachments"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/branches"
 	chatapi "github.com/cgund98/minke/backend/internal/presentation/httpapi/chat"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/codereviews"
@@ -31,6 +33,7 @@ type Services struct {
 	// SandboxConfigs are how the projects want their sandboxes.
 	SandboxConfigs *sandboxconfig.Service
 	Sessions       *session.Service
+	Attachments    *attachment.Service
 	Branches       *branch.Service
 	Reviews        *codereview.Service
 	Files          *worktreefiles.Service
@@ -47,6 +50,7 @@ func NewRouter(opts httpapi.Options, services Services) *httpapi.Router {
 	projects.NewController(services.Projects, services.Sessions, services.SandboxConfigs).RegisterRoutes(router.API())
 	sessions.NewController(services.Sessions, services.Reviews).RegisterRoutes(router.API())
 	branches.NewController(services.Branches).RegisterRoutes(router.API())
+	attachments.NewController(services.Attachments).RegisterRoutes(router.API())
 	files.NewController(services.Files).RegisterRoutes(router.API())
 	codereviews.NewController(services.Reviews).RegisterRoutes(router.API())
 	chatapi.NewController(services.Chats, services.Overview).RegisterRoutes(router.API())

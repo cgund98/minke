@@ -27,10 +27,10 @@ func TestFollowsAFile(t *testing.T) {
 	folder := s.addSession(t, newRepository(t))
 	s.openWindow(t).untilCondition("ready")
 
-	missing := decode[files.WorktreeFile](t, s.file(t, "docs/a.md", ""), http.StatusOK)
+	missing := decode[files.FileContent](t, s.file(t, "docs/a.md", ""), http.StatusOK)
 	assert.Equal(t, "missing", missing.Kind)
 	writeFile(t, folder, "docs/a.md", "# One\n")
-	first := decode[files.WorktreeFile](t, s.file(t, "docs/a.md", missing.Version), http.StatusOK)
+	first := decode[files.FileContent](t, s.file(t, "docs/a.md", missing.Version), http.StatusOK)
 	assert.Equal(t, "# One\n", first.Text)
 
 	writeFile(t, folder, "docs/a.md", "# One\n") // Saved without a change.
@@ -40,12 +40,36 @@ func TestFollowsAFile(t *testing.T) {
 	assert.NotContains(t, s.log(t), "status=204", "a window asks every few seconds")
 
 	writeFile(t, folder, "docs/a.md", "# Two\n")
-	second := decode[files.WorktreeFile](t, s.file(t, "docs/a.md", first.Version), http.StatusOK)
+	second := decode[files.FileContent](t, s.file(t, "docs/a.md", first.Version), http.StatusOK)
 	assert.Equal(t, "# Two\n", second.Text)
 	assert.NotContains(t, s.log(t), "a.md", "the log does not say what people read")
-	outside := decode[files.WorktreeFile](t, s.file(t, "../../../.git/config", ""), http.StatusOK)
+	outside := decode[files.FileContent](t, s.file(t, "../../../.git/config", ""), http.StatusOK)
 	assert.Equal(t, "unreadable", outside.Kind)
 	assert.NotEmpty(t, outside.Reason)
+}
+
+func TestReadsAPicture(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	folder := s.addSession(t, newRepository(t))
+	s.openWindow(t).untilCondition("ready")
+	picture := func(path string) response {
+		return s.do(t, http.MethodGet, session+"/files/picture?"+url.Values{"path": {path}}.Encode(), nil, nil)
+	}
+	requireProblem(t, picture("shots/private.png"), http.StatusNotFound, problems.TypePictureNotFound)
+	writeFile(t, folder, "shots/private.png", string(aPicture(t)))
+	writeFile(t, folder, "page.png", "<script>alert(1)</script>")
+
+	content := decode[files.FileContent](t, s.file(t, "shots/private.png", ""), http.StatusOK)
+	assert.Equal(t, files.FileContent{Kind: "image", Width: 4, Height: 3, Version: content.Version}, content)
+	seen := picture("shots/private.png")
+	require.Equal(t, http.StatusOK, seen.status)
+	assert.Equal(t, aPicture(t), seen.body)
+	assert.Equal(t, "image/png", seen.header.Get("Content-Type"))
+	assert.Equal(t, "nosniff", seen.header.Get("X-Content-Type-Options"))
+	requireProblem(t, picture("page.png"), http.StatusNotFound, problems.TypePictureNotFound)
+	requireProblem(t, picture("../../../shots/private.png"), http.StatusNotFound, problems.TypePictureNotFound)
+	assert.NotContains(t, s.log(t), "private.png")
 }
 
 func TestListsAFolder(t *testing.T) {

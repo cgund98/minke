@@ -43,6 +43,7 @@ type Projects interface {
 // plant a hook, which runs outside.
 type SandboxFiles struct {
 	folder       string // Minke's own.
+	attachments  func(sessionID string) string
 	userSettings string // The user's ~/.claude.
 	tokenFile    TokenFile
 	projects     Projects
@@ -65,9 +66,10 @@ func (t TokenFile) absent() bool {
 	return t.MayBeMissing && errors.Is(err, fs.ErrNotExist)
 }
 
-// NewSandboxFiles returns SandboxFiles.
-func NewSandboxFiles(folder, userSettings string, tokenFile TokenFile, projects Projects, logger *slog.Logger) *SandboxFiles {
-	return &SandboxFiles{folder: folder, userSettings: userSettings, tokenFile: tokenFile, projects: projects, logger: logger}
+// NewSandboxFiles returns SandboxFiles. attachments names the folder with what the user
+// attached to messages.
+func NewSandboxFiles(folder string, attachments func(sessionID string) string, userSettings string, tokenFile TokenFile, projects Projects, logger *slog.Logger) *SandboxFiles {
+	return &SandboxFiles{folder: folder, attachments: attachments, userSettings: userSettings, tokenFile: tokenFile, projects: projects, logger: logger}
 }
 
 // Transcripts is where the conversations of a session are. They outlive its sandboxes.
@@ -78,8 +80,8 @@ func (f *SandboxFiles) Transcripts(sessionID string) string {
 // Prepare makes the folders, and returns what a sandbox needs so that Claude works.
 func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string) (sandboxconfig.AgentNeeds, error) {
 	settings := filepath.Join(f.folder, "projects", projectID, "claude")
-	transcripts := f.Transcripts(sessionID)
-	for _, folder := range []string{settings, transcripts} {
+	transcripts, attachments := f.Transcripts(sessionID), f.attachments(sessionID)
+	for _, folder := range []string{settings, transcripts, attachments} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return sandboxconfig.AgentNeeds{}, err
 		}
@@ -92,6 +94,8 @@ func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string)
 		Mounts: []sandbox.Mount{
 			{Purpose: "Claude's settings", Source: settings, Target: settingsInSandbox},
 			{Purpose: "Conversations", Source: transcripts, Target: path.Join(settingsInSandbox, transcriptsFolder)},
+			// The same path as outside, because messages name it.
+			{Purpose: "Attached files", Source: attachments, Target: attachments, ReadOnly: true},
 		},
 		Env: []string{
 			"CLAUDE_CONFIG_DIR=" + settingsInSandbox,

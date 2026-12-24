@@ -9,7 +9,9 @@ import (
 
 	apiv1 "github.com/cgund98/minke/backend/api/v1/chat"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/attachments"
 )
 
 func optionalTime(t time.Time) *time.Time {
@@ -98,7 +100,10 @@ func toItem(item *agent.ChatItem) *apiv1.ChatItem {
 		FailureReason: item.Reason, Open: item.Open, Decision: string(item.Decision), Problem: toProblem(item.Problem),
 	}
 	if m := item.Message; m != nil {
-		public.Message = &apiv1.MessageDraft{Text: m.Text, Files: m.Files}
+		public.Message = &apiv1.ChatMessage{Text: m.Text}
+		for _, a := range m.Attachments {
+			public.Message.Attachments = append(public.Message.Attachments, attachments.ToAttachment(a))
+		}
 		for _, f := range m.Feedback {
 			public.Message.Feedback = append(public.Message.Feedback, apiv1.FeedbackDraft(f))
 		}
@@ -147,9 +152,6 @@ func toHead(h *agent.Head) *apiv1.ChatHead {
 	if h.Retry != nil {
 		head.Retry = &apiv1.ChatRetry{Attempt: h.Retry.Attempt, MaxAttempts: h.Retry.MaxAttempts, At: h.Retry.At.UTC(), Kind: string(h.Retry.Kind)}
 	}
-	for _, m := range h.Models {
-		head.Models = append(head.Models, apiv1.ChatModel(m))
-	}
 	for _, r := range h.Requests {
 		request := apiv1.ChatRequest{ID: r.ID, Tool: toTool(r.Tool), ToolKey: r.Tool.ID}
 		for _, q := range r.Questions {
@@ -165,7 +167,10 @@ func toHead(h *agent.Head) *apiv1.ChatHead {
 }
 
 func fromDraft(id string, d apiv1.MessageDraft) agent.Message {
-	m := agent.Message{ID: agent.MessageID(strings.ToLower(id)), Text: d.Text, Files: d.Files}
+	m := agent.Message{ID: agent.MessageID(strings.ToLower(id)), Text: d.Text}
+	for _, id := range d.Attachments {
+		m.Attachments = append(m.Attachments, attachment.Attachment{ID: id})
+	}
 	for _, f := range d.Feedback {
 		m.Feedback = append(m.Feedback, agent.Feedback(f))
 	}

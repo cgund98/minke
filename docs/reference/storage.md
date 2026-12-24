@@ -12,6 +12,7 @@ Everything is in one folder, the app path. The shell passes the operating system
 | `sandbox.toml` | The user's [defaults](sandbox-config.md#the-users-defaults) for the sandboxes of all projects. Missing until there are any |
 | `projects/<id>/claude/` | Claude's settings in the project's [containers](sandbox.md#containers) |
 | `sessions/<id>/transcripts/` | The conversations of a session that runs in a container |
+| `sessions/<id>/uploads/`, `sessions/<id>/attachments/` | Copies of [attached files](attachments.md#where-they-are) |
 | `host-sandboxes/` | A small file for each [host sandbox](sandbox.md#the-host-sandbox) and each program in it |
 
 One API at a time can use a database. A second one refuses to start.

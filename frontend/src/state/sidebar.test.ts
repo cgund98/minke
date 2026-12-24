@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest'
-import { Sidebar, SidebarSize } from './sidebar.svelte'
+import { attachmentOf, attachmentWindow, Sidebar, SidebarSize } from './sidebar.svelte'
 
 let sidebar: Sidebar
 beforeEach(() => {
@@ -67,4 +67,25 @@ test('a file opens at a line, and without one stays where it is', () => {
   expect(sidebar.place).toEqual({ path: 'a.ts', line: 3 })
   sidebar.showFile({ path: 'a.ts' })
   expect(sidebar.place).toBeUndefined()
+})
+
+test('a window that takes the place of another moves there from elsewhere', () => {
+  const sidebar = new Sidebar()
+  sidebar.show('files')
+  sidebar.show('file:a.png')
+  sidebar.show('changes')
+  sidebar.show('file:a.png')
+  sidebar.replace('file:a.png', 'file:b.png')
+  expect(sidebar.top.tabs).toEqual(['files', 'file:b.png', 'changes'])
+  expect(sidebar.top.active).toBe('file:b.png')
+
+  sidebar.move('changes', sidebar.bottom)
+  sidebar.replace('file:b.png', 'changes')
+  expect(sidebar.top.tabs).toEqual(['files', 'changes'])
+  expect(sidebar.bottom.tabs).toEqual([])
+})
+
+test('the window of an attachment knows its ID and its name', () => {
+  const file = { id: '1-2', name: 'a: b.png' }
+  expect(attachmentOf(attachmentWindow(file))).toEqual(file)
 })

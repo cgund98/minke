@@ -17,6 +17,8 @@ export interface Call {
   description: string
   /** Of a file: from the top of the worktree, or in full if it is elsewhere. */
   path?: string
+  /** The name of a file that the person has attached, if Claude read one. It has no path here. */
+  attachment?: string
   /** `stopped` has no result, and never will. */
   state: 'running' | 'stopped' | 'done' | 'failed' | 'denied'
   /** When it began and ended. */
@@ -40,6 +42,9 @@ export interface CallDetail {
   result?: Schemas['ChatResult']
 }
 
+/** Where Minke keeps what was attached. */
+const ATTACHMENT = /\/sessions\/[^/]+\/attachments\/[0-9a-f-]{36}\/([^/]+)$/
+
 /** A call from a row of the chat, or nothing if the row is something else. */
 export function callFrom(
   { key, item }: Pick<Schemas['ChatRow'], 'key' | 'item'>,
@@ -48,6 +53,8 @@ export function callFrom(
   if (item?.kind !== 'tool' || !item.tool) return undefined
   const { kind, name, title = '', description = '' } = item.tool
   const { result, decision } = item
+  const attachment = kind === 'read' ? ATTACHMENT.exec(title)?.[1] : undefined
+  const isFile = ['read', 'edit'].includes(kind) && title && !attachment
   const time = (text?: string) => (text ? Date.parse(text) : undefined)
   return {
     key,
@@ -55,7 +62,8 @@ export function callFrom(
     name,
     title,
     description,
-    path: ['read', 'edit'].includes(kind) && title ? withoutFolder(title, folder) : undefined,
+    path: isFile ? withoutFolder(title, folder) : undefined,
+    attachment,
     state: result
       ? decision === 'deny'
         ? 'denied'
@@ -125,8 +133,9 @@ const times = (count: number) => (count === 1 ? 'once' : `${count} times`)
 const agents = (count: number) => (count === 1 ? 'a subagent' : `${count} subagents`)
 
 /** In the order that they are said in. */
-const PARTS: [CallKind, done: string, doing: string, (count: number) => string][] = [
+const PARTS: [CallKind | 'attachment', done: string, doing: string, (count: number) => string][] = [
   ['edit', 'edited', 'editing', (count) => many(count, 'file')],
+  ['attachment', 'read', 'reading', (count) => many(count, 'attachment')],
   ['read', 'read', 'reading', (count) => many(count, 'file')],
   ['search', 'searched', 'searching', times],
   ['web', 'searched the web', 'searching the web', times],
@@ -141,10 +150,12 @@ export function summaryOf(calls: Call[]): string {
   const ended = calls.filter(({ state }) => state !== 'running')
   const counted = ended.length ? ended : calls
   const parts = PARTS.flatMap(([kind, done, doing, count]) => {
-    const some = counted.filter((call) => call.kind === kind)
+    const some = counted.filter((call) => (call.attachment ? 'attachment' : call.kind) === kind)
     if (!some.length) return []
     // A file that was read twice is one file.
-    const number = new Set(some.map(({ key, path }) => path ?? key)).size
+    const number = new Set(
+      some.map(({ key, path, attachment, title }) => path ?? (attachment ? title : key))
+    ).size
     return `${ended.length ? done : doing} ${count(number)}`
   })
   const text = parts.join(', ')

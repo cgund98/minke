@@ -7,6 +7,7 @@
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import Composer from '../composer/Composer.svelte'
+  import DropTarget from '../composer/DropTarget.svelte'
   import Conversation from './Conversation.svelte'
   import ErrorEntry from './ErrorEntry.svelte'
   import MessageView from './MessageView.svelte'
@@ -143,6 +144,13 @@
     </Composer>
   {/snippet}
 </Conversation>
+
+<DropTarget
+  ondrop={(files, folders) => {
+    session.draft.attach(files, folders)
+    composer?.focus()
+  }}
+/>
 
 <style>
   .activity {

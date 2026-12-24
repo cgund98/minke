@@ -1,7 +1,7 @@
 import type { Schemas } from '../api/events'
 import { callFrom, type CallGroup } from './calls'
 import { recordOf } from './session-error'
-import type { Message } from './types'
+import type { Attachment, Message } from './types'
 
 type Row = Schemas['ChatRow']
 type Item = Schemas['ChatItem']
@@ -52,12 +52,13 @@ function messageOf(item: Item): Message {
           kind: 'feedback',
           text: item.message.text ?? '',
           items: item.message.feedback,
+          files: filesOf(item),
           note: noteOf(item)
         }
       return {
         kind: 'user',
         text: item.message?.text ?? '',
-        files: (item.message?.files ?? []).map((path) => ({ id: path, name: path })),
+        files: filesOf(item),
         note: noteOf(item)
       }
     case 'error':
@@ -70,6 +71,15 @@ function messageOf(item: Item): Message {
       return { kind: 'record', text: 'Claude summarized the conversation so far.' }
   }
 }
+
+const filesOf = ({ message }: Item): Attachment[] =>
+  (message?.attachments ?? []).map(({ id, name, kind, width, height }) => ({
+    id,
+    name,
+    isImage: kind === 'image',
+    width,
+    height
+  }))
 
 function noteOf({ delivery, failureReason }: Item): string | undefined {
   if (delivery === 'failed') return `Not sent: ${failureReason ?? 'the reason is unknown'}`

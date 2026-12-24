@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 
+	"github.com/cgund98/minke/backend/internal/domain/filecontent"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
@@ -30,9 +31,14 @@ func (m *mockWorld) LastKnown(_ context.Context, id string) (worktree.Worktree, 
 	return worktree.Worktree{SessionID: id, Folder: "/w"}, worktree.Status{Condition: args.Get(0).(worktree.Condition)}, args.Error(1)
 }
 
-func (m *mockWorld) ReadFile(folder, path string) (File, error) {
+func (m *mockWorld) ReadFile(folder, path string) (filecontent.Content, error) {
 	args := m.Called(folder, path)
-	return args.Get(0).(File), args.Error(1)
+	return args.Get(0).(filecontent.Content), args.Error(1)
+}
+
+func (m *mockWorld) ReadPicture(folder, path string) ([]byte, error) {
+	args := m.Called(folder, path)
+	return []byte(args.String(0)), args.Error(1)
 }
 
 func (m *mockWorld) ReadFolder(folder, path string) ([]Entry, error) {

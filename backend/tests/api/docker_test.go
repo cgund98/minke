@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/cgund98/minke/backend/api/v1/attachments"
 	"github.com/cgund98/minke/backend/api/v1/branches"
 	"github.com/cgund98/minke/backend/api/v1/chat"
 	"github.com/cgund98/minke/backend/api/v1/projects"
@@ -97,6 +98,15 @@ func TestAgentInAContainer(t *testing.T) {
 	assert.NotContains(t, ask("git status --porcelain; touch .git "+folder+"/.git/hooks/pre-commit "+folder+"/new"), "?? .git")
 	assert.NoFileExists(t, filepath.Join(folder, ".git/hooks/pre-commit"))
 	assert.NoFileExists(t, filepath.Join(folder, "new"))
+	// Sent while the container runs: the folder is there from the start.
+	attached := decode[attachments.Attachment](t, s.attach(t, session, uuid.NewString(), "a b.txt", strings.NewReader("attached")), http.StatusOK)
+	res := s.do(t, http.MethodPut, session+"/messages/"+uuid.NewString(), chat.MessageDraft{Text: "say seen", Attachments: []string{attached.ID}}, nil)
+	require.Equal(t, http.StatusAccepted, res.status, string(res.body))
+	assert.Equal(t, "attached", ask("cat '"+attached.Path+"'"))
+	ask("echo x > '" + attached.Path + "'; rm -rf '" + filepath.Dir(attached.Path) + "'; echo tried")
+	kept, err := os.ReadFile(attached.Path)
+	require.NoError(t, err)
+	assert.Equal(t, "attached", string(kept))
 	ask("echo made > made.txt; echo ok")
 	assert.FileExists(t, filepath.Join(worktree, "made.txt"))
 
@@ -155,7 +165,7 @@ func TestAgentInAContainer(t *testing.T) {
 		projects.SandboxConfigChange{ExpectedRevision: config.Revision, Settings: settings}, nil), http.StatusOK)
 	assert.Equal(t, "yes", ask("echo $FROM_FILE"), "the agent that runs is left alone")
 	assert.Equal(t, "changed", getDetails().Settings)
-	res := s.do(t, http.MethodPost, session+"/sandbox/stop", nil, nil)
+	res = s.do(t, http.MethodPost, session+"/sandbox/stop", nil, nil)
 	require.Equal(t, http.StatusOK, res.status, string(res.body))
 	assert.Equal(t, "changed", ask("echo $FROM_FILE"))
 	assert.Contains(t, w.texts(), "Linux "+worktree+" yes")

@@ -44,8 +44,13 @@ export type SessionState =
 export interface Attachment {
   id: string
   name: string
-  /** A data: URL, for a picture. */
-  image?: string
+  /** It can be shown, and not only named. */
+  isImage: boolean
+  /** Of an image, in pixels. */
+  width?: number
+  height?: number
+  /** Set in the sample data only. Otherwise the API has it. */
+  content?: Blob
 }
 
 /** Text may hold `code` between backticks. */
@@ -198,7 +203,13 @@ export type Message =
   /** `note` says why Claude does not have it yet. */
   | { kind: 'user'; text: string; files: Attachment[]; note?: string }
   /** Feedback on a code review, under the person's own words. */
-  | { kind: 'feedback'; text: string; items: FeedbackItem[]; note?: string }
+  | {
+      kind: 'feedback'
+      text: string
+      items: FeedbackItem[]
+      files: Attachment[]
+      note?: string
+    }
   | { kind: 'agent'; parts: AgentPart[] }
   /** Something the person did that is not a message, such as allowing a command. */
   | { kind: 'record'; text: string; code?: string }
@@ -206,7 +217,10 @@ export type Message =
 export interface Model {
   id: string
   name: string
+  /** Empty when the model knows none. */
   efforts: string[]
+  /** There is a newer one of its kind. */
+  older?: boolean
 }
 
 export interface ModelChoice {

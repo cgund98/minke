@@ -179,6 +179,7 @@ export class Shell {
       case 'choose_folder':
         return { value: this.foldersToChoose.shift() ?? null }
       case 'open_folder':
+      case 'show_in_finder':
       case 'open_server':
         this.opened.push(args)
         return {}

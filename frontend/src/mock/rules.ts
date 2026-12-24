@@ -5,10 +5,13 @@ import { statusOf, terms } from '../state/status'
 import type { Model, ModelChoice, SampleSession } from '../state/types'
 
 const EFFORTS = ['Low', 'Medium', 'High', 'Extra high', 'Max']
-export const MODELS: Model[] = ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5'].map((name) => ({
+const NEWEST = ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5']
+const OLDER = ['Opus 5.5', 'Fable 5.1', 'Sonnet 5.5']
+export const MODELS: Model[] = [...NEWEST, ...OLDER].map((name) => ({
   id: name,
   name,
-  efforts: EFFORTS
+  efforts: EFFORTS,
+  older: OLDER.includes(name)
 }))
 export const CHOICE: ModelChoice = { model: 'Opus 5.6', effort: 'Medium' }
 

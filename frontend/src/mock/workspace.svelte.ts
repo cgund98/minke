@@ -4,7 +4,7 @@ import { Draft, type NewSession } from '../state/draft.svelte'
 import { Environment } from '../state/environment.svelte'
 import { Sidebar } from '../state/sidebar.svelte'
 import { statusOf, type Status } from '../state/status'
-import type { Message, RestingState, SampleSession } from '../state/types'
+import type { Attachment, Message, RestingState, SampleSession } from '../state/types'
 import {
   Workspace,
   type BranchChoice,
@@ -30,6 +30,14 @@ import { FakeSandboxes } from './sandbox'
 /** How long the pretend sandbox and the pretend Claude take. */
 export const SETUP_MS = 2_500
 export const REPLY_MS = 4_000
+
+const sent = ({ files }: Draft): Attachment[] =>
+  files.map(({ id, name, content }) => ({
+    id,
+    name,
+    isImage: content.type.startsWith('image/'),
+    content
+  }))
 
 /**
  * Sample projects and sessions, for the parts that the API does not have yet: code reviews, files,
@@ -92,7 +100,7 @@ export class SampleWorkspace extends Workspace<SampleSession> {
       state: { kind: 'setup', since: Date.now() },
       archived: false,
       updatedAt: Date.now(),
-      messages: [{ kind: 'user', text: draft.text.trim(), files: draft.files }],
+      messages: [{ kind: 'user', text: draft.text.trim(), files: sent(draft) }],
       tokens: 0,
       draft: next,
       branch: new SampleBranch(name.toLowerCase()),
@@ -109,7 +117,7 @@ export class SampleWorkspace extends Workspace<SampleSession> {
   send(session: SampleSession): void {
     const { text, files } = session.draft
     if (!text.trim() && !files.length) return
-    this.#say(session, { kind: 'user', text: text.trim(), files })
+    this.#say(session, { kind: 'user', text: text.trim(), files: sent(session.draft) })
     session.draft.text = ''
     session.draft.files = []
     session.archived = false
@@ -127,7 +135,8 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     this.#say(session, {
       kind: 'feedback',
       text: `Address this feedback on review ${session.branch.review!.reference}`,
-      items
+      items,
+      files: []
     })
     this.#work(session, 'Reading the feedback', session.branch.rest, 'feedback')
   }

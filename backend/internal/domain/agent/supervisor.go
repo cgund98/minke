@@ -33,7 +33,6 @@ type supervisorDependencies struct {
 	turns      WorktreeTurns
 	notes      WorktreeNotes
 	overview   *OverviewService
-	models     *offeredModels
 	chats      ChatPublisher
 	logger     *slog.Logger
 }
@@ -318,8 +317,6 @@ func (s *Supervisor) apply(event Event) {
 	case event.BackgroundTasks != nil:
 		live.BackgroundTasks, s.observed.BackgroundTasks = *event.BackgroundTasks, *event.BackgroundTasks
 		s.observed.QuietSince = now
-	case event.Models != nil:
-		s.models.set(event.Models)
 	}
 }
 
@@ -489,7 +486,7 @@ func (s *Supervisor) publish(now time.Time) {
 		Status: status, Since: s.since, Activity: describeProgress(status, s.doing, items, s.sandbox.Status(s.id).Stage),
 		Requests: unansweredRequests(s.live.Requests, s.answers), Retry: s.live.Retry,
 		Hold: s.requested.Hold, Problem: s.problem, CanContinue: canContinue(s.observed, s.page, s.problem),
-		ModelAndEffort: s.requested.Model, Models: s.models.get(), Older: s.page.Older(),
+		ModelAndEffort: s.requested.Model, Older: s.page.Older(),
 	}
 	if change, changed := s.list.ReplaceRows(buildChatRows(items, head)); changed {
 		s.chats.PublishChatChange(s.id, change)

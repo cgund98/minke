@@ -14,6 +14,8 @@
 //	Resolve … keeps both sides of each conflict in the files between backticks
 //	Address … writes the file addressed.txt
 //
+// A message without words gets the number of its files.
+//
 // The last two begin messages that Minke itself writes.
 //
 // Only a build with the tag "fakeagent" contains it.
@@ -65,6 +67,16 @@ func (r *Runtime) path(id agent.ConversationID) string {
 	return filepath.Join(r.folder, string(id)+".jsonl")
 }
 
+// Models returns some that no real agent has.
+func (r *Runtime) Models() []agent.Model {
+	return []agent.Model{
+		{ID: "", Name: "Default model", Efforts: []string{"low", "xhigh"}},
+		{ID: "fake-large", Name: "Large", Efforts: []string{"low", "xhigh"}},
+		{ID: "fake-small", Name: "Small"},
+		{ID: "fake-old", Name: "Old", Older: true},
+	}
+}
+
 // StopLeftoverProcesses has nothing to do: the agents are part of this program.
 func (r *Runtime) StopLeftoverProcesses(context.Context, string) error { return nil }
 
@@ -103,9 +115,5 @@ func (r *Runtime) Start(_ context.Context, options agent.StartOptions) (agent.Ru
 	}
 	a := &running{id: id, path: r.path(id), events: make(chan agent.Event, eventBuffer)}
 	a.shell = func(ctx context.Context, script string) error { return r.shell(ctx, options.SessionID, script) }
-	a.events <- agent.Event{Models: []agent.Model{
-		{ID: "opus", Name: "Opus", Efforts: []string{"low", "high"}},
-		{ID: "haiku", Name: "Haiku"},
-	}}
 	return a, nil
 }

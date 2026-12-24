@@ -52,11 +52,17 @@ func newWorld() *world {
 func (w *world) service(t *testing.T) *Service {
 	t.Helper()
 	s := NewService(Options{
-		Repository: repository{w}, Projects: projects{}, Folders: w, Configs: w, Worktrees: worktrees{w}, Turns: w.turns, Sandboxes: w, Agents: w,
+		Repository: repository{w}, Projects: projects{}, Folders: w, Configs: w, Worktrees: worktrees{w}, Attachments: w, Turns: w.turns, Sandboxes: w, Agents: w,
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(s.Close)
 	return s
+}
+
+func (w *world) DeleteAll(string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.call("delete attachments")
 }
 
 func (w *world) call(name string) error {

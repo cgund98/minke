@@ -39,11 +39,11 @@ export abstract class Workspace<S extends Session = Session> {
   abstract readonly sessions: S[]
   /** False until the projects and sessions are known. */
   abstract readonly ready: boolean
-  /** The models to choose from, as far as they are known. */
+  /** The models to choose from. */
   abstract readonly models: Model[]
   /** What a new session begins with. */
   abstract readonly choice: ModelChoice
-  /** The sample data also has what is not built: a choice of sandboxes, and attachments. */
+  /** The sample data also has what is not built, such as a choice of sandboxes. */
   readonly isSample: boolean = false
   /** Counts the changes of any project's sandbox settings. What was read before is out of date. */
   sandboxChanges = $state(0)

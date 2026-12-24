@@ -7,24 +7,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/cgund98/minke/backend/internal/domain/filecontent"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
-
-func TestVersionChangesWithWhatIsShown(t *testing.T) {
-	versions := map[string]bool{}
-	for _, file := range []File{
-		{Kind: KindText}, {Kind: KindText, Text: "a"}, {Kind: KindText, Text: "b"}, {Kind: KindMissing},
-		{Kind: KindUnreadable, Reason: "a"}, {Kind: KindUnreadable, Reason: "b"},
-	} {
-		versions[file.Version()] = true
-	}
-	assert.Len(t, versions, 6)
-}
 
 func TestReadsAFileWithoutAskingGit(t *testing.T) {
 	m := newMockWorld(t)
 	m.On("LastKnown", "s1").Return(worktree.ConditionReady, nil)
-	m.On("ReadFile", "/w", "a.txt").Return(File{Kind: KindText, Text: "a"}, nil)
+	m.On("ReadFile", "/w", "a.txt").Return(filecontent.Content{Kind: filecontent.KindText, Text: "a"}, nil)
 
 	file, err := NewService(m, m, m).ReadFile(t.Context(), "s1", "a.txt")
 	require.NoError(t, err)
@@ -40,6 +30,8 @@ func TestDoesNotReadAWorktreeThatIsNotReady(t *testing.T) {
 	var condition *worktree.ConditionError
 	_, err := service.ReadFile(t.Context(), "s1", "a.txt")
 	require.ErrorAs(t, err, &condition)
+	_, err = service.ReadPicture(t.Context(), "s1", "a.png")
+	require.ErrorAs(t, err, &condition)
 	_, err = service.ReadFolder(t.Context(), "s1", "")
 	require.ErrorAs(t, err, &condition)
 }
@@ -47,7 +39,7 @@ func TestDoesNotReadAWorktreeThatIsNotReady(t *testing.T) {
 func TestSaysWhyAWorktreeIsGone(t *testing.T) {
 	m := newMockWorld(t)
 	m.On("LastKnown", "s1").Return(worktree.ConditionReady, nil)
-	m.On("ReadFile", "/w", "a.txt").Return(File{}, ErrNoWorktree)
+	m.On("ReadFile", "/w", "a.txt").Return(filecontent.Content{}, ErrNoWorktree)
 	m.On("Check", "s1").Return(worktree.ConditionMissing, nil)
 
 	_, err := NewService(m, m, m).ReadFile(t.Context(), "s1", "a.txt")

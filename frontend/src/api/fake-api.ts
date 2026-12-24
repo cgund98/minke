@@ -5,6 +5,7 @@ export class FakeApi {
   projects: Schemas['Project'][] = []
   sessions: Schemas['Session'][] = []
   overview: Schemas['Overview'] = { listId: 'o', revision: 1, rows: [] }
+  models: Schemas['ChatModel'][] = []
   chat: Schemas['ChatPage'] = { listId: 'c', revision: 1, rows: [] }
   /** Each request, as `GET /api/v1/projects`. */
   readonly requests: string[] = []
@@ -25,6 +26,7 @@ export class FakeApi {
     if (answer) return answer
     if (path === '/health') return Response.json({ status: 'ok', version: '1.2.3' })
     if (path === '/projects') return Response.json({ projects: this.projects })
+    if (path === '/models') return Response.json({ models: this.models })
     if (path === '/overview') return Response.json(this.overview)
     if (path === '/sessions') return Response.json({ sessions: this.sessions })
     if (path.endsWith('/chat')) return Response.json(this.chat)

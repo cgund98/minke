@@ -332,7 +332,8 @@ const rows = (now: number): Record<string, Row[]> => ({
           {
             kind: 'feedback',
             text: 'Address this feedback on review #216',
-            items: FEEDBACK
+            items: FEEDBACK,
+            files: []
           },
           agent('Each key can now have its own limit, and the console statement is gone.')
         ]

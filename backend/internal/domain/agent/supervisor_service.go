@@ -50,7 +50,7 @@ func NewSupervisorService(opts SupervisorOptions) *SupervisorService {
 		dependencies: supervisorDependencies{
 			runtime: opts.Runtime, repository: opts.Repository, sandbox: opts.Sandbox,
 			turns: opts.Turns, notes: opts.Notes,
-			overview: opts.Overview, models: &offeredModels{}, chats: opts.Chats, logger: opts.Logger,
+			overview: opts.Overview, chats: opts.Chats, logger: opts.Logger,
 		},
 		ctx: ctx, cancel: cancel,
 		supervisors: map[string]*Supervisor{}, removed: map[string]bool{},
@@ -256,22 +256,4 @@ func (s *SupervisorService) lookAll() {
 	for supervisor := range maps.Values(s.supervisors) {
 		supervisor.look()
 	}
-}
-
-// offeredModels is what the CLI offered when it last started, in any session.
-type offeredModels struct {
-	mu     sync.Mutex
-	models []Model
-}
-
-func (o *offeredModels) set(models []Model) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.models = models
-}
-
-func (o *offeredModels) get() []Model {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	return o.models
 }

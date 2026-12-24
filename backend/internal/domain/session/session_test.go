@@ -134,7 +134,7 @@ func TestDelete(t *testing.T) {
 	next := w.service(t)
 	require.NoError(t, next.Repair(t.Context()))
 	next.deletions.Wait()
-	assert.Equal(t, []string{"sandbox delete", "worktree remove", "delete session"}, slices.DeleteFunc(w.calls, func(call string) bool { return call == "start worktrees" }))
+	assert.Equal(t, []string{"sandbox delete", "worktree remove", "delete attachments", "delete session"}, slices.DeleteFunc(w.calls, func(call string) bool { return call == "start worktrees" }))
 	assert.Empty(t, w.sessions)
 }
 
@@ -148,7 +148,7 @@ func TestDeleteStopsEverythingFirst(t *testing.T) {
 	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalDiscard))
 	s.deletions.Wait()
 
-	assert.Equal(t, []string{"mark deleting", "remove agent", "sandbox delete", "worktree discard", "delete session"}, w.calls)
+	assert.Equal(t, []string{"mark deleting", "remove agent", "sandbox delete", "worktree discard", "delete attachments", "delete session"}, w.calls)
 }
 
 func TestDeleteIsRefusedWhenSomethingWouldBeLost(t *testing.T) {

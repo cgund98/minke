@@ -96,12 +96,19 @@ export class LiveWorkspace extends Workspace<LiveSession> {
 
   /** Gets everything again that is on the screen. */
   async #refresh(): Promise<void> {
-    const [projects, overview] = await Promise.all([
+    const [projects, overview, models] = await Promise.all([
       answerOf(this.client.GET('/api/v1/projects')),
-      answerOf(this.client.GET('/api/v1/overview'))
+      answerOf(this.client.GET('/api/v1/overview')),
+      answerOf(this.client.GET('/api/v1/models'))
     ])
-    if (!projects.data || !overview.data)
-      throw new Problem(projects.problem ?? overview.problem ?? '')
+    if (!projects.data || !overview.data || !models.data)
+      throw new Problem(projects.problem ?? overview.problem ?? models.problem ?? '')
+    this.models = models.data.models.map(({ id, name, efforts, older }) => ({
+      id,
+      name,
+      efforts: efforts ?? [],
+      older
+    }))
     this.#projects = projects.data.projects
     this.#overview = overview.data
     await this.#loadSessions()
@@ -158,7 +165,6 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       const change = event.data as Schemas['ChatChangedPayload']
       const session = this.#sessions.get(change.sessionId)
       session?.apply(change)
-      if (session?.models.length) this.models = session.models
     }
     if (event.type === 'minke.worktree.v1.changed') {
       const session = this.#sessions.get(event.subject ?? '')
@@ -195,9 +201,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     this.#shown = session
     session.readBranch(true)
     void session.environment.load()
-    void session.load().then(() => {
-      if (session.models.length) this.models = session.models
-    })
+    void session.load()
     return () => {
       if (this.#shown === session) this.#shown = undefined
       session.unload()
@@ -320,10 +324,18 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     ]
     // From here on there is a session. What fails is shown in it.
     session.draft.text = draft.text
-    if ((draft.choice.model || draft.choice.effort) && !(await session.choose(draft.choice)))
-      return session
-    await session.send()
-    return session
+    session.draft.adopt(draft.files)
+    void this.#sendFirst(session, draft.choice)
+    return session // Copying can take long, and the message can be changed there.
+  }
+
+  /** Sends the first message once its files are copied, unless something is wrong with one. */
+  async #sendFirst(session: LiveSession, choice: ModelChoice): Promise<void> {
+    const { text } = session.draft
+    if ((choice.model || choice.effort) && !(await session.choose(choice))) return
+    await session.draft.settled()
+    // Whoever has begun to change the text sends it when it is done.
+    if (session.draft.text === text) await session.send()
   }
 
   nameProblem(name: string): string {

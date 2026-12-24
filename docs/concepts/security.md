@@ -46,7 +46,19 @@ The window can ask for any [file](../reference/files.md) of a worktree by its pa
 
 So the API opens files through Go's `os.Root`, which the system holds to one folder. It refuses `..`, full paths, and links that lead outside. Checking the text of a path would miss the links. A link with a full path is refused even if it leads back inside.
 
+A picture in what Claude writes is drawn only if it is in the worktree. One on the web stays a link: loading it would send its address, in which an agent could put anything, without a click.
+
 Text of a file never becomes markup. The Markdown parser returns data, and the page that shows it also holds the API's token.
+
+## What a person attaches
+
+An [attached file](../reference/attachments.md) can come from anywhere, and hold instructions. An agent may follow them, as it may those in any file it reads.
+
+A message names attachments by their IDs. A path from the client would let it hand any file of the computer to an agent. An agent can write into its own transcript, from which the chat reads the paths back, so nothing opens those. A file is found by its ID, in the folder of its session only.
+
+The window gets the bytes of images only, under their real type, and other files as text in JSON. It draws images from memory, so an attached page or SVG never runs. Pictures that an agent made are served by the same rules.
+
+A container cannot change the copies. On this computer an agent can, as it can everything else.
 
 ## Code reviews
 

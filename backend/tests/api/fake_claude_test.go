@@ -114,7 +114,7 @@ func runFakeClaude() {
 			}
 			c.say(fields{"type": "control_response", "response": fields{
 				"subtype": "success", "request_id": line.RequestID,
-				"response": fields{"models": []fields{{"value": "opus", "displayName": "Opus"}}},
+				"response": fields{},
 			}})
 			if line.Request.Subtype == "interrupt" {
 				c.settle("user", fields{"content": "[Request interrupted by user]"})

@@ -16,6 +16,7 @@ pub fn run() {
             commands::restart_api,
             commands::choose_folder,
             commands::open_folder,
+            commands::show_in_finder,
             commands::open_server,
             commands::open_in_browser
         ])

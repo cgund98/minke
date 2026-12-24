@@ -3,7 +3,7 @@ import type { Schemas } from '../api/events'
 import type { Answer } from '../api/request'
 import { LiveFile, POLL_MS } from './live-file.svelte'
 
-type File = Schemas['WorktreeFile']
+type File = Schemas['FileContent']
 const text = (content: string): File => ({ kind: 'text', text: content, version: content })
 const missing: File = { kind: 'missing', version: 'missing' }
 

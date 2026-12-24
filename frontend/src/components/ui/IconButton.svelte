@@ -27,7 +27,11 @@
     color: var(--muted);
   }
 
-  button:hover,
+  button:disabled {
+    opacity: 0.4;
+  }
+
+  button:hover:enabled,
   button[aria-expanded='true'] {
     background: var(--selected);
     color: var(--text);

@@ -6,14 +6,22 @@ package chat
 import (
 	"time"
 
+	"github.com/cgund98/minke/backend/api/v1/attachments"
 	"github.com/cgund98/minke/backend/api/v1/sessions"
 )
 
 // MessageDraft is what a person sends.
 type MessageDraft struct {
-	Text     string          `json:"text,omitempty"`
-	Files    []string        `json:"files,omitempty" maxItems:"100" doc:"Paths that the agent can read"`
-	Feedback []FeedbackDraft `json:"feedback,omitempty" maxItems:"200" doc:"Remarks and failed checks of a code review"`
+	Text        string          `json:"text,omitempty"`
+	Attachments []string        `json:"attachments,omitempty" maxItems:"100" uniqueItems:"true" doc:"The IDs of files that were copied before"`
+	Feedback    []FeedbackDraft `json:"feedback,omitempty" maxItems:"200" doc:"Remarks and failed checks of a code review"`
+}
+
+// ChatMessage is a message as the chat shows it.
+type ChatMessage struct {
+	Text        string                   `json:"text,omitempty"`
+	Attachments []attachments.Attachment `json:"attachments,omitempty"`
+	Feedback    []FeedbackDraft          `json:"feedback,omitempty" doc:"Remarks and failed checks of a code review"`
 }
 
 // FeedbackDraft is one remark or failed check of a code review.
@@ -38,18 +46,18 @@ type ChatRow struct {
 
 // ChatItem is something that was said or done.
 type ChatItem struct {
-	Kind          string        `json:"kind" enum:"user,text,tool,error,interrupted,continued,compacted"`
-	At            *time.Time    `json:"at,omitempty"`
-	EndedAt       *time.Time    `json:"endedAt,omitempty" doc:"Of a tool that has ended"`
-	Text          string        `json:"text,omitempty"`
-	Message       *MessageDraft `json:"message,omitempty" doc:"Of a user's message"`
-	Delivery      string        `json:"delivery,omitempty" enum:"waiting,sending,held,failed" doc:"Of a message that the agent does not have yet"`
-	FailureReason string        `json:"failureReason,omitempty" doc:"Why the message was not delivered"`
-	Open          bool          `json:"open,omitempty" doc:"The text is being written, or the tool runs"`
-	Tool          *ChatTool     `json:"tool,omitempty"`
-	Result        *ChatResult   `json:"result,omitempty" doc:"Of a tool that has ended"`
-	Decision      string        `json:"decision,omitempty" enum:"deny,allow_once,allow_session" doc:"How a person approved the tool"`
-	Problem       *ChatProblem  `json:"problem,omitempty"`
+	Kind          string       `json:"kind" enum:"user,text,tool,error,interrupted,continued,compacted"`
+	At            *time.Time   `json:"at,omitempty"`
+	EndedAt       *time.Time   `json:"endedAt,omitempty" doc:"Of a tool that has ended"`
+	Text          string       `json:"text,omitempty"`
+	Message       *ChatMessage `json:"message,omitempty" doc:"Of a user's message"`
+	Delivery      string       `json:"delivery,omitempty" enum:"waiting,sending,held,failed" doc:"Of a message that the agent does not have yet"`
+	FailureReason string       `json:"failureReason,omitempty" doc:"Why the message was not delivered"`
+	Open          bool         `json:"open,omitempty" doc:"The text is being written, or the tool runs"`
+	Tool          *ChatTool    `json:"tool,omitempty"`
+	Result        *ChatResult  `json:"result,omitempty" doc:"Of a tool that has ended"`
+	Decision      string       `json:"decision,omitempty" enum:"deny,allow_once,allow_session" doc:"How a person approved the tool"`
+	Problem       *ChatProblem `json:"problem,omitempty"`
 }
 
 // ChatTool is something that the agent does.
@@ -113,7 +121,6 @@ type ChatHead struct {
 	CanContinue bool          `json:"canContinue,omitempty" doc:"A turn was cut and can go on"`
 	Model       string        `json:"model,omitempty" doc:"Missing: the agent's own choice"`
 	Effort      string        `json:"effort,omitempty" doc:"Missing: the agent's own choice"`
-	Models      []ChatModel   `json:"models,omitempty" doc:"Missing until an agent has started"`
 	OlderCursor string        `json:"olderCursor,omitempty" doc:"Where the page before the first row ends"`
 }
 
@@ -149,10 +156,11 @@ type ChatRetry struct {
 
 // ChatModel is a model that the agent offers.
 type ChatModel struct {
-	ID          string   `json:"id"`
+	ID          string   `json:"id" doc:"Empty: the agent's own choice"`
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
-	Efforts     []string `json:"efforts,omitempty"`
+	Efforts     []string `json:"efforts,omitempty" doc:"Without any, the model knows no effort. Any other is left to the model"`
+	Older       bool     `json:"older,omitempty" doc:"There is a newer one of its kind"`
 }
 
 // ChatChangedPayload brings a chat from one revision to the next. It is sent for every
@@ -185,6 +193,14 @@ type Overview struct {
 	Revision uint64        `json:"revision"`
 	Rows     []OverviewRow `json:"rows" nullable:"false"`
 }
+
+// Models is what people can choose from.
+type Models struct {
+	Models []ChatModel `json:"models" nullable:"false"`
+}
+
+// ModelsOutput is the response of GET /api/v1/models.
+type ModelsOutput struct{ Body Models }
 
 // OverviewOutput is the response of GET /api/v1/overview.
 type OverviewOutput struct{ Body Overview }

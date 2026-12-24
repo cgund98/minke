@@ -39,6 +39,18 @@ A message that does not appear within 10 seconds, while no turn runs, may still 
 | Message size | 1 MiB |
 | Waiting messages in a session | 50 |
 
+A message can also have [attachments](attachments.md), whose content does not count.
+
+## Models
+
+`GET /api/v1/models` lists what a session can choose, before any agent has run. The list is written down in `backend/internal/adapters/claude/models.go`, so a new model needs a change there. Each entry names one version. An alias such as `opus` would be another model in a sandbox with an older Claude Code.
+
+The newest model of each kind comes first. Those marked `older` are under **More models** in the menu. They are listed as long as Anthropic calls them [active](https://platform.claude.com/docs/en/about-claude/model-deprecations), so one with a retirement date has to go. Models that only some customers have are left out.
+
+Not every model knows every effort. When a person changes to one that does not know the chosen effort, the effort goes back to **Default**, which is the model's own. People can also choose that.
+
+"Default model" sends no model, and leaves it to Claude Code's own settings.
+
 ## Problems and holds
 
 A hold keeps waiting messages from being sent. Sending a message, or `POST .../messages/release`, ends it.
@@ -98,6 +110,7 @@ A row of the chat has the facts of a call that fit on a line, and only the start
 - It uses the user's own configuration folder and sign-in.
 - It keeps the transcript of a subagent beside the conversation's, in `<conversation>/subagents/`, with a file that names the call that started it.
 - It was tried with version 2.1.355.
+- `--append-system-prompt` tells Claude that it is not in a terminal, and how to [show a picture](files.md#pictures). It is the only thing that Minke adds to the CLI's own instructions.
 
 ## Shutdown
 

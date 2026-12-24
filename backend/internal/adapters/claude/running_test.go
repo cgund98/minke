@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -106,7 +107,9 @@ func answering(rest func(p *fakeProcess, got object)) *fakeStarter {
 }
 
 func claudeWith(transcripts string) func(string) Installation {
-	return func(string) Installation { return Installation{Command: []string{"claude"}, Transcripts: transcripts} }
+	return func(string) Installation {
+		return Installation{Command: []string{"claude"}, Transcripts: transcripts, Attachments: filepath.Join(transcripts, "attachments")}
+	}
 }
 
 func start(t *testing.T, starter *fakeStarter) (*running, func() []agent.Event) {
@@ -158,7 +161,6 @@ func TestRunningTurn(t *testing.T) {
 		})
 		a, events := start(t, starter)
 		assert.Contains(t, starter.processes[0].args, "--session-id")
-		assert.Equal(t, "Opus", events()[0].Models[0].Name)
 
 		require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m1", Text: "hello"}))
 		got := events()
@@ -332,13 +334,21 @@ func TestStartOfAConversation(t *testing.T) {
 
 func TestOnlyAnIsolatedAgentUsesToolsWithoutAsking(t *testing.T) {
 	for isolated, mode := range map[bool]string{false: "manual", true: "bypassPermissions"} {
-		starter := answering(nil)
+		starter, attachments := answering(nil), filepath.Join(t.TempDir(), "s1", "attachments")
 		installed := func(string) Installation {
-			return Installation{Command: []string{"claude"}, Transcripts: t.TempDir(), Isolated: isolated}
+			return Installation{Command: []string{"claude"}, Transcripts: t.TempDir(), Attachments: attachments, Isolated: isolated}
 		}
 		a, err := New(installed, starter, slog.New(slog.DiscardHandler)).Start(t.Context(), agent.StartOptions{})
 		require.NoError(t, err)
 		assert.Contains(t, strings.Join(starter.processes[0].args, " "), "--permission-prompt-tool stdio --permission-mode "+mode+" ")
+		assert.Subset(t, starter.processes[0].args, []string{"--append-system-prompt", aboutMinke})
+		// In a container nobody is asked, and the folder is mounted.
+		if isolated {
+			assert.NotContains(t, starter.processes[0].args, "--add-dir")
+		} else {
+			assert.Contains(t, strings.Join(starter.processes[0].args, " "), " --add-dir "+attachments+" ")
+			assert.DirExists(t, attachments)
+		}
 		require.NoError(t, a.Stop(t.Context()))
 	}
 }

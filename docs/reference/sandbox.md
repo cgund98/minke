@@ -23,6 +23,7 @@ What it sees of this computer is under the same path as outside, so that paths i
 | The worktree's `.git` file, and the repository's `.git` | Read. Minke commits, from [outside](branches.md) |
 | Claude's settings for the project, in Minke's [own files](storage.md#files), at `/minke/claude` | Write |
 | The session's conversations | Write |
+| The files [attached](attachments.md) to its messages | Read |
 | `skills`, `agents`, `commands`, `rules`, and `output-styles` of the user's `~/.claude` | Read |
 | The file with [Claude's token](#signing-in), at `/minke/claude-token` | Read |
 

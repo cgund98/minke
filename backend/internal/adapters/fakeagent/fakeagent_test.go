@@ -12,13 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 )
 
 func start(t *testing.T, r *Runtime, id agent.ConversationID) agent.RunningAgent {
 	t.Helper()
 	a, err := r.Start(t.Context(), agent.StartOptions{SessionID: "s1", ConversationID: id})
 	require.NoError(t, err)
-	assert.Len(t, (<-a.Events()).Models, 2)
 	return a
 }
 
@@ -181,7 +181,7 @@ func TestTheConversationOutlivesTheRuntime(t *testing.T) {
 	a := start(t, New(folder, true, nil), "gone")
 	id := a.ConversationID()
 	assert.NotEqual(t, agent.ConversationID("gone"), id, "an unknown conversation begins anew")
-	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m1", Text: "say Before", Files: []string{"a.txt"}}))
+	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m1", Text: "say Before", Attachments: []attachment.Attachment{{ID: "f1", Name: "a.txt"}}}))
 	require.NoError(t, a.Stop(t.Context()))
 
 	r := New(folder, true, nil)
@@ -199,7 +199,7 @@ func TestTheConversationOutlivesTheRuntime(t *testing.T) {
 		assert.Equal(t, int64(i+1), entry.Position)
 	}
 	assert.Equal(t, []string{"> say Before", "Before", "> ", "Went on", "> hang"}, said)
-	assert.Equal(t, &agent.Message{ID: "m1", Text: "say Before", Files: []string{"a.txt"}}, page.Entries[0].Message)
+	assert.Equal(t, &agent.Message{ID: "m1", Text: "say Before", Attachments: []attachment.Attachment{{ID: "f1", Name: "a.txt"}}}, page.Entries[0].Message)
 	assert.True(t, page.TurnUnfinished)
 	assert.False(t, page.HasOlder)
 	assert.Equal(t, map[agent.MessageID]agent.DeliveryStatus{

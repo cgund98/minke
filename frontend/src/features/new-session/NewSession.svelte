@@ -7,6 +7,7 @@
   import type { Session } from '../../state/types'
   import type { BranchChoice, SandboxConfig, Workspace } from '../../state/workspace.svelte'
   import Composer from '../composer/Composer.svelte'
+  import DropTarget from '../composer/DropTarget.svelte'
   import OpenFolder from './OpenFolder.svelte'
   import SandboxApproval from './SandboxApproval.svelte'
 
@@ -220,7 +221,6 @@
     <Composer
       draft={starting.draft}
       models={workspace.models}
-      attachments={workspace.isSample}
       action="Start session"
       tall
       onsend={start}
@@ -240,6 +240,13 @@
     }}
   />
 {/if}
+
+<DropTarget
+  ondrop={(files, folders) => {
+    starting.draft.attach(files, folders)
+    composer?.focus()
+  }}
+/>
 
 <style>
   header {

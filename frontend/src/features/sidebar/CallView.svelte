@@ -66,7 +66,8 @@
   const raw = $derived(activity.raw.has(key))
   /** With no list beside it, a call needs a name, unless its own text starts with it. */
   const named = $derived(
-    !listed && (!!call.path || call.kind === 'agent' || call.title.includes('\n'))
+    !listed &&
+      (!!call.path || !!call.attachment || call.kind === 'agent' || call.title.includes('\n'))
   )
   const canOpen = $derived(!!call.path && !call.path.startsWith('/'))
 

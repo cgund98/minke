@@ -17,7 +17,6 @@ type Head struct {
 	// CanContinue offers to go on with a turn that was cut.
 	CanContinue    bool
 	ModelAndEffort ModelAndEffort
-	Models         []Model // Empty until an agent has started.
 	// Older is where the page before the first row ends. Nil: there is none.
 	Older *PageCursor
 }

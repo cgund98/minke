@@ -31,6 +31,9 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `worktree/` | The sessions' [worktrees](worktrees.md), and who may work in one |
 | `branch/` | What is on their [branches](branches.md), and the steps on them |
 | `worktreefiles/` | The [files](files.md) in them, to look at |
+| `attachment/` | Copies of the files that people [attach](attachments.md) to messages |
+| `filecontent/` | What a [file](files.md#reading-a-file) holds, as far as a window can show it |
+| `picture/` | Which files are [pictures](attachments.md#images), and how large |
 | `sandbox/` | The [sandbox engine](sandbox.md) |
 | `sandbox/config/` | How each project [wants its sandboxes](sandbox-config.md) |
 | `chat/` | What people do in the chats with the [agents](agent-runner.md) |
@@ -49,7 +52,7 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `sandboxfile/` | The projects' `.minke/sandbox.toml` |
 | `agentprocess/` | Agent CLIs inside sandboxes. The only package that knows both engines |
 | `sqlite/` | The [database](storage.md), with the repositories in `repo/` |
-| `folders/` | The user's folders: checks, and the files in worktrees |
+| `folders/` | The user's folders: checks, and the files in worktrees. Copies of attached files |
 | `git/` | Git: folders, worktrees, branches, and ignore rules |
 | `github/` | GitHub as the host of [code reviews](code-reviews.md), through `gh` |
 

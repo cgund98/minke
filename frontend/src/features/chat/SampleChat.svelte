@@ -119,7 +119,7 @@
           {onwindow}
           git={workspace.gitOf(session)}
           ondone={() => composer?.focus()}
-          onmerge={() => void workspace.git.merge(session)}
+          onhost={() => void workspace.git.mergeOnHost(session)}
           {onarchive}
           onrestore={() => workspace.restore(session)}
         />

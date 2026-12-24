@@ -57,6 +57,10 @@
             },
             "type": "array"
           },
+          "olderVersion": {
+            "description": "The branch has a newer version of it, such as after a rebase. Only among replaced",
+            "type": "boolean"
+          },
           "ours": {
             "description": "Made with the name that Git has for the user here. The agent uses the same",
             "type": "boolean"
@@ -117,13 +121,24 @@
       "BranchProblem": {
         "additionalProperties": false,
         "properties": {
+          "files": {
+            "description": "Files with conflict markers among what is not committed. Only for put_back",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "kind": {
+            "description": "carry: uncommitted or ignored files are in the way. put_back: a rebase is done, and uncommitted changes conflict with it",
             "enum": [
               "commit_hook",
               "push_hook",
               "commit",
               "push",
-              "conflict"
+              "conflict",
+              "fetch",
+              "carry",
+              "put_back"
             ],
             "type": "string"
           },
@@ -139,7 +154,8 @@
         "required": [
           "kind",
           "message",
-          "output"
+          "output",
+          "files"
         ],
         "type": "object"
       },
@@ -157,6 +173,25 @@
           "baseExists": {
             "type": "boolean"
           },
+          "baseOnOrigin": {
+            "type": "boolean"
+          },
+          "baseTip": {
+            "description": "The newest commit of that branch, here or on origin. Missing if there is none any more",
+            "type": "string"
+          },
+          "behind": {
+            "description": "What is new on that branch. At most 50",
+            "items": {
+              "$ref": "#/components/schemas/BranchCommit"
+            },
+            "type": "array"
+          },
+          "behindCount": {
+            "description": "How many are new in all",
+            "format": "int64",
+            "type": "integer"
+          },
           "blocked": {
             "description": "Why no step is possible, as a sentence. Such as another branch that is checked out",
             "type": "string"
@@ -164,6 +199,10 @@
           "busy": {
             "description": "What Git does now, such as Pushing",
             "type": "string"
+          },
+          "canChange": {
+            "description": "Whether any commit can be changed, moved, or dropped, and the branch rebased",
+            "type": "boolean"
           },
           "canReword": {
             "description": "Whether the message of the newest commit can be changed",
@@ -191,6 +230,10 @@
             },
             "type": "array"
           },
+          "fixed": {
+            "description": "Why not, as a sentence",
+            "type": "string"
+          },
           "hasOrigin": {
             "description": "Whether the repository has a remote called origin",
             "type": "boolean"
@@ -205,6 +248,14 @@
           "origin": {
             "description": "The commit that origin's branch was at when Git last heard of it. Missing if it was never pushed",
             "type": "string"
+          },
+          "pauseLost": {
+            "description": "A paused rebase was ended in a way that Minke does not know. Cancel forgets it, and changes no file",
+            "type": "boolean"
+          },
+          "paused": {
+            "$ref": "#/components/schemas/PausedRebase",
+            "description": "Nothing else is possible until it is finished or canceled"
           },
           "problem": {
             "$ref": "#/components/schemas/BranchProblem",
@@ -229,19 +280,17 @@
             "type": "array"
           },
           "undoable": {
-            "description": "What undo takes back",
-            "enum": [
-              "fold",
-              "squash",
-              "new message"
-            ],
-            "type": "string"
+            "$ref": "#/components/schemas/UndoableChange",
+            "description": "Missing if there is nothing to undo"
           }
         },
         "required": [
           "name",
           "base",
           "baseExists",
+          "baseOnOrigin",
+          "behind",
+          "behindCount",
           "head",
           "hasOrigin",
           "files",
@@ -250,6 +299,8 @@
           "theirs",
           "canRewrite",
           "canReword",
+          "canChange",
+          "pauseLost",
           "commitDraft",
           "squashDraft",
           "agentWorks"
@@ -275,12 +326,11 @@
             "type": "string"
           },
           "shape": {
-            "description": "commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit. reword gives the last commit a new message, and leaves the changes out",
+            "description": "commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit",
             "enum": [
               "commit",
               "fold",
-              "squash",
-              "reword"
+              "squash"
             ],
             "type": "string"
           },
@@ -300,13 +350,30 @@
             "format": "int64",
             "type": "integer"
           },
+          "behind": {
+            "description": "New commits of the source branch",
+            "format": "int64",
+            "type": "integer"
+          },
           "files": {
             "description": "Not committed",
             "format": "int64",
             "type": "integer"
           },
+          "paused": {
+            "description": "A rebase waits at a conflict",
+            "type": "boolean"
+          },
           "problem": {
             "description": "The last step was stopped",
+            "type": "boolean"
+          },
+          "pushed": {
+            "description": "Origin has exactly the commits that are here",
+            "type": "boolean"
+          },
+          "rebased": {
+            "description": "It was rebased, and not pushed since",
             "type": "boolean"
           },
           "removed": {
@@ -330,7 +397,11 @@
           "removed",
           "toPush",
           "replaced",
-          "problem"
+          "problem",
+          "pushed",
+          "paused",
+          "rebased",
+          "behind"
         ],
         "type": "object"
       },
@@ -860,6 +931,254 @@
         ],
         "type": "object"
       },
+      "CodeReview": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "The branch that it goes into",
+            "type": "string"
+          },
+          "decision": {
+            "description": "What the reviewers say. none: nobody has to review it",
+            "enum": [
+              "none",
+              "awaited",
+              "approved",
+              "changes_requested"
+            ],
+            "type": "string"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "head": {
+            "description": "The commit that the host has",
+            "type": "string"
+          },
+          "needsRebase": {
+            "description": "What keeps the host from merging it, and a rebase solves",
+            "enum": [
+              "conflicts",
+              "behind"
+            ],
+            "type": "string"
+          },
+          "number": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reference": {
+            "description": "The number as the host writes it, such as #219",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "merged",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "reference",
+          "title",
+          "draft",
+          "base",
+          "head",
+          "status",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "CodeReviewChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "codeReview": {
+            "$ref": "#/components/schemas/CodeReviewSummary",
+            "description": "Missing when there is none"
+          }
+        },
+        "type": "object"
+      },
+      "CodeReviewState": {
+        "additionalProperties": false,
+        "properties": {
+          "availability": {
+            "description": "Why there may be nothing to show",
+            "enum": [
+              "ready",
+              "not_installed",
+              "signed_out",
+              "unknown_host",
+              "fork",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "baseMissing": {
+            "description": "Origin does not have the source branch, so none can be opened",
+            "type": "boolean"
+          },
+          "busy": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "description": "When the host last answered",
+            "format": "date-time",
+            "type": "string"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/ReviewChecks"
+          },
+          "codeReview": {
+            "$ref": "#/components/schemas/CodeReview",
+            "description": "Missing when there is none"
+          },
+          "draftText": {
+            "$ref": "#/components/schemas/CodeReviewText",
+            "description": "A suggestion for a new one"
+          },
+          "feedback": {
+            "description": "What is new or was sent, the oldest first",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFeedback"
+            },
+            "type": "array"
+          },
+          "host": {
+            "$ref": "#/components/schemas/ReviewHost"
+          },
+          "problem": {
+            "description": "Why it could not be pointed at another branch",
+            "type": "string"
+          },
+          "retargets": {
+            "description": "The branch that the next push points the code review at",
+            "type": "string"
+          }
+        },
+        "required": [
+          "availability",
+          "host",
+          "checks",
+          "feedback",
+          "draftText",
+          "baseMissing"
+        ],
+        "type": "object"
+      },
+      "CodeReviewSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "comments": {
+            "description": "That the agent was not sent",
+            "format": "int64",
+            "type": "integer"
+          },
+          "failed": {
+            "description": "Failed checks that the agent was not sent",
+            "format": "int64",
+            "type": "integer"
+          },
+          "reference": {
+            "description": "Such as #219",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "merged",
+              "closed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "status",
+          "approved",
+          "comments",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "CodeReviewText": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 60000,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "type": "object"
+      },
+      "CommitEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "squash_into puts commit into target, which keeps its place and message. fold_into puts what is not committed into commit. uncommit takes the newest commit apart, and leaves its changes in the files",
+            "enum": [
+              "reword",
+              "squash_into",
+              "fold_into",
+              "move",
+              "uncommit",
+              "drop"
+            ],
+            "type": "string"
+          },
+          "commit": {
+            "pattern": "^[0-9a-f]{40,64}$",
+            "type": "string"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/ExpectedBranch"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CommitMessage",
+            "description": "Needed for reword"
+          },
+          "position": {
+            "description": "Where to move it. 0 is the newest",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipHooks": {
+            "type": "boolean"
+          },
+          "target": {
+            "description": "Needed for squash_into",
+            "pattern": "^[0-9a-f]{40,64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "commit",
+          "expected"
+        ],
+        "type": "object"
+      },
       "CommitMessage": {
         "additionalProperties": false,
         "properties": {
@@ -1045,6 +1364,53 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/ChatChangedPayload",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeCodeReviewChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CodeReviewChangedPayload",
             "description": "The details, which depend on the type"
           },
           "id": {
@@ -1436,6 +1802,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "output": {
+            "type": "string"
+          },
           "text": {
             "type": "string"
           }
@@ -1444,6 +1813,29 @@
           "kind",
           "from",
           "text"
+        ],
+        "type": "object"
+      },
+      "FeedbackSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "itemIds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": "array"
+          },
+          "messageId": {
+            "description": "Chosen by the sender. The same one again sends nothing twice",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messageId",
+          "itemIds"
         ],
         "type": "object"
       },
@@ -1522,7 +1914,7 @@
         "additionalProperties": false,
         "properties": {
           "feedback": {
-            "description": "Remarks and failed checks of a pull request",
+            "description": "Remarks and failed checks of a code review",
             "items": {
               "$ref": "#/components/schemas/FeedbackDraft"
             },
@@ -1553,17 +1945,44 @@
         "additionalProperties": false,
         "properties": {
           "shape": {
-            "description": "The step that the message is for",
+            "description": "The step that the message is for. code_review: a title and a description of the whole branch",
             "enum": [
               "commit",
               "squash",
-              "reword"
+              "reword",
+              "code_review"
             ],
             "type": "string"
           }
         },
         "required": [
           "shape"
+        ],
+        "type": "object"
+      },
+      "NewCodeReview": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 60000,
+            "type": "string"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/ExpectedBranch"
+          },
+          "title": {
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft",
+          "expected",
+          "title",
+          "body"
         ],
         "type": "object"
       },
@@ -1686,6 +2105,55 @@
         ],
         "type": "object"
       },
+      "PausedRebase": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "The branch that it goes onto. Missing if only the branch's own commits change",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit that conflicts",
+            "type": "string"
+          },
+          "files": {
+            "description": "Files that still have a conflict. Without any, it can go on",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "number": {
+            "description": "Which of the commits it is, from 1",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "what": {
+            "description": "What was asked for",
+            "enum": [
+              "fold",
+              "squash",
+              "new message",
+              "move",
+              "drop",
+              "rebase"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "what",
+          "commit",
+          "files",
+          "number",
+          "total"
+        ],
+        "type": "object"
+      },
       "Project": {
         "additionalProperties": false,
         "properties": {
@@ -1749,6 +2217,23 @@
         ],
         "type": "object"
       },
+      "RebaseRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "description": "Another source branch from now on. Leave it out to keep the one it has",
+            "maxLength": 250,
+            "type": "string"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/ExpectedBranch"
+          }
+        },
+        "required": [
+          "expected"
+        ],
+        "type": "object"
+      },
       "RequestAnswer": {
         "additionalProperties": false,
         "properties": {
@@ -1770,6 +2255,111 @@
         },
         "required": [
           "decision"
+        ],
+        "type": "object"
+      },
+      "ReviewChecks": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "failing": {
+            "description": "What the failed ones are called",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "passed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "running": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "waiting": {
+            "description": "None has reported on the newest commit yet",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "passed",
+          "failed",
+          "waiting",
+          "failing"
+        ],
+        "type": "object"
+      },
+      "ReviewFeedback": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "from": {
+            "description": "Who wrote it, or what the check is called",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "comment",
+              "check"
+            ],
+            "type": "string"
+          },
+          "line": {
+            "description": "Missing when the code has changed since",
+            "format": "int64",
+            "type": "integer"
+          },
+          "outside": {
+            "description": "Its author does not belong to the project",
+            "type": "boolean"
+          },
+          "sent": {
+            "description": "The agent was sent it",
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "from",
+          "at",
+          "text",
+          "outside",
+          "sent"
+        ],
+        "type": "object"
+      },
+      "ReviewHost": {
+        "additionalProperties": false,
+        "properties": {
+          "hint": {
+            "description": "What to do when it is not ready. Text between backticks is code",
+            "type": "string"
+          },
+          "name": {
+            "description": "Such as GitHub",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -2332,6 +2922,10 @@
             "description": "The branch that was made for it",
             "type": "string"
           },
+          "codeReview": {
+            "$ref": "#/components/schemas/CodeReviewSummary",
+            "description": "Missing when none is known"
+          },
           "createdAt": {
             "format": "date-time",
             "type": "string"
@@ -2488,6 +3082,31 @@
         ],
         "type": "object"
       },
+      "UndoableChange": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "description": "The commit that was changed, or a neighbor of one that is gone. Missing if it was the source branch",
+            "type": "string"
+          },
+          "what": {
+            "enum": [
+              "fold",
+              "squash",
+              "new message",
+              "move",
+              "uncommit",
+              "drop",
+              "rebase"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "type": "object"
+      },
       "WorktreeChangedPayload": {
         "additionalProperties": false,
         "properties": {
@@ -2636,6 +3255,39 @@
                           "event"
                         ],
                         "title": "Event minke.chat.v1.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeCodeReviewChangedPayload"
+                          },
+                          "event": {
+                            "const": "minke.code_review.v1.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.code_review.v1.changed",
                         "type": "object"
                       },
                       {
@@ -3551,6 +4203,16 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "description": "A person looks at the branch. Then origin is asked for the source branch in the background, at most every 10 minutes",
+            "explode": false,
+            "in": "query",
+            "name": "opened",
+            "schema": {
+              "description": "A person looks at the branch. Then origin is asked for the source branch in the background, at most every 10 minutes",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -3634,6 +4296,59 @@
         ]
       }
     },
+    "/api/v1/sessions/{sessionId}/branch/edit": {
+      "post": {
+        "operationId": "edit-commit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommitEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Reword, squash, move, uncommit, or drop one commit, or fold changes into it. A conflict pauses a rebase",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
     "/api/v1/sessions/{sessionId}/branch/message": {
       "post": {
         "operationId": "write-commit-message",
@@ -3682,6 +4397,165 @@
           }
         },
         "summary": "Let the agent write a commit message from the changes. It commits nothing",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch/rebase": {
+      "post": {
+        "operationId": "rebase-branch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put the branch on the newest commit of its source branch, or of another. A conflict pauses it",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch/rebase/cancel": {
+      "post": {
+        "operationId": "cancel-rebase",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedBranch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "End a paused rebase, and leave everything as it was before",
+        "tags": [
+          "Branches"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/branch/rebase/continue": {
+      "post": {
+        "operationId": "continue-rebase",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedBranch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Go on with a paused rebase, with the files as they are",
         "tags": [
           "Branches"
         ]
@@ -3787,7 +4661,7 @@
             "description": "Error"
           }
         },
-        "summary": "Take back the last fold, squash, or new message. Files stay as they are",
+        "summary": "Take back the last change to commits, until something is pushed. Newer edits are kept",
         "tags": [
           "Branches"
         ]
@@ -3808,14 +4682,14 @@
             }
           },
           {
-            "description": "Up to the files as they are now: all since the base, uncommitted, or push for what changed since the last push. Or the hash of a commit",
+            "description": "Up to the files as they are now: all since the base, uncommitted, push for what changed since the last push, or conflict for what differs from the commit that a paused rebase stands on. Or the hash of a commit",
             "explode": false,
             "in": "query",
             "name": "scope",
             "schema": {
               "default": "all",
-              "description": "Up to the files as they are now: all since the base, uncommitted, or push for what changed since the last push. Or the hash of a commit",
-              "pattern": "^(all|uncommitted|push|[0-9a-f]{7,64})$",
+              "description": "Up to the files as they are now: all since the base, uncommitted, push for what changed since the last push, or conflict for what differs from the commit that a paused rebase stands on. Or the hash of a commit",
+              "pattern": "^(all|uncommitted|push|conflict|[0-9a-f]{7,64})$",
               "type": "string"
             }
           }
@@ -3952,6 +4826,206 @@
         "summary": "Get one row with all of its output",
         "tags": [
           "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/code-review": {
+      "get": {
+        "operationId": "get-code-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ask the host first, unless it just was asked",
+            "explode": false,
+            "in": "query",
+            "name": "ask",
+            "schema": {
+              "description": "Ask the host first, unless it just was asked",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeReviewState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the code review of a session's branch",
+        "tags": [
+          "Code reviews"
+        ]
+      },
+      "post": {
+        "operationId": "create-code-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewCodeReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeReviewState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Open a code review for what was pushed",
+        "tags": [
+          "Code reviews"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/code-review/feedback": {
+      "post": {
+        "operationId": "send-feedback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeReviewState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send remarks and failed checks to the agent",
+        "tags": [
+          "Code reviews"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/code-review/retarget": {
+      "post": {
+        "operationId": "retarget-code-review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeReviewState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Try again to point the code review at the source branch",
+        "tags": [
+          "Code reviews"
         ]
       }
     },

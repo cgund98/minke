@@ -121,7 +121,7 @@ export const DOCS = change(
 +then marked as failed. Run \`pnpm replay-failed\` to see those.`
 )
 
-/** What Claude changes when it is sent the feedback on the webhooks pull request. */
+/** What Claude changes when it is sent the feedback on the webhooks code review. */
 export const FIXES = [
   change(
     'src/webhooks/retry.ts',

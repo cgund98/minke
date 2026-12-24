@@ -480,5 +480,20 @@ func (g Worktrees) Remove(ctx context.Context, w worktree.Worktree, force bool) 
 			return refused(err)
 		}
 	}
+	refs, err := setAsideIn(ctx, w)
+	if err != nil {
+		return err
+	}
+	for _, ref := range append(refs, carryRefs+w.SessionID, messageRefs+w.SessionID) {
+		if err := dropRef(ctx, w, ref); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// setAsideIn returns the refs of everything that was set aside in a session and is not back.
+func setAsideIn(ctx context.Context, w worktree.Worktree) ([]string, error) {
+	out, err := run(ctx, w.Repository, "for-each-ref", "--format=%(refname)", setAsideRefs+w.SessionID+"/")
+	return strings.Fields(out), refused(err)
 }

@@ -29,13 +29,15 @@ type Message struct {
 	Note string `json:"-"`
 }
 
-// Feedback is one remark or failed check of a pull request.
+// Feedback is one remark or failed check of a code review.
 type Feedback struct {
 	Kind string `json:"kind"` // comment or check
 	From string `json:"from"`
 	File string `json:"file,omitempty"`
 	Line int    `json:"line,omitempty"`
 	Text string `json:"text"`
+	// Output is the end of what a failed check wrote.
+	Output string `json:"output,omitempty"`
 }
 
 // EntryKind is what an Entry holds.

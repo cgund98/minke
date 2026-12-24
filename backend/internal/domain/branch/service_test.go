@@ -32,9 +32,20 @@ type world struct {
 	squashed  Message
 	cleaned   UnfinishedStep
 	diffs     []FileDiff
-	scope     Scope // Of the last Diff.
+	scope     Scope    // Of the last Diff.
+	held      []string // Besides the head, what the branch has been at.
 	asked     agent.OneOffQuestion
 	answer    string
+	rewrites  [][]Pick
+	conflicts bool // In the next plan.
+	differs   bool // Whether new commits have other files.
+	carried   Carry
+	baseTip   string
+	rewritten []Rewritten
+	stopsAt   *PausedAt // Where the next rebase stops.
+
+	backConflicts []string
+	backLeft      []string
 }
 
 func newWorld(s Snapshot) *world {
@@ -121,6 +132,12 @@ func (w *world) Read(ctx context.Context, _ worktree.Worktree, _ Stored) (Snapsh
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.snapshot, ctx.Err()
+}
+
+func (w *world) Position(context.Context, worktree.Worktree) (Position, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return Position{Origin: w.snapshot.Origin, Held: append([]string{w.snapshot.Head}, w.held...)}, nil
 }
 
 func (w *world) Diff(_ context.Context, _ worktree.Worktree, scope Scope) ([]FileDiff, error) {
@@ -229,9 +246,9 @@ func TestSquashAndForcePush(t *testing.T) {
 	assert.Equal(t, []string{"commit", "squash new onto c0", "force push over c1"}, w.made())
 	assert.Nil(t, state.Problem)
 	assert.Equal(t, "squashed", state.Origin)
-	assert.Empty(t, state.Undoable, "it is pushed")
+	assert.Nil(t, state.Undoable, "it is pushed")
 	assert.Zero(t, w.stored.Step)
-	assert.Equal(t, Undo{What: "squash", Before: "c2", After: "squashed"}, w.stored.Undo)
+	assert.Equal(t, Undo{What: "squash", Before: "c2", After: "squashed", Origin: "c1"}, w.stored.Undo)
 }
 
 func TestUndo(t *testing.T) {
@@ -239,13 +256,13 @@ func TestUndo(t *testing.T) {
 	s := w.start(t)
 	state, err := s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeFold}))
 	require.NoError(t, err)
-	assert.Equal(t, "fold", state.Undoable)
+	assert.Equal(t, "fold", state.Undoable.What)
 	_, err = s.Undo(t.Context(), "s1", Expected{Head: "other"})
 	require.ErrorIs(t, err, ErrBranchChanged)
 	state, err = s.Undo(t.Context(), "s1", w.steps(Steps{}).Expected)
 	require.NoError(t, err)
 	assert.Equal(t, "c2", state.Head)
-	assert.Empty(t, state.Undoable)
+	assert.Nil(t, state.Undoable)
 	_, err = s.Undo(t.Context(), "s1", w.steps(Steps{}).Expected)
 	require.ErrorAs(t, err, new(*ImpossibleError))
 	assert.Equal(t, []string{"fold", "reset to c2"}, w.made())
@@ -411,4 +428,31 @@ func TestSquashKeepsWhatAHookAddedToTheMessage(t *testing.T) {
 	_, err := w.start(t).Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeSquash, Message: Message{Subject: "All"}}))
 	require.NoError(t, err)
 	assert.Equal(t, w.hooked, w.squashed)
+}
+
+func TestWhatSomebodyElsePushedIsFetchedEarly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(Snapshot{Head: "c2", Origin: "c1"})
+		w.held = []string{"c0", "c1"}
+		s := w.start(t)
+		saw := func(commit string, again bool) int {
+			s.HostSaw("s1", commit, again)
+			synctest.Wait()
+			return countOf(w.made(), "fetch")
+		}
+		assert.Zero(t, saw("c1", false), "origin has it, as far as we know")
+		assert.Zero(t, saw("c0", false), "the host is behind our own push")
+		assert.Equal(t, 1, saw("theirs", false))
+		assert.Equal(t, 1, saw("theirs", false), "once is enough")
+		assert.Equal(t, 2, saw("theirs", true), "a person waits, and it did not arrive")
+	})
+}
+
+func countOf(calls []string, name string) (n int) {
+	for _, call := range calls {
+		if call == name {
+			n++
+		}
+	}
+	return n
 }

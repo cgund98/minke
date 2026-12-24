@@ -24,6 +24,7 @@ const (
 	dbSubpathVariable     = "MINKE_DB_SUBPATH"
 	claudeCommandVariable = "MINKE_CLAUDE_COMMAND"
 	claudeTokenVariable   = "MINKE_CLAUDE_TOKEN_FILE"
+	ghCommandVariable     = "MINKE_GH_COMMAND"
 
 	defaultDBSubpath     = "db"
 	defaultClaudeCommand = "claude"
@@ -31,6 +32,7 @@ const (
 	sandboxDefaultsName = "sandbox.toml"
 	// defaultClaudeToken is in the user's home. All copies of Minke share it.
 	defaultClaudeToken = ".minke/secrets/claude-token"
+	defaultGHCommand   = "gh"
 )
 
 // Config holds the settings the process starts with.
@@ -54,6 +56,8 @@ type Config struct {
 	ClaudeTokenFile string
 	// ClaudeTokenIsDefault means that nobody has named the file, so it may be missing.
 	ClaudeTokenIsDefault bool
+	// GHCommand is the name or path of GitHub's CLI.
+	GHCommand string
 }
 
 // DBPath returns the folder that holds the database.
@@ -81,6 +85,8 @@ func Parse(args []string, getenv func(string) string, output io.Writer) (Config,
 		"name or path of Claude's CLI (or "+claudeCommandVariable+")")
 	flags.StringVar(&cfg.ClaudeTokenFile, "claude-token-file", getenv(claudeTokenVariable),
 		"absolute path of your file with a token from claude setup-token, for sandboxes (or "+claudeTokenVariable+"; ~/"+defaultClaudeToken+" by default)")
+	flags.StringVar(&cfg.GHCommand, "gh-command", cmp.Or(getenv(ghCommandVariable), defaultGHCommand),
+		"name or path of GitHub's CLI (or "+ghCommandVariable+")")
 	flags.Func("allow-origin", "page origin that may call the API (repeatable)", func(origin string) error {
 		if origin == "" || origin == "*" {
 			return errors.New("must be one exact origin")

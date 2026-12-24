@@ -28,3 +28,13 @@ export async function focusBranch(): Promise<void> {
   if (field) field.focus()
   else await focusBranchStep()
 }
+
+export const BRANCH_REBASE = 'branch-rebase'
+
+/** Focuses one thing in Branch, or else the next step. */
+export async function focusIn(id: string): Promise<void> {
+  await tick()
+  const element = document.getElementById(id)
+  if (element) element.focus()
+  else await focusBranchStep()
+}

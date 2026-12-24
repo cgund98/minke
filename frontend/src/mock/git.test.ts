@@ -96,20 +96,20 @@ test('from the first change through feedback to a merge', async () => {
   const session = get('harbor-api/HAR-142')
   await next(session)
   await next(session)
-  await ship(session, { pr: { ...session.branch.messageOf('pr'), draft: false } })
-  expect(session.branch.pr).toMatchObject({ checks: 'running', state: 'open' })
+  await ship(session, { review: { ...session.branch.messageOf('review'), draft: false } })
+  expect(session.branch.review).toMatchObject({ checks: { running: 6 }, state: 'open' })
 
   await vi.advanceTimersByTimeAsync(CHECKS_MS + REVIEW_MS)
   expect(session.state).toMatchObject({ kind: 'review', comments: 2, failed: 1 })
 
-  workspace.sendFeedback(session, [1, 2, 3])
+  workspace.sendFeedback(session, ['1', '2', '3'])
   await vi.advanceTimersByTimeAsync(REPLY_MS)
   expect(footOf(session.branch)!.main!.label).toBe('Squash and force push')
   await next(session)
   await vi.advanceTimersByTimeAsync(CHECKS_MS + REVIEW_MS)
-  expect(session.state.kind).toBe('approved')
+  expect(session.state.kind).toBe('ready')
 
-  void workspace.git.merge(session)
+  void workspace.git.mergeOnHost(session)
   await vi.advanceTimersByTimeAsync(STEP_MS)
   expect(session.state).toMatchObject({ kind: 'merged' })
   expect(footOf(session.branch)).toBeUndefined()
@@ -154,7 +154,7 @@ test('what is open follows the branch, until the person picks something', async 
   await next(first)
   await next(first)
   // A step was done, so what was picked before it no longer counts.
-  expect(rowOf(first.branch)).toBe('pr')
+  expect(rowOf(first.branch)).toBe('review')
 })
 
 test('only steps that need a message open Branch first', () => {

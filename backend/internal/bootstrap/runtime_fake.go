@@ -3,6 +3,10 @@
 package bootstrap
 
 import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,7 +20,25 @@ import (
 
 // newAgentRuntime returns the agent of the end-to-end tests. This build cannot run
 // a real one. With MINKE_FAKE_AGENT=not_installed, the agent cannot start.
-func newAgentRuntime(cfg config.Config, _ *sandbox.Service, _ *claude.SandboxFiles, _ *slog.Logger) (agent.Runtime, error) {
+func newAgentRuntime(cfg config.Config, engine *sandbox.Service, _ *claude.SandboxFiles, _ *slog.Logger) (agent.Runtime, error) {
 	installed := os.Getenv("MINKE_FAKE_AGENT") != "not_installed"
-	return fakeagent.New(filepath.Join(cfg.AppPath, "fake-agent"), installed), nil
+	return fakeagent.New(filepath.Join(cfg.AppPath, "fake-agent"), installed, shellOf(engine)), nil
+}
+
+func shellOf(engine *sandbox.Service) fakeagent.Shell {
+	return func(ctx context.Context, sessionID, script string) error {
+		process, err := engine.StartProcess(ctx, sessionID, sandbox.ProcessID(rand.Text()), sandbox.Command{Args: []string{"sh", "-c", script}})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = process.Close() }()
+		said, err := io.ReadAll(process.Stderr())
+		if err != nil {
+			return err
+		}
+		if code, err := process.Wait(); err != nil || code != 0 {
+			return fmt.Errorf("the script ended with %d: %s: %w", code, said, err)
+		}
+		return nil
+	}
 }

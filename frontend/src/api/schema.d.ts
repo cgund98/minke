@@ -267,6 +267,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/branch/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reword, squash, move, uncommit, or drop one commit, or fold changes into it. A conflict pauses a rebase */
+        post: operations["edit-commit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{sessionId}/branch/message": {
         parameters: {
             query?: never;
@@ -278,6 +295,57 @@ export interface paths {
         put?: never;
         /** Let the agent write a commit message from the changes. It commits nothing */
         post: operations["write-commit-message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch/rebase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put the branch on the newest commit of its source branch, or of another. A conflict pauses it */
+        post: operations["rebase-branch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch/rebase/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a paused rebase, and leave everything as it was before */
+        post: operations["cancel-rebase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch/rebase/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go on with a paused rebase, with the files as they are */
+        post: operations["continue-rebase"];
         delete?: never;
         options?: never;
         head?: never;
@@ -310,7 +378,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Take back the last fold, squash, or new message. Files stay as they are */
+        /** Take back the last change to commits, until something is pushed. Newer edits are kept */
         post: operations["undo-branch-step"];
         delete?: never;
         options?: never;
@@ -363,6 +431,58 @@ export interface paths {
         get: operations["get-chat-row"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/code-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the code review of a session's branch */
+        get: operations["get-code-review"];
+        put?: never;
+        /** Open a code review for what was pushed */
+        post: operations["create-code-review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/code-review/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send remarks and failed checks to the agent */
+        post: operations["send-feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/code-review/retarget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Try again to point the code review at the source branch */
+        post: operations["retarget-code-review"];
         delete?: never;
         options?: never;
         head?: never;
@@ -595,6 +715,8 @@ export interface components {
             body: string;
             /** @description Empty for a merge */
             files: components["schemas"]["ChangedFile"][];
+            /** @description The branch has a newer version of it, such as after a rebase. Only among replaced */
+            olderVersion?: boolean;
             /** @description Made with the name that Git has for the user here. The agent uses the same */
             ours: boolean;
             sha: string;
@@ -609,8 +731,13 @@ export interface components {
             default?: string;
         };
         BranchProblem: {
-            /** @enum {string} */
-            kind: "commit_hook" | "push_hook" | "commit" | "push" | "conflict";
+            /** @description Files with conflict markers among what is not committed. Only for put_back */
+            files: string[];
+            /**
+             * @description carry: uncommitted or ignored files are in the way. put_back: a rebase is done, and uncommitted changes conflict with it
+             * @enum {string}
+             */
+            kind: "commit_hook" | "push_hook" | "commit" | "push" | "conflict" | "fetch" | "carry" | "put_back";
             /** @description For people. Text between backticks is code */
             message: string;
             /** @description The end of what Git and the hooks said */
@@ -622,10 +749,22 @@ export interface components {
             /** @description The branch that the session started from */
             base: string;
             baseExists: boolean;
+            baseOnOrigin: boolean;
+            /** @description The newest commit of that branch, here or on origin. Missing if there is none any more */
+            baseTip?: string;
+            /** @description What is new on that branch. At most 50 */
+            behind: components["schemas"]["BranchCommit"][];
+            /**
+             * Format: int64
+             * @description How many are new in all
+             */
+            behindCount: number;
             /** @description Why no step is possible, as a sentence. Such as another branch that is checked out */
             blocked?: string;
             /** @description What Git does now, such as Pushing */
             busy?: string;
+            /** @description Whether any commit can be changed, moved, or dropped, and the branch rebased */
+            canChange: boolean;
             /** @description Whether the message of the newest commit can be changed */
             canReword: boolean;
             /** @description Whether changes can be folded in and commits squashed */
@@ -636,6 +775,8 @@ export interface components {
             commits: components["schemas"]["BranchCommit"][];
             /** @description What is not committed. New files count */
             files: components["schemas"]["ChangedFile"][];
+            /** @description Why not, as a sentence */
+            fixed?: string;
             /** @description Whether the repository has a remote called origin */
             hasOrigin: boolean;
             /** @description The commit that the branch is at */
@@ -643,6 +784,10 @@ export interface components {
             name: string;
             /** @description The commit that origin's branch was at when Git last heard of it. Missing if it was never pushed */
             origin?: string;
+            /** @description A paused rebase was ended in a way that Minke does not know. Cancel forgets it, and changes no file */
+            pauseLost: boolean;
+            /** @description Nothing else is possible until it is finished or canceled */
+            paused?: components["schemas"]["PausedRebase"];
             /** @description Why the last step was stopped, until something changes */
             problem?: components["schemas"]["BranchProblem"];
             /** @description Our own commits on origin that the next push replaces */
@@ -651,11 +796,8 @@ export interface components {
             squashDraft: components["schemas"]["CommitMessage"];
             /** @description What somebody else has pushed and the branch does not have */
             theirs: components["schemas"]["BranchCommit"][];
-            /**
-             * @description What undo takes back
-             * @enum {string}
-             */
-            undoable?: "fold" | "squash" | "new message";
+            /** @description Missing if there is nothing to undo */
+            undoable?: components["schemas"]["UndoableChange"];
         };
         BranchSteps: {
             expected: components["schemas"]["ExpectedBranch"];
@@ -667,10 +809,10 @@ export interface components {
              */
             push?: "normal" | "force";
             /**
-             * @description commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit. reword gives the last commit a new message, and leaves the changes out
+             * @description commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit
              * @enum {string}
              */
-            shape?: "commit" | "fold" | "squash" | "reword";
+            shape?: "commit" | "fold" | "squash";
             skipHooks?: boolean;
         };
         BranchSummary: {
@@ -678,11 +820,22 @@ export interface components {
             added: number;
             /**
              * Format: int64
+             * @description New commits of the source branch
+             */
+            behind: number;
+            /**
+             * Format: int64
              * @description Not committed
              */
             files: number;
+            /** @description A rebase waits at a conflict */
+            paused: boolean;
             /** @description The last step was stopped */
             problem: boolean;
+            /** @description Origin has exactly the commits that are here */
+            pushed: boolean;
+            /** @description It was rebased, and not pushed since */
+            rebased: boolean;
             /** Format: int64 */
             removed: number;
             /**
@@ -872,6 +1025,102 @@ export interface components {
             /** @description The command, path, or pattern */
             title?: string;
         };
+        CodeReview: {
+            /** @description The branch that it goes into */
+            base: string;
+            /**
+             * @description What the reviewers say. none: nobody has to review it
+             * @enum {string}
+             */
+            decision: "none" | "awaited" | "approved" | "changes_requested";
+            draft: boolean;
+            /** @description The commit that the host has */
+            head: string;
+            /**
+             * @description What keeps the host from merging it, and a rebase solves
+             * @enum {string}
+             */
+            needsRebase?: "conflicts" | "behind";
+            /** Format: int64 */
+            number: number;
+            /** @description The number as the host writes it, such as #219 */
+            reference: string;
+            /** @enum {string} */
+            status: "open" | "merged" | "closed";
+            title: string;
+            url?: string;
+        };
+        CodeReviewChangedPayload: {
+            /** @description Missing when there is none */
+            codeReview?: components["schemas"]["CodeReviewSummary"];
+        };
+        CodeReviewState: {
+            /**
+             * @description Why there may be nothing to show
+             * @enum {string}
+             */
+            availability: "ready" | "not_installed" | "signed_out" | "unknown_host" | "fork" | "unreachable";
+            /** @description Origin does not have the source branch, so none can be opened */
+            baseMissing: boolean;
+            busy?: string;
+            /**
+             * Format: date-time
+             * @description When the host last answered
+             */
+            checkedAt?: string;
+            checks: components["schemas"]["ReviewChecks"];
+            /** @description Missing when there is none */
+            codeReview?: components["schemas"]["CodeReview"];
+            /** @description A suggestion for a new one */
+            draftText: components["schemas"]["CodeReviewText"];
+            /** @description What is new or was sent, the oldest first */
+            feedback: components["schemas"]["ReviewFeedback"][];
+            host: components["schemas"]["ReviewHost"];
+            /** @description Why it could not be pointed at another branch */
+            problem?: string;
+            /** @description The branch that the next push points the code review at */
+            retargets?: string;
+        };
+        CodeReviewSummary: {
+            approved: boolean;
+            /**
+             * Format: int64
+             * @description That the agent was not sent
+             */
+            comments: number;
+            /**
+             * Format: int64
+             * @description Failed checks that the agent was not sent
+             */
+            failed: number;
+            /** @description Such as #219 */
+            reference: string;
+            /** @enum {string} */
+            status: "open" | "merged" | "closed";
+        };
+        CodeReviewText: {
+            body: string;
+            title: string;
+        };
+        CommitEdit: {
+            /**
+             * @description squash_into puts commit into target, which keeps its place and message. fold_into puts what is not committed into commit. uncommit takes the newest commit apart, and leaves its changes in the files
+             * @enum {string}
+             */
+            action: "reword" | "squash_into" | "fold_into" | "move" | "uncommit" | "drop";
+            commit: string;
+            expected: components["schemas"]["ExpectedBranch"];
+            /** @description Needed for reword */
+            message?: components["schemas"]["CommitMessage"];
+            /**
+             * Format: int64
+             * @description Where to move it. 0 is the newest
+             */
+            position?: number;
+            skipHooks?: boolean;
+            /** @description Needed for squash_into */
+            target?: string;
+        };
         CommitMessage: {
             body: string;
             subject: string;
@@ -930,6 +1179,28 @@ export interface components {
         EnvelopeChatChangedPayload: {
             /** @description The details, which depend on the type */
             data: components["schemas"]["ChatChangedPayload"];
+            /** @description Unique to this event */
+            id: string;
+            /** @description The part of Minke that published it */
+            source: string;
+            /**
+             * @description Version of CloudEvents
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description What it happened to */
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When it happened, in UTC
+             */
+            time: string;
+            /** @description What happened. The same as the name of the server-sent event */
+            type: string;
+        };
+        EnvelopeCodeReviewChangedPayload: {
+            /** @description The details, which depend on the type */
+            data: components["schemas"]["CodeReviewChangedPayload"];
             /** @description Unique to this event */
             id: string;
             /** @description The part of Minke that published it */
@@ -1113,7 +1384,16 @@ export interface components {
             kind: "comment" | "check";
             /** Format: int64 */
             line?: number;
+            output?: string;
             text: string;
+        };
+        FeedbackSelection: {
+            itemIds: string[];
+            /**
+             * Format: uuid
+             * @description Chosen by the sender. The same one again sends nothing twice
+             */
+            messageId: string;
         };
         FolderContent: {
             /** @description Folders first, then by name */
@@ -1139,7 +1419,7 @@ export interface components {
             version: string;
         };
         MessageDraft: {
-            /** @description Remarks and failed checks of a pull request */
+            /** @description Remarks and failed checks of a code review */
             feedback?: components["schemas"]["FeedbackDraft"][] | null;
             /** @description Paths that the agent can read */
             files?: string[] | null;
@@ -1147,10 +1427,16 @@ export interface components {
         };
         MessageRequest: {
             /**
-             * @description The step that the message is for
+             * @description The step that the message is for. code_review: a title and a description of the whole branch
              * @enum {string}
              */
-            shape: "commit" | "squash" | "reword";
+            shape: "commit" | "squash" | "reword" | "code_review";
+        };
+        NewCodeReview: {
+            body: string;
+            draft: boolean;
+            expected: components["schemas"]["ExpectedBranch"];
+            title: string;
         };
         NewSession: {
             /** @description The local branch to start from */
@@ -1183,6 +1469,26 @@ export interface components {
             revision: number;
             session?: components["schemas"]["SessionSummary"];
         };
+        PausedRebase: {
+            /** @description The branch that it goes onto. Missing if only the branch's own commits change */
+            base?: string;
+            /** @description The commit that conflicts */
+            commit: string;
+            /** @description Files that still have a conflict. Without any, it can go on */
+            files: string[];
+            /**
+             * Format: int64
+             * @description Which of the commits it is, from 1
+             */
+            number: number;
+            /** Format: int64 */
+            total: number;
+            /**
+             * @description What was asked for
+             * @enum {string}
+             */
+            what: "fold" | "squash" | "new message" | "move" | "drop" | "rebase";
+        };
         Project: {
             /** Format: date-time */
             createdAt: string;
@@ -1204,6 +1510,11 @@ export interface components {
         ProjectList: {
             projects: components["schemas"]["Project"][];
         };
+        RebaseRequest: {
+            /** @description Another source branch from now on. Leave it out to keep the one it has */
+            base?: string;
+            expected: components["schemas"]["ExpectedBranch"];
+        };
         RequestAnswer: {
             /** @description The answer to each question, by the question's text */
             answers?: {
@@ -1211,6 +1522,44 @@ export interface components {
             };
             /** @enum {string} */
             decision: "deny" | "allow_once" | "allow_session";
+        };
+        ReviewChecks: {
+            /** Format: int64 */
+            failed: number;
+            /** @description What the failed ones are called */
+            failing: string[];
+            /** Format: int64 */
+            passed: number;
+            /** Format: int64 */
+            running: number;
+            /** @description None has reported on the newest commit yet */
+            waiting: boolean;
+        };
+        ReviewFeedback: {
+            /** Format: date-time */
+            at: string;
+            file?: string;
+            /** @description Who wrote it, or what the check is called */
+            from: string;
+            id: string;
+            /** @enum {string} */
+            kind: "comment" | "check";
+            /**
+             * Format: int64
+             * @description Missing when the code has changed since
+             */
+            line?: number;
+            /** @description Its author does not belong to the project */
+            outside: boolean;
+            /** @description The agent was sent it */
+            sent: boolean;
+            text: string;
+        };
+        ReviewHost: {
+            /** @description What to do when it is not ready. Text between backticks is code */
+            hint?: string;
+            /** @description Such as GitHub */
+            name: string;
         };
         SandboxChangedPayload: {
             /** @description It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there */
@@ -1427,6 +1776,8 @@ export interface components {
             baseBranch: string;
             /** @description The branch that was made for it */
             branch: string;
+            /** @description Missing when none is known */
+            codeReview?: components["schemas"]["CodeReviewSummary"];
             /** Format: date-time */
             createdAt: string;
             /** @description Absolute path of the folder that the agent works in */
@@ -1474,6 +1825,12 @@ export interface components {
             command: string;
             /** @description It has succeeded in this sandbox */
             done: boolean;
+        };
+        UndoableChange: {
+            /** @description The commit that was changed, or a neighbor of one that is gone. Missing if it was the source branch */
+            commit?: string;
+            /** @enum {string} */
+            what: "fold" | "squash" | "new message" | "move" | "uncommit" | "drop" | "rebase";
         };
         WorktreeChangedPayload: {
             /** @enum {string} */
@@ -1536,6 +1893,17 @@ export interface operations {
                          * @constant
                          */
                         event: "minke.chat.v1.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["EnvelopeCodeReviewChangedPayload"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "minke.code_review.v1.changed";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
@@ -2154,7 +2522,10 @@ export interface operations {
     };
     "get-branch": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description A person looks at the branch. Then origin is asked for the source branch in the background, at most every 10 minutes */
+                opened?: boolean;
+            };
             header?: never;
             path: {
                 sessionId: string;
@@ -2218,6 +2589,41 @@ export interface operations {
             };
         };
     };
+    "edit-commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitEdit"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "write-commit-message": {
         parameters: {
             query?: never;
@@ -2240,6 +2646,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CommitMessage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "rebase-branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RebaseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cancel-rebase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedBranch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "continue-rebase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedBranch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
                 };
             };
             /** @description Error */
@@ -2326,7 +2837,7 @@ export interface operations {
     "get-changes": {
         parameters: {
             query?: {
-                /** @description Up to the files as they are now: all since the base, uncommitted, or push for what changed since the last push. Or the hash of a commit */
+                /** @description Up to the files as they are now: all since the base, uncommitted, push for what changed since the last push, or conflict for what differs from the commit that a paused rebase stands on. Or the hash of a commit */
                 scope?: string;
             };
             header?: never;
@@ -2412,6 +2923,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatRow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-code-review": {
+        parameters: {
+            query?: {
+                /** @description Ask the host first, unless it just was asked */
+                ask?: boolean;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeReviewState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "create-code-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCodeReview"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeReviewState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "send-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackSelection"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeReviewState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "retarget-code-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeReviewState"];
                 };
             };
             /** @description Error */

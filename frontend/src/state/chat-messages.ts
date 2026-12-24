@@ -37,6 +37,13 @@ export function messagesFrom(rows: Row[]): KeyedMessage[] {
 function messageOf(item: Item): Message {
   switch (item.kind) {
     case 'user':
+      if (item.message?.feedback?.length)
+        return {
+          kind: 'feedback',
+          text: item.message.text ?? '',
+          items: item.message.feedback,
+          note: noteOf(item)
+        }
       return {
         kind: 'user',
         text: item.message?.text ?? '',

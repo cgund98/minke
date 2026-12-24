@@ -87,7 +87,7 @@ func TestBranchFromFirstCommitToForcePush(t *testing.T) {
 
 	state = s.step(t, branches.BranchSteps{Shape: "squash", Message: &message})
 	assert.Equal(t, []string{"Update retry.ts"}, subjects(state.Replaced))
-	assert.Equal(t, "squash", state.Undoable)
+	assert.Equal(t, &branches.UndoableChange{What: "squash", Commit: state.Head}, state.Undoable)
 	state = decode[branches.BranchState](t, s.do(t, http.MethodPost, session+"/branch/undo", expected(state), nil), http.StatusOK)
 	assert.Len(t, state.Commits, 2)
 	state = s.step(t, branches.BranchSteps{Shape: "squash", Message: &message, Push: "force"})
@@ -117,7 +117,7 @@ func TestHookAndSomebodyElsesPush(t *testing.T) {
 	steps := branches.BranchSteps{Shape: "commit", Message: &branches.CommitMessage{Subject: "Second"}, Push: "normal"}
 	state := s.step(t, steps)
 	require.NotNil(t, state.Problem)
-	assert.Equal(t, branches.BranchProblem{Kind: "commit_hook", Message: "A hook stopped the commit.", Output: "no console.log"}, *state.Problem)
+	assert.Equal(t, branches.BranchProblem{Kind: "commit_hook", Message: "A hook stopped the commit.", Output: "no console.log", Files: []string{}}, *state.Problem)
 	assert.True(t, s.list(t)[0].Worktree.Summary.Problem)
 
 	steps.SkipHooks = true

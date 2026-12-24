@@ -13,6 +13,7 @@ import (
 	apiv1 "github.com/cgund98/minke/backend/api/v1/events"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	domainchat "github.com/cgund98/minke/backend/internal/domain/chat"
+	"github.com/cgund98/minke/backend/internal/domain/codereview"
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/health"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
@@ -34,6 +35,7 @@ var eventTypes = map[string]any{
 	agent.TypeOverviewChanged: apiv1.Envelope[chatv1.OverviewChangedPayload]{},
 	worktree.TypeChanged:      apiv1.Envelope[apiv1.WorktreeChangedPayload]{},
 	sandbox.TypeChanged:       apiv1.Envelope[apiv1.SandboxChangedPayload]{},
+	codereview.TypeChanged:    apiv1.Envelope[apiv1.CodeReviewChangedPayload]{},
 	events.TypeMissed:         apiv1.Envelope[apiv1.EventsMissedPayload]{},
 }
 
@@ -119,6 +121,8 @@ func toMessage(event events.Event) (sse.Message, bool) {
 		return envelope(event, apiv1.WorktreeChangedPayload(sessions.ToWorktreeStatus(data.Overview))), true
 	case sandbox.ChangedPayload:
 		return envelope(event, apiv1.SandboxChangedPayload(sessions.ToSandboxState(data.Status))), true
+	case codereview.ChangedPayload:
+		return envelope(event, apiv1.CodeReviewChangedPayload{CodeReview: sessions.ToCodeReviewSummary(data.Summary)}), true
 	case events.MissedPayload:
 		return envelope(event, apiv1.EventsMissedPayload{}), true
 	default:

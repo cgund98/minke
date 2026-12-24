@@ -50,6 +50,13 @@ export async function openServer(port: number): Promise<void> {
   await invoke('open_server', { port })
 }
 
+/** Shows a page in the person's browser. Anything but https is refused. */
+export async function openInBrowser(url: string): Promise<void> {
+  if (!url.startsWith('https://')) return
+  if (isTauri()) await invoke('open_in_browser', { url })
+  else window.open(url, '_blank', 'noopener')
+}
+
 /** Whether the system draws window buttons over the page. */
 export function hasWindowButtons(): boolean {
   return isTauri()

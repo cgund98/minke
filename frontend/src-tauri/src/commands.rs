@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, State, Url, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 
@@ -97,6 +97,20 @@ fn open(arguments: &[&str], problem: &str) -> Result<(), String> {
     }
 }
 
+/// Shows a page in the person's browser. The address comes from a review host, so nothing but a
+/// web page is opened: another scheme could start any app.
+#[tauri::command]
+pub async fn open_in_browser(url: String) -> Result<(), String> {
+    open(&[&web_page(&url)?], "The browser could not be opened.")
+}
+
+fn web_page(url: &str) -> Result<String, String> {
+    match Url::parse(url) {
+        Ok(url) if url.scheme() == "https" && url.has_host() => Ok(url.into()),
+        _ => Err("Minke opens only https pages.".to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +139,20 @@ mod tests {
     fn apps_have_the_names_that_the_page_uses() {
         for name in ["vscode", "zed", "finder"] {
             assert!(serde_json::from_str::<FolderApp>(&format!("\"{name}\"")).is_ok());
+        }
+    }
+
+    #[test]
+    fn opens_only_web_pages() {
+        assert!(web_page("https://github.com/acme/app/pull/1").is_ok());
+        for url in [
+            "http://github.com",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "-a Calculator",
+            "",
+        ] {
+            assert!(web_page(url).is_err(), "{url}");
         }
     }
 }

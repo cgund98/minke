@@ -7,6 +7,8 @@
   import { many } from '../../state/status'
   import Blank from './Blank.svelte'
   import Branch from './Branch.svelte'
+  import CodeReview from './CodeReview.svelte'
+  import { openInBrowser } from '../../infra/shell'
   import LiveChanges from './LiveChanges.svelte'
   import LiveEnvironment from './LiveEnvironment.svelte'
   import LiveFiles from './LiveFiles.svelte'
@@ -29,7 +31,7 @@
   $effect(() => {
     void session.sidebar.top.active
     void session.sidebar.bottom.active
-    untrack(() => session.readBranch())
+    untrack(() => session.readBranch(session.sidebar.shows('review')))
   })
 
   /** Without a worktree there is nothing to read. The chat says why. */
@@ -38,6 +40,7 @@
     { id: 'changes', about: branch.all.length ? sum(branch.all) : 'none yet' },
     { id: 'files', about: '' },
     { id: 'branch', about: branch.commits.length ? many(branch.commits.length, 'commit') : '' },
+    { id: 'review', about: branch.review?.reference ?? '' },
     { id: 'environment', about: session.environment.short }
   ])
 </script>
@@ -51,6 +54,19 @@
     {:else if id === 'files'}<LiveFiles {session} />
     {:else if !branch.known}<Blank>{branch.unreadable || 'Loading…'}</Blank>
     {:else if id === 'branch'}<Branch {branch} sidebar={session.sidebar} git={branch} />
+    {:else if id === 'review'}
+      <CodeReview
+        {branch}
+        sidebar={session.sidebar}
+        locked={branch.locked || branch.codeReview.sending}
+        hint={branch.reviewHint}
+        problem={branch.codeReview.problem}
+        onretry={branch.codeReview.canRetarget
+          ? () => void branch.codeReview.retarget()
+          : undefined}
+        onsend={(ids) => void branch.codeReview.send(ids)}
+        onhost={() => void openInBrowser(branch.codeReview.url)}
+      />
     {:else}<LiveChanges {session} />{/if}
   {/snippet}
 </Sidebar>

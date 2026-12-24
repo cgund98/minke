@@ -25,6 +25,8 @@ type Service struct {
 	transactions db.TransactionManager
 	logger       *slog.Logger
 
+	withdrawn func(ctx context.Context, sessionID string, message agent.MessageID)
+
 	sending keyedlocks.Locks // Keeps the order of messages, and of choices, per session.
 }
 
@@ -42,7 +44,13 @@ func NewService(opts Options) *Service {
 	return &Service{
 		supervisors: opts.Supervisors, runtime: opts.Runtime, repository: opts.Repository,
 		transactions: opts.Transactions, logger: opts.Logger,
+		withdrawn: func(context.Context, string, agent.MessageID) {},
 	}
+}
+
+// WhenWithdrawn sets what to call when a message was taken back. Call it before the first.
+func (s *Service) WhenWithdrawn(f func(ctx context.Context, sessionID string, message agent.MessageID)) {
+	s.withdrawn = f
 }
 
 // Chat returns the newest part of a session's chat. An event tells each change.
@@ -135,6 +143,7 @@ func (s *Service) Withdraw(ctx context.Context, id string, message agent.Message
 	}
 	removeErr := s.repository.RemoveFromOutbox(context.WithoutCancel(ctx), message)
 	if removeErr == nil {
+		s.withdrawn(context.WithoutCancel(ctx), id, message)
 		return nil
 	}
 	return errors.Join(removeErr, s.supervisors.Do(context.WithoutCancel(ctx), id, func(supervisor *agent.Supervisor) error {

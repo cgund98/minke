@@ -82,7 +82,8 @@ func TestReadBranch(t *testing.T) {
 	t.Parallel()
 	w := newBranch(t)
 	s := snapshot(t, w, branch.Stored{})
-	assert.Equal(t, branch.Snapshot{Head: w.BaseCommit, CheckedOut: "one", BaseExists: true, HasOrigin: true, UserEmail: "test@example.com"}, s)
+	assert.Equal(t, branch.Snapshot{Head: w.BaseCommit, CheckedOut: "one", BaseExists: true, HasOrigin: true, UserEmail: "test@example.com",
+		BaseOnOrigin: true, BaseTip: w.BaseCommit, CanEdit: true}, s)
 
 	first := commitFile(t, w.Folder, "a.txt", "a\nmore\n", "Add more")
 	write(t, w.Folder, "c.bin", "\x00\x01")
@@ -100,7 +101,7 @@ func TestReadBranch(t *testing.T) {
 	assert.Equal(t, "Why\n\n# not a comment", s.Commits[0].Body)
 	assert.Equal(t, []branch.FileChange{{Path: "c.bin", Binary: true}}, s.Commits[0].Files)
 	assert.Equal(t, branch.Commit{
-		SHA: first, Parents: []string{w.BaseCommit}, AuthorName: "Test", AuthorEmail: "test@example.com",
+		SHA: first, Parents: []string{w.BaseCommit}, AuthorName: "Test", AuthorEmail: "test@example.com", AuthorDate: ask(t, w.Folder, "log", "-1", "--format=%at", first),
 		Message: branch.Message{Subject: "Add more"}, Files: []branch.FileChange{{Path: "a.txt", Added: 1}},
 	}, s.Commits[1])
 	assert.Len(t, s.AheadOfOrigin, 2)

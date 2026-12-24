@@ -47,6 +47,13 @@ func (b *Bus) Publish(event Event) {
 	}
 }
 
+// HasSubscribers says whether anybody would hear of an event now.
+func (b *Bus) HasSubscribers() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.subscriptions) > 0
+}
+
 // Subscribe returns a subscription to everything published from now on. The
 // caller must close it.
 func (b *Bus) Subscribe() *Subscription {

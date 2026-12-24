@@ -27,6 +27,7 @@ var (
 type running struct {
 	id     agent.ConversationID
 	path   string
+	shell  func(ctx context.Context, script string) error
 	events chan agent.Event // Read all the time, so a send under the lock goes on.
 
 	mu     sync.Mutex // Guards what follows, and the order of the events.
@@ -47,7 +48,7 @@ func (a *running) ErrorOutput() string {
 	return a.output
 }
 
-func (a *running) SendMessage(_ context.Context, m agent.Message) error {
+func (a *running) SendMessage(ctx context.Context, m agent.Message) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch {
@@ -98,6 +99,22 @@ func (a *running) SendMessage(_ context.Context, m agent.Message) error {
 	case "crash":
 		a.output = "Error: EIO: i/o error, read"
 		a.end()
+	case "Resolve":
+		script := ""
+		for i, path := range strings.Split(rest, "`") {
+			if i%2 == 1 {
+				script += fmt.Sprintf("sed -E '/^(<{7} |={7}$|>{7} )/d' '%s' > .resolved && mv .resolved '%s' || exit 1\n", path, path)
+			}
+		}
+		if err := a.shell(ctx, script); err != nil {
+			return err
+		}
+		return a.answer("Kept both sides")
+	case "Address":
+		if err := a.shell(ctx, "echo addressed > addressed.txt"); err != nil {
+			return err
+		}
+		return a.answer("Addressed it")
 	default:
 		return a.fail(agent.Problem{Kind: agent.ProblemOther, Message: fmt.Sprintf("the fake agent does not know %q", word)})
 	}

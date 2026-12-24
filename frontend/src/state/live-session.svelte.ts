@@ -72,7 +72,14 @@ export class LiveSession implements Session {
       get working() {
         return session.working
       },
-      tell: (text) => void session.say(text)
+      tell: (text) => void session.say(text),
+      branches: async () => {
+        const path = { projectId: session.info.projectId }
+        const { data } = await answerOf(
+          host.client.GET('/api/v1/projects/{projectId}/branches', { params: { path } })
+        )
+        return data?.branches ?? []
+      }
     })
     this.environment = new LiveEnvironment({
       sessionId: info.id,
@@ -280,9 +287,14 @@ export class LiveSession implements Session {
     return problem
   }
 
-  /** Reads the branch again, if there is one to read. */
-  readBranch(): void {
-    if (this.worktree.condition === 'ready') void this.branch.load()
+  /**
+   * Reads the branch again, if there is one to read. With `ask`, also asks the host of its code
+   * review, because the person may come from there.
+   */
+  readBranch(ask = false): void {
+    if (this.worktree.condition !== 'ready') return
+    void this.branch.load(this.sidebar.shows('branch'))
+    if (ask) void this.branch.codeReview.load(true)
   }
 
   /** A file of the worktree. What was read of it is kept as long as it has a window. */

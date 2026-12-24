@@ -296,18 +296,54 @@ func TestBranches(t *testing.T) {
 	require.ErrorIs(t, err, worktree.ErrNotFound)
 
 	want := branch.Stored{
-		BroughtIn: "c1", Undo: branch.Undo{What: "squash", Before: "c2", After: "c3"},
-		Step: branch.UnfinishedStep{Kind: "push", Head: "c3"},
+		BroughtIn: "c1", Undo: branch.Undo{What: "rebase", Before: "c2", After: "c3", Place: -1, Origin: "o", BaseBranch: "main", BaseCommit: "m", Carry: true},
+		Step: branch.UnfinishedStep{
+			Kind: "carry", Head: "c3", Carry: branch.Carry{From: "c3", To: "c4", Snapshot: "s", Result: "r"},
+			Then: branch.Rewritten{Undo: branch.Undo{What: "drop"}, BaseBranch: "dev", BaseCommit: "d", Retarget: true},
+		},
+		Paused: &branch.Paused{
+			What: "rebase", Place: -1, Head: "c3", Before: "c2", Onto: "d", BaseBranch: "dev", Origin: "o", SetAside: "a", Looked: true,
+			Files: []branch.ConflictFile{{Path: "a.txt", Hash: "h", Marked: true}},
+		},
 	}
 	require.NoError(t, branches.UpdateBroughtIn(ctx, "s1", want.BroughtIn))
 	require.NoError(t, branches.UpdateUndo(ctx, "s1", want.Undo))
 	require.NoError(t, branches.UpdateStep(ctx, "s1", want.Step))
+	require.NoError(t, branches.UpdatePaused(ctx, "s1", want.Paused))
 	stored, err = branches.GetByID(ctx, "s1")
 	require.NoError(t, err)
 	assert.Equal(t, want, stored)
 	unfinished, err := branches.ListUnfinished(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"s1"}, unfinished)
+
+	older, newer := *want.Paused, *want.Paused
+	older.Looked, newer.Looked, newer.Head = false, false, "c9"
+	require.NoError(t, branches.UpdatePaused(ctx, "s1", &newer))
+	require.NoError(t, branches.UpdateLooked(ctx, "s1", older))
+	stored, err = branches.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, &newer, stored.Paused, "another rebase is paused by now")
+	require.NoError(t, branches.UpdateLooked(ctx, "s1", newer))
+	stored, err = branches.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.True(t, stored.Paused.Looked)
+
+	require.NoError(t, branches.UpdateRewritten(ctx, "s1", want.Step.Then))
+	stored, err = branches.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Nil(t, stored.Paused)
+	assert.Equal(t, "drop", stored.Undo.What)
+	w, err := NewWorktreeRepository(d).GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dev", "d"}, []string{w.BaseBranch, w.BaseCommit})
+	review, err := NewCodeReviewRepository(d).GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.True(t, review.Retarget)
+	require.NoError(t, branches.UpdateRewritten(ctx, "s1", branch.Rewritten{}))
+	w, err = NewWorktreeRepository(d).GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, "dev", w.BaseBranch, "it stays")
 
 	require.NoError(t, branches.UpdateUndo(ctx, "s1", branch.Undo{}))
 	require.NoError(t, branches.UpdateStep(ctx, "s1", branch.UnfinishedStep{}))

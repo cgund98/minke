@@ -1,6 +1,6 @@
 # Introduction
 
-Minke is a desktop workbench around agent CLIs. It creates a git worktree and an isolated environment, runs a CLI such as Claude Code inside it, and takes the result through git to a merged pull request. It has no agent loop of its own.
+Minke is a desktop workbench around agent CLIs. It creates a git worktree and an isolated environment, runs a CLI such as Claude Code inside it, and takes the result through git to a code review. It has no agent loop of its own.
 
 This book is for the people and agents who build Minke.
 

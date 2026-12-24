@@ -48,11 +48,18 @@ So the API opens files through Go's `os.Root`, which the system holds to one fol
 
 Text of a file never becomes markup. The Markdown parser returns data, and the page that shows it also holds the API's token.
 
+## Code reviews
+
+Minke holds no sign-in for the review host. It runs the person's own `gh` on this computer, never in a sandbox, so a stolen database or log gives nobody access.
+
+**Comments are written by strangers, and an agent acts on what it reads.** So nothing goes to the agent by itself. The person picks each item, and those by people outside the project are marked and start unticked. In the message, feedback is data in a tag of its own that no comment can close. That lowers the risk, and does not remove it: an agent may still do what a comment says.
+
 ## Rejected alternatives
 
 - **Approvals in a container.** The container already keeps an agent from the computer. Who is asked about everything soon approves without reading. What an agent may do there, it could also do from inside a program that was approved.
 - **Storing Claude's token.** Minke would have to protect it. The user keeps the file, and Minke knows its path.
 - **The user's `~/.claude` in the container.** An agent could plant a hook there, which then runs outside.
+- **Signing in to the review host from Minke.** It would have to keep a token safe, and renew it. `gh` does both already.
 - **The token in an environment variable or argument.** Other processes can read arguments, and the API's child processes would inherit the environment.
 - **Markdown as HTML, with a sanitizer.** One mistake in it would let a file run code in Minke's window.
 - **A fixed port.** It can be taken, and two copies could not run.

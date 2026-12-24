@@ -1,11 +1,10 @@
 <script lang="ts">
   import Button from '../../components/ui/Button.svelte'
   import Counts from '../../components/ui/Counts.svelte'
-  import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import Inline from '../../components/ui/Inline.svelte'
   import {
-    canOpenPr,
+    canOpenReview,
     canRewrite,
     footOf,
     isCommitting,
@@ -14,17 +13,31 @@
     squashLabel,
     type Action,
     type BranchGit,
+    type Edit,
     type Ship,
     type Step,
     type Written
   } from '../../state/branch-steps'
+  import { dropOf, type Edge } from '../../state/commit-drop'
   import { sum, type Branch, type Row, type Writing } from '../../state/branch.svelte'
   import type { Scope, Sidebar } from '../../state/sidebar.svelte'
-  import { feedback, many } from '../../state/status'
+  import { feedback, many, waitsFor } from '../../state/status'
   import type { Commit, CommitMessage } from '../../state/types'
+  import BranchFoot from './BranchFoot.svelte'
+  import { commitMenuId, type Choices } from './CommitMenu.svelte'
   import CommitRow from './CommitRow.svelte'
-  import { BRANCH_FIELD, BRANCH_STEP, focusBranch, focusBranchStep, focusTab } from './focus'
+  import {
+    BRANCH_FIELD,
+    BRANCH_REBASE,
+    BRANCH_STEP,
+    focusBranch,
+    focusBranchStep,
+    focusIn,
+    focusTab
+  } from './focus'
   import MessageFields from './MessageFields.svelte'
+  import SourceBranch from './SourceBranch.svelte'
+  import SourceMenu from './SourceMenu.svelte'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
@@ -43,9 +56,11 @@
   const row = $derived(rowOf(branch))
   const foot = $derived(working ? undefined : footOf(branch))
   const newest = $derived(branch.commits.at(-1))
-  const rewrites = $derived(canRewrite(branch) && !locked)
-  const theirs = $derived(branch.problem?.kind === 'moved' ? branch.problem.commits : [])
   const isHooked = $derived(branch.problem?.kind === 'hook')
+  const rewrites = $derived(canRewrite(branch) && !locked)
+  /** Whether any commit can be changed, not only the newest. */
+  const changes = $derived(!!git.edit && branch.changeable && !locked && !isHooked)
+  const theirs = $derived(branch.problem?.kind === 'moved' ? branch.problem.commits : [])
   const hooked = $derived(
     branch.problem?.kind === 'hook' && branch.problem.push ? 'push' : 'commit'
   )
@@ -59,16 +74,26 @@
   const above = $derived(branch.commits.slice(line).toReversed())
   const below = $derived(branch.commits.slice(0, line).toReversed())
 
-  const prWords = $derived.by(() => {
-    const { pr, rest } = branch
-    if (!pr) return ''
-    if (pr.state !== 'open') return pr.state
-    const news = rest.kind === 'review' ? feedback(rest) : ''
+  const reviewWords = $derived.by(() => {
+    const { review } = branch
+    if (!review) return ''
+    if (review.state !== 'open') return review.state
+    const news = feedback(branch.news)
     if (news) return news
-    return `${pr.draft ? 'draft' : 'open'}, ${pr.checks === 'running' ? 'checks running' : 'waiting for review'}`
+    return [review.draft ? 'draft' : 'open', waitsFor(review)].filter(Boolean).join(', ')
   })
 
-  /** What the person typed for the newest commit's message, until it is saved. */
+  const undo = $derived(
+    branch.undoable && !locked && !isHooked
+      ? { what: branch.undoable.what, run: () => void act(git.undo()) }
+      : undefined
+  )
+  /** Whether another source branch can be picked. */
+  const canMove = $derived(!!git.rebase && branch.changeable && !locked)
+  /** How many commits on origin have a newer version here. */
+  const older = $derived(branch.replaced.length - branch.vanishing.length)
+
+  /** What the person typed for a commit's message, until it is saved. */
   let edited = $state<Partial<CommitMessage>>({})
   /** The commit that it is for. */
   let editedFor = ''
@@ -77,10 +102,83 @@
   let dragged = $state<'files' | Commit>()
 
   /** What was pressed is gone while git runs, so the focus moves on to the next step. */
-  async function act(done: Promise<unknown>) {
+  async function act(done: Promise<unknown>, next: () => Promise<void> = focusBranchStep) {
     await done
     const at = document.activeElement
-    if (page?.isConnected && (at === document.body || page.contains(at))) await focusBranchStep()
+    if (page?.isConnected && (at === document.body || page.contains(at))) await next()
+  }
+
+  function change(edit: Edit) {
+    if (!git.edit) return
+    // The commit has another hash now. Its menu can move it on.
+    const next = () => focusIn(commitMenuId(branch.undoable?.commit ?? ''))
+    void act(git.edit(edit), edit.action === 'move' ? next : undefined)
+  }
+
+  /** What the ⋯ of a commit has. `place` counts from the newest, which is 0. */
+  function choicesOf(commit: Commit, place: number): Choices {
+    if (!changes) return []
+    const { commits, files } = branch
+    const { sha } = commit
+    const older = commits[commits.length - 2 - place]
+    const isNewest = place === 0
+    return [
+      [
+        { label: 'Edit message', run: () => edit(commit) },
+        ...(older
+          ? [
+              {
+                label: 'Squash into commit below',
+                run: () => change({ action: 'squash_into', commit: sha, target: older.sha })
+              }
+            ]
+          : []),
+        ...(files.length && !isNewest
+          ? [
+              {
+                label: 'Fold changes into this',
+                run: () => change({ action: 'fold_into', commit: sha })
+              }
+            ]
+          : [])
+      ],
+      [
+        ...(isNewest
+          ? []
+          : [
+              {
+                label: 'Move up',
+                run: () => change({ action: 'move', commit: sha, position: place - 1 })
+              }
+            ]),
+        ...(older
+          ? [
+              {
+                label: 'Move down',
+                run: () => change({ action: 'move', commit: sha, position: place + 1 })
+              }
+            ]
+          : [])
+      ],
+      [
+        ...(isNewest
+          ? [{ label: 'Uncommit', run: () => change({ action: 'uncommit', commit: sha }) }]
+          : []),
+        ...(commits.length > 1
+          ? [
+              {
+                label: 'Drop commit',
+                danger: true,
+                run: () => change({ action: 'drop', commit: sha })
+              }
+            ]
+          : [])
+      ]
+    ]
+  }
+
+  function rebase(base?: string) {
+    if (git.rebase) void act(git.rebase(base))
   }
 
   function open(next: Row) {
@@ -89,19 +187,25 @@
   }
 
   function ship(steps: Ship) {
-    const { shape, pr } = steps
-    const message = pr ?? (shape && branch.messageOf(shape === 'one' ? 'one' : 'add'))
+    const { shape, review } = steps
+    const message = review ?? (shape && branch.messageOf(shape === 'one' ? 'one' : 'add'))
     // An empty first line is never sent. The field is shown instead.
     if (message && shape !== 'into' && !message.subject.trim())
-      return open(pr ? 'pr' : shape === 'one' ? 'squash' : 'files')
+      return open(review ? 'review' : shape === 'one' ? 'squash' : 'files')
     void act(git.ship(steps))
   }
 
   function go(step: Step) {
+    if (step === 'cancel') {
+      if (git.cancelRebase) void act(git.cancelRebase(), () => focusIn(BRANCH_REBASE))
+      return
+    }
     if (locked) return
     if (step === 'fix') git.askToFix()
     else if (step === 'bring') void act(git.bringIn())
     else if (step === 'skip') void act(git.skipHook())
+    else if (step === 'resolve') git.askToResolve?.()
+    else if (step === 'continue') void (git.continueRebase && act(git.continueRebase()))
     else ship(step)
   }
 
@@ -109,7 +213,7 @@
     if (step) return go(step)
     if (next === undefined) return
     branch.open(next)
-    void (next === 'pr' ? focusBranch() : focusBranchStep())
+    void (next === 'review' ? focusBranch() : focusBranchStep())
   }
 
   // With one commit, squashing is the same, and keeps the text typed for it.
@@ -123,30 +227,28 @@
   const writeFor = (what: Written) =>
     git.writeMessage && ((signal: AbortSignal) => git.writeMessage!(what, signal))
 
-  function edit() {
-    if (newest?.sha !== editedFor) edited = {}
-    editedFor = newest?.sha ?? ''
-    open('edit')
+  function edit({ sha }: Commit) {
+    if (sha !== editedFor) edited = {}
+    editedFor = sha
+    open(`edit:${sha}`)
   }
 
-  async function save() {
-    if (!newest) return
-    const message = { subject: newest.subject, body: newest.body, ...edited }
+  async function save({ sha, subject, body }: Commit) {
+    const message = { subject, body, ...edited }
     if (!message.subject.trim()) return void focusBranch()
-    const before = newest.sha
-    const saving = git.reword(message)
+    const saving = git.reword(sha, message)
     await act(saving)
-    const isSame = branch.commits.at(-1)?.sha === before
+    const isSame = branch.commits.some((commit) => commit.sha === sha)
     if (await saving) {
       edited = {}
       // The message is as it was, so nothing has closed the form.
-      if (isSame) branch.open(before)
-    } else if (isSame && !isHooked) branch.open('edit') // A hook has its own way on.
+      if (isSame) branch.open(sha)
+    } else if (isSame && !isHooked) branch.open(`edit:${sha}`) // A hook has its own way on.
   }
 
-  function cancel() {
+  function cancel({ sha }: Commit) {
     edited = {}
-    if (newest) branch.open(newest.sha)
+    branch.open(sha)
   }
 
   function show(scope: Scope) {
@@ -163,11 +265,33 @@
     event.dataTransfer?.setDragImage(event.currentTarget as HTMLElement, -14, -18)
   }
 
-  function dropOn(commit: Commit) {
-    if (!dragged || dragged === commit) return undefined
-    if (dragged === 'files' && commit === newest)
-      return { label: 'Fold into this commit', run: foldIn }
-    return { label: `${squashLabel(branch)} into one`, run: squash }
+  function dropOn(commit: Commit, edge: Edge) {
+    if (!dragged) return undefined
+    const drop = dropOf(branch.commits, dragged, commit, edge)
+    // Without single changes, all commits become one.
+    if (!drop || git.edit || (dragged === 'files' && commit === newest)) return drop
+    return { ...drop, label: `${squashLabel(branch)} into one`, edge: undefined }
+  }
+
+  function dropped(commit: Commit, edge: Edge) {
+    const drop = dropOn(commit, edge)
+    const isFold = dragged === 'files' && commit === newest
+    dragged = undefined // The row is gone before it could end the dragging itself.
+    if (!drop || locked) return
+    if (isFold) foldIn()
+    else if (git.edit) change(drop.edit)
+    else squash()
+  }
+
+  function noteOf(commit: Commit): string | undefined {
+    const { paused } = branch
+    if (paused?.commit === commit.sha) {
+      const names = paused.files.map((path) => path.split('/').at(-1)).join(', ')
+      if (!names) return 'Its conflict is resolved.'
+      return `Conflicts ${paused.base ? `with ${paused.base} ` : ''}in ${names}.`
+    }
+    if (!commit.by) return undefined
+    return `${commit.by}'s commit${branch.replaced.length ? ', kept by the next push' : ''}`
   }
 </script>
 
@@ -177,7 +301,7 @@
     {label}
     message={branch.messageOf(writing)}
     disabled={locked}
-    write={writing === 'pr' ? undefined : writeFor(writing)}
+    write={writeFor(writing)}
     oninput={(change) => type(writing, change)}
     onsubmit={() => go(step)}
   />
@@ -198,50 +322,58 @@
   {@render fields('one', 'Commit message', { shape: 'one', push: true })}
 {/snippet}
 
-{#snippet editing()}
-  {#if newest}
-    <MessageFields
-      id={BRANCH_FIELD}
-      label="Message of this commit"
-      message={{ subject: newest.subject, body: newest.body, ...edited }}
-      write={locked ? undefined : writeFor('edit')}
-      oninput={(change) => (edited = { ...edited, ...change })}
-      onsubmit={() => void save()}
-    />
-    <div class="buttons">
-      <Button size="small" kind="plain" onclick={cancel}>Cancel</Button>
-      <Button size="small" disabled={locked} onclick={() => void save()}>Save message</Button>
-    </div>
-  {/if}
+{#snippet editing(commit: Commit)}
+  <MessageFields
+    id={BRANCH_FIELD}
+    label="Message of this commit"
+    message={{ subject: commit.subject, body: commit.body, ...edited }}
+    write={locked || commit !== newest ? undefined : writeFor('edit')}
+    oninput={(change) => (edited = { ...edited, ...change })}
+    onsubmit={() => void save(commit)}
+  />
+  <div class="buttons">
+    <Button size="small" kind="plain" onclick={() => cancel(commit)}>Cancel</Button>
+    <Button size="small" disabled={locked} onclick={() => void save(commit)}>Save message</Button>
+  </div>
 {/snippet}
 
 {#snippet ours(commit: Commit)}
   {const last = $derived(commit === newest)}
   {const its = $derived(last && row === 'squash' ? 'squash' : rowFor(branch, commit))}
-  {const changing = $derived(last && row === 'edit')}
+  {const changing = $derived(row === `edit:${commit.sha}`)}
+  {const place = $derived(branch.commits.length - 1 - branch.commits.indexOf(commit))}
+  {const canLift = $derived((git.edit ? changes : rewrites) && branch.commits.length > 1)}
   {const opened = $derived(row === its || changing)}
   <CommitRow
     {commit}
-    note={commit.by &&
-      `${commit.by}'s commit${branch.replaced.length ? ', kept by the next push' : ''}`}
+    note={noteOf(commit)}
+    needs={branch.paused?.commit === commit.sha && !!branch.paused.files.length}
+    noted={branch.paused?.commit === commit.sha
+      ? {
+          label: branch.paused.files.length ? 'Show conflict' : 'Show the result',
+          run: () => show('conflict')
+        }
+      : undefined}
     open={opened && !(working && its === 'squash')}
     ontoggle={() => branch.open(opened ? '' : its)}
     onshow={() => show(commit.sha)}
-    onedit={last && !commit.by && branch.rewordable && !locked && !isHooked && !theirs.length
-      ? edit
+    onedit={changes ||
+    (last && !commit.by && branch.rewordable && !locked && !isHooked && !theirs.length)
+      ? () => edit(commit)
       : undefined}
     action={last && rewrites && branch.commits.length > 1
       ? { label: squashLabel(branch), run: squash }
       : undefined}
-    undo={last && branch.undoable && !locked && !isHooked
-      ? { what: branch.undoable, run: () => void act(git.undo()) }
-      : undefined}
-    ondragstart={rewrites && branch.commits.length > 1 ? (event) => drag(event, commit) : undefined}
+    choices={choicesOf(commit, place)}
+    undo={branch.undoable?.commit === commit.sha ? undo : undefined}
+    ondragstart={canLift ? (event) => drag(event, commit) : undefined}
     ondragend={() => (dragged = undefined)}
     lifted={dragged === commit}
-    drop={dropOn(commit)}
-    form={changing ? editing : its === 'squash' ? squashing : undefined}
+    drop={dragged && ((edge) => dropOn(commit, edge))}
+    ondropped={(edge) => dropped(commit, edge)}
+    form={changing ? editForm : its === 'squash' ? squashing : undefined}
   />
+  {#snippet editForm()}{@render editing(commit)}{/snippet}
 {/snippet}
 
 {#snippet origins(commit: Commit, note: string, isTheirs: boolean)}
@@ -259,8 +391,16 @@
 <WindowBar>
   <span class="name" title={branch.name}>
     {branch.name} <span class="arrow">→</span>
-    {branch.base}
+    {#if !canMove}{branch.base}{/if}
   </span>
+  {#if canMove && git.sources}
+    <SourceMenu
+      base={branch.base}
+      moves={!!branch.commits.length}
+      sources={() => git.sources!()}
+      onpick={rebase}
+    />
+  {/if}
   {#snippet end()}
     {branch.commits.length ? many(branch.commits.length, 'commit') : 'No commits yet'}
   {/snippet}
@@ -275,7 +415,7 @@
       {@render stopped(branch.problem.conflict)}
     {/if}
 
-    {#if branch.files.length}
+    {#if branch.files.length && !branch.paused}
       <!-- Dragging it is the same as its button. -->
       <div
         class={['files', { acts: rewrites, lifted: dragged === 'files' }]}
@@ -347,37 +487,41 @@
     {/if}
 
     {#if branch.remote}
-      {const creating = $derived(row === 'pr' && canOpenPr(branch) && !working)}
+      {const creating = $derived(row === 'review' && canOpenReview(branch) && !working)}
       <div class="line">
         On origin
-        {#if branch.pr}
+        {#if branch.review}
           <button
             type="button"
             onclick={() => {
-              sidebar.show('pr')
-              void focusTab('pr')
+              sidebar.show('review')
+              void focusTab('review')
             }}
           >
-            <b>PR #{branch.pr.number}</b>
-            {prWords}
+            <b>Review {branch.review.reference}</b>
+            {reviewWords}
           </button>
-        {:else}
+        {/if}
+        {#if !branch.review || branch.review.state === 'closed'}
           <button
             type="button"
             aria-expanded={creating}
-            disabled={!canOpenPr(branch) || locked}
-            onclick={() => branch.open(creating ? '' : 'pr')}
+            disabled={!canOpenReview(branch) || locked}
+            onclick={() => branch.open(creating ? '' : 'review')}
           >
-            {creating ? 'New pull request' : 'No pull request yet'}
+            {creating || branch.review ? 'New code review' : 'No code review yet'}
           </button>
         {/if}
       </div>
+      {#if branch.reviewHint && !branch.hasCodeReviews}
+        <p class="label hint"><Inline text={branch.reviewHint} /></p>
+      {/if}
       {#if creating}
-        <div class="inside pr">
+        <div class="inside review">
           {@render fields(
-            'pr',
-            'Pull request title',
-            { pr: { ...branch.messageOf('pr'), draft: branch.draft } },
+            'review',
+            'Code review title',
+            { review: { ...branch.messageOf('review'), draft: branch.draft } },
             BRANCH_FIELD
           )}
           <label>
@@ -390,37 +534,31 @@
           {@render origins(commit, `Pushed by ${commit.by}, not in your copy yet`, true)}
         {/each}
         {#each below as commit (commit.sha)}{@render ours(commit)}{/each}
-        {#each branch.replaced.toReversed() as commit (commit.sha)}
+        {#each branch.vanishing.toReversed() as commit (commit.sha)}
           {@render origins(commit, 'On origin, replaced by the next push', false)}
         {/each}
       </ul>
+      {#if older}
+        <p class="label older">
+          Origin has {older === 1 ? 'an older version' : 'older versions'} of {many(
+            older,
+            'commit'
+          )}, replaced by the next push
+        </p>
+      {/if}
     {/if}
 
-    <div class="base">{branch.base}</div>
+    <SourceBranch
+      {branch}
+      open={row === 'base'}
+      ontoggle={() => branch.open(row === 'base' ? '' : 'base')}
+      onrebase={git.rebase && changes ? () => rebase() : undefined}
+      undo={branch.undoable && !branch.undoable.commit ? undo : undefined}
+    />
   </div>
 </WindowBody>
 
-<!-- What sending does, then the button that does it. -->
-{#if branch.busy}
-  <div class="foot">
-    <p class="busy" role="status"><Dot kind="working" />{branch.busy}</p>
-  </div>
-{:else if foot}
-  <div class="foot">
-    <p><Inline text={foot.words} /></p>
-    <div class="buttons">
-      {#if foot.other}
-        <Button size="small" kind="second" onclick={() => foot.other && press(foot.other)}>
-          {foot.other.label}
-        </Button>
-      {/if}
-      {#if foot.main}
-        {const main = $derived(foot.main)}
-        <Button id={BRANCH_STEP} size="small" onclick={() => press(main)}>{main.label}</Button>
-      {/if}
-    </div>
-  </div>
-{/if}
+<BranchFoot busy={branch.busy} {foot} onpress={press} />
 
 <style>
   .name {
@@ -502,7 +640,7 @@
     padding: 2px 14px 12px 32px;
   }
 
-  .pr {
+  .review {
     padding-left: 14px;
   }
 
@@ -510,6 +648,10 @@
     margin: 0 0 6px;
     color: var(--muted);
     font-size: 12px;
+  }
+
+  .hint {
+    padding: 0 14px;
   }
 
   .buttons {
@@ -590,45 +732,7 @@
     font-weight: 550;
   }
 
-  .base {
-    height: 34px;
-    padding-left: 32px;
-    color: var(--muted);
-    line-height: 34px;
-  }
-
-  .foot {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 14px;
-    min-height: 40px;
-    padding: 9px 14px;
-    border-top: 1px solid var(--line);
-    background: var(--bar);
-  }
-
-  .foot p {
-    flex: 1 1 170px;
-    margin: 0;
-    color: var(--soft);
-    font-size: 12px;
-    line-height: 18px;
-  }
-
-  .foot p :global(code) {
-    color: inherit;
-    font-size: 12px;
-  }
-
-  .foot .busy {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-  }
-
-  .foot .buttons {
-    margin: 0 0 0 auto;
+  .older {
+    margin: 4px 14px 6px 32px;
   }
 </style>

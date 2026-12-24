@@ -3,6 +3,7 @@ package git
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,22 @@ func withSubmodule(t *testing.T, filled bool) worktree.Worktree {
 		git(t, w.Folder, "submodule", "--quiet", "deinit", "--force", "library")
 	}
 	return w
+}
+
+// plumbed makes a commit with one more file, without a look at the worktree.
+func plumbed(t *testing.T, w worktree.Worktree, parent, name string) string {
+	t.Helper()
+	index := indexCopy{folder: t.TempDir()}
+	do := func(input string, args ...string) string {
+		c := index.call(w, args...)
+		c.input = input
+		out, err := c.run(t.Context())
+		require.NoError(t, err)
+		return strings.TrimSpace(out)
+	}
+	do("", "read-tree", parent)
+	do("", "update-index", "--add", "--cacheinfo", "100644,"+do("theirs\n", "hash-object", "-w", "--stdin")+","+name)
+	return do("", "commit-tree", do("", "write-tree"), "-p", parent, "-m", name)
 }
 
 // The person's Git must never start inside a repository that an agent has made: its
@@ -148,6 +165,67 @@ func TestNothingOfAPlantedRepositoryRuns(t *testing.T) {
 			do("CherryPick of nothing", func() error { return b.CherryPick(t.Context(), w, []string{picked}) })
 			do("ResetTo", func() error { return b.ResetTo(t.Context(), w, head) })
 			do("CherryPick", func() error { return b.CherryPick(t.Context(), w, []string{picked}) })
+			commitOne := func(name string) string {
+				write(t, w.Folder, name, "ours\n")
+				do("CommitAll of "+name, func() error { return b.CommitAll(t.Context(), w, message, false) })
+				return ask(t, w.Folder, "rev-parse", "HEAD")
+			}
+			ours, second := commitOne("both.txt"), commitOne("second.txt")
+			last := plumbed(t, w, second, "last.txt")
+			onto := plumbed(t, w, head, "both.txt")
+			write(t, w.Folder, "uncommitted.txt", "mine\n")
+			do("Carry", func() error {
+				c, err := b.PrepareCarry(t.Context(), w, second, last)
+				require.NoError(t, err)
+				require.NoError(t, b.Carry(t.Context(), w, c))
+				_, _, err = b.FinishCarry(t.Context(), w, c)
+				require.NoError(t, err)
+				return err
+			})
+			do("Rewrite", func() error { _, err := b.Rewrite(t.Context(), w, onto, picks([]string{ours})); return err })
+			var setAside string
+			for _, done := range []bool{false, true} {
+				do("SetAside", func() (err error) {
+					setAside, err = b.SetAside(t.Context(), w)
+					require.NoError(t, err)
+					return err
+				})
+				do("StartRebase", func() error {
+					err := b.StartRebase(t.Context(), w, setAside, onto, picks([]string{ours, second, last}))
+					require.NoError(t, err)
+					return err
+				})
+				do("PausedAt", func() error {
+					at, err := b.PausedAt(t.Context(), w, last, nil)
+					require.NoError(t, err)
+					require.NotNil(t, at)
+					return err
+				})
+				do("Read while paused", func() error {
+					_, err := b.Read(t.Context(), w, branch.Stored{Paused: &branch.Paused{Head: last, Onto: onto}})
+					return err
+				})
+				do("Diff of a conflict", func() error { _, err := b.Diff(t.Context(), w, branch.ScopeConflict); return err })
+				do("CountLosses while paused", func() error { _, err := g.CountLosses(t.Context(), w); return err })
+				if !done {
+					do("CancelRebase", func() error {
+						_, err := b.CancelRebase(t.Context(), w, last, setAside, true)
+						require.NoError(t, err)
+						return err
+					})
+					require.NoError(t, b.ForgetSetAside(t.Context(), w, setAside))
+				}
+			}
+			write(t, w.Folder, "both.txt", "both\n")
+			do("ContinueRebase", func() error {
+				err := b.ContinueRebase(t.Context(), w, setAside)
+				require.NoError(t, err)
+				return err
+			})
+			assert.False(t, operationIn(w))
+			do("PutBack", func() error { _, err := b.PutBack(t.Context(), w, setAside); require.NoError(t, err); return err })
+			assert.Equal(t, "mine\n", read(t, w.Folder, "uncommitted.txt"))
+			require.NoError(t, b.ForgetSetAside(t.Context(), w, setAside))
 			do("CleanUp", func() error {
 				return b.CleanUp(t.Context(), w, branch.UnfinishedStep{Kind: branch.StepBringIn, Head: head, Began: time.Now()})
 			})

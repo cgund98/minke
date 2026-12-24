@@ -3,7 +3,7 @@ import type { Answer } from '../api/request'
 // use it. The API checks each step again.
 import { shortSha, type Branch, type Row } from './branch.svelte'
 import { many } from './status'
-import type { Commit, CommitMessage } from './types'
+import type { Commit, CommitMessage, Paused } from './types'
 
 /** Steps done in order, up to the first problem. */
 export interface Ship {
@@ -11,21 +11,39 @@ export interface Ship {
   shape?: 'add' | 'into' | 'one'
   message?: CommitMessage
   push?: boolean
-  pr?: CommitMessage & { draft: boolean }
+  review?: CommitMessage & { draft: boolean }
 }
 
-export type Step = Ship | 'fix' | 'bring' | 'skip'
+/** A change to one commit that is there already. */
+export type Edit =
+  /** Puts it into `target`, which keeps its place and message. */
+  | { action: 'squash_into'; commit: string; target: string }
+  /** `position` counts from the newest commit, which is 0. */
+  | { action: 'move'; commit: string; position: number }
+  /** Puts what is not committed into it, takes it apart, or removes it with its changes. */
+  | { action: 'fold_into' | 'uncommit' | 'drop'; commit: string }
 
-/** What Claude can write the message of: a new commit, all commits as one, or the newest commit. */
-export type Written = 'add' | 'one' | 'edit'
+export type Step = Ship | 'fix' | 'bring' | 'skip' | 'resolve' | 'continue' | 'cancel'
+
+/** What Claude can write the text of: a new commit, all commits as one, the newest commit, or the code review. */
+export type Written = 'add' | 'one' | 'edit' | 'review'
 
 /** What does the steps on a session's branch: the API, or the sample data's pretend git. */
 export interface BranchGit {
   /** While git runs or Claude may be changing files, no button acts. */
   readonly locked: boolean
   ship(steps: Ship): Promise<unknown>
-  /** Changes the message of the newest commit. */
-  reword(message: CommitMessage): Promise<unknown>
+  reword(commit: string, message: CommitMessage): Promise<unknown>
+  /** What follows is not there for the sample data. */
+  edit?(edit: Edit): Promise<unknown>
+  /** Puts the branch on what is new on its source branch, or on another one. */
+  rebase?(base?: string): Promise<unknown>
+  continueRebase?(): Promise<unknown>
+  cancelRebase?(): Promise<unknown>
+  /** Sends the conflict to Claude. */
+  askToResolve?(): void
+  /** The branches that can be the source. */
+  sources?(): Promise<string[]>
   /** Lets Claude write a message from the changes, if it can. Nothing is committed. */
   writeMessage?(what: Written, signal: AbortSignal): Promise<Answer<CommitMessage>>
   undo(): Promise<unknown>
@@ -39,6 +57,8 @@ export interface BranchGit {
 /** A button in Branch. It does something, or opens a message to do it with. */
 export interface Action {
   label: string
+  /** What the words say is in the way. */
+  disabled?: boolean
   step?: Step
   open?: Row
 }
@@ -52,12 +72,13 @@ export interface Foot {
 
 /** Whether there is something to say about the branch while Claude rests, or something to do. */
 export function hasNews(branch: Branch): boolean {
-  const { busy, blocked, problem, rest, hasOrigin, hasPullRequests } = branch
-  if (busy || blocked || problem) return true
+  const { busy, blocked, problem, rest, hasOrigin, hasCodeReviews, review } = branch
+  if (busy || blocked || problem || branch.paused) return true
   return (
     rest.kind === 'uncommitted' ||
     (rest.kind === 'committed' && hasOrigin) ||
-    (rest.kind === 'pushed' && hasPullRequests)
+    (rest.kind === 'pushed' && (hasCodeReviews || !!review)) ||
+    ['review', 'ready', 'merged'].includes(rest.kind)
   )
 }
 
@@ -74,18 +95,20 @@ const isQuick = (branch: Branch) =>
 export const canRewrite = (branch: Branch): boolean =>
   branch.rewritable && !isStuck(branch) && isOurs(branch)
 
-/** Whether there is nothing left to push, and no pull request yet. */
-export const canOpenPr = (branch: Branch): boolean => {
-  const { files, unpushed, replaced, remote, pr, hasPullRequests } = branch
+/** Whether there is nothing left to push, and no code review yet. */
+export const canOpenReview = (branch: Branch): boolean => {
+  const { files, unpushed, replaced, remote, review, hasCodeReviews } = branch
+  const isUnderReview = !!review && review.state !== 'closed'
   const isPushed = !files.length && !unpushed.length && !replaced.length
-  return hasPullRequests && !!remote?.length && !pr && isPushed && !isStuck(branch)
+  const isFree = !isStuck(branch) && !branch.paused
+  return hasCodeReviews && !!remote?.length && !isUnderReview && isPushed && isFree
 }
 
 /** What is open in Branch. Until the person picks something, it is what the next step needs. */
 export function rowOf(branch: Branch): Row {
   if (branch.opened !== undefined) return branch.opened
   if (branch.files.length) return isQuick(branch) ? 'squash' : 'files'
-  return canOpenPr(branch) ? 'pr' : ''
+  return canOpenReview(branch) ? 'review' : ''
 }
 
 /** What a commit's row opens. The newest one has the message for squashing, if that comes next. */
@@ -95,13 +118,13 @@ export const rowFor = (branch: Branch, commit: Commit): Row =>
 /** Whether a new commit is being written. It gives way to the other messages. */
 export function isCommitting(branch: Branch): boolean {
   const row = rowOf(branch)
-  if (!branch.files.length || branch.problem?.kind === 'hook') return false
-  return row === 'files' || (!isQuick(branch) && row !== 'squash' && row !== 'edit')
+  if (!branch.files.length || branch.problem?.kind === 'hook' || branch.paused) return false
+  return row === 'files' || (!isQuick(branch) && row !== 'squash' && !row.startsWith('edit:'))
 }
 
 /** What a step from outside Branch opens there first. Nothing if it can be done at once. */
-export function opens(branch: Branch, step: 'commit' | 'push' | 'pr'): Row | undefined {
-  if (step === 'pr') return 'pr'
+export function opens(branch: Branch, step: 'commit' | 'push' | 'review'): Row | undefined {
+  if (step === 'review') return 'review'
   if (step === 'commit') return isQuick(branch) ? 'squash' : 'files'
   return branch.commits.length > 1 && !branch.remote && isOurs(branch) ? 'squash' : undefined
 }
@@ -128,9 +151,54 @@ export function replacesOrigin(branch: Branch, shape: Ship['shape']): boolean {
   return replaced.length > 0 || changed.some((commit) => remote.includes(commit))
 }
 
+/** What a paused step is called: "Rebase", or "Move" and so on for a change of one commit. */
+export const pausedName = ({ what }: Paused): string =>
+  what === 'new message' ? 'Change' : what[0]!.toUpperCase() + what.slice(1)
+
+/** The buttons of a paused step. For a change of one commit, nobody speaks of a rebase. */
+export const pausedLabels = ({ what }: Paused) =>
+  what === 'rebase'
+    ? { goOn: 'Continue rebase', cancel: 'Cancel rebase' }
+    : { goOn: 'Continue', cancel: 'Cancel' }
+
+function pausedFoot(paused: Paused): Foot {
+  const { files, number, total } = paused
+  const { goOn, cancel } = pausedLabels(paused)
+  const name = pausedName(paused)
+  const place = total > 1 ? ` at commit ${number} of ${total}` : ''
+  const other: Action = { label: cancel, step: 'cancel' }
+  return files.length
+    ? {
+        words: `${name} paused${place}. Until it finishes, your branch is unchanged.`,
+        main: { label: 'Ask Claude to resolve', step: 'resolve' },
+        other
+      }
+    : {
+        words: `Look at the result, then go on with the ${name.toLowerCase()}.`,
+        main: { label: goOn, step: 'continue' },
+        other
+      }
+}
+
 /** Nothing when there is nothing to send. */
 export function footOf(branch: Branch): Foot | undefined {
-  const { files, commits, remote, unpushed, replaced, problem, pr } = branch
+  if (branch.pauseLost)
+    return {
+      words: 'Forgetting the rebase changes no file.',
+      main: { label: 'Forget the rebase', step: 'cancel' }
+    }
+  if (branch.paused) return pausedFoot(branch.paused)
+  const foot = sendingFoot(branch)
+  const { retargets, review } = branch
+  const step = foot?.main?.step
+  // The push is what tells the host.
+  if (foot && retargets && review && typeof step === 'object' && step.push)
+    foot.words += ` Points review ${review.reference} at \`${retargets}\`.`
+  return foot
+}
+
+function sendingFoot(branch: Branch): Foot | undefined {
+  const { files, commits, remote, unpushed, replaced, problem, review } = branch
   const force = replaced.length > 0
   if (problem?.kind === 'moved') {
     const { by, count, them } = theirsOf(problem.commits)
@@ -145,7 +213,7 @@ export function footOf(branch: Branch): Foot | undefined {
       main: { label: `Bring ${them} in`, step: 'bring' }
     }
   }
-  if (isStuck(branch) || pr?.state === 'merged') return undefined
+  if (isStuck(branch) || review?.state === 'merged') return undefined
   if (!branch.hasOrigin)
     return unpushed.length && !files.length
       ? { words: 'The repository has no remote called `origin`, so there is nowhere to push to.' }
@@ -193,15 +261,20 @@ export function footOf(branch: Branch): Foot | undefined {
         : 'Nothing is on origin yet.',
       main: { label: 'Push', step: { push: true } }
     }
-  if (!canOpenPr(branch)) return undefined
-  const open = rowOf(branch) === 'pr'
+  if (!canOpenReview(branch)) return undefined
+  if (branch.baseMissing)
+    return {
+      words: `\`${branch.base}\` is not on origin yet, so nothing can go into it.`,
+      main: { label: 'Create review', disabled: true }
+    }
+  const open = rowOf(branch) === 'review'
   return {
     words: `From ${branch.name} into ${branch.base}.`,
     main: {
-      label: open && branch.draft ? 'Create draft PR' : 'Create PR',
+      label: open && branch.draft ? 'Create draft review' : 'Create review',
       ...(open
-        ? { step: { pr: { ...branch.messageOf('pr'), draft: branch.draft } } }
-        : { open: 'pr' })
+        ? { step: { review: { ...branch.messageOf('review'), draft: branch.draft } } }
+        : { open: 'review' })
     }
   }
 }

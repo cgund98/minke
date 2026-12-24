@@ -22,14 +22,18 @@
 
   let { sidebar, branch, files, instead }: Props = $props()
 
+  const all = $derived({ value: 'all', label: 'All changes', note: branch.base })
   const scopes = $derived([
-    { value: 'all', label: 'All changes', note: branch.base },
+    ...(branch.paused
+      ? [{ value: 'conflict', label: 'Conflict', note: many(branch.paused.files.length, 'file') }]
+      : []),
+    all,
     { value: 'uncommitted', label: 'Uncommitted', note: many(branch.files.length, 'file') },
     ...(branch.remote ? [{ value: 'push', label: 'Since last push', note: 'origin' }] : [])
   ])
   const commit = $derived(branch.commitOf(sidebar.scope))
   // A squashed commit is gone, and so is what it showed.
-  const scope = $derived(scopes.find(({ value }) => value === sidebar.scope) ?? scopes[0]!)
+  const scope = $derived(scopes.find(({ value }) => value === sidebar.scope) ?? all)
   const none = $derived(
     { uncommitted: 'Everything is committed.', push: 'Nothing has changed since the last push.' }[
       scope.value
@@ -72,7 +76,7 @@
       aria-label="Show: {commit ? `Commit ${shortSha(commit)}` : scope.label}"
     >
       {#if commit}Commit <code>{shortSha(commit)}</code>
-      {:else if scope.value === 'uncommitted'}Uncommitted
+      {:else if scope.value === 'uncommitted' || scope.value === 'conflict'}{scope.label}
       {:else}{scope.note} <span class="arrow">→</span> working tree{/if}
       <Icon name="down" size={12} />
     </Select.Trigger>

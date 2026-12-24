@@ -21,6 +21,10 @@ const moduleRoot = "../.."
 var binary string
 
 func TestMain(m *testing.M) {
+	if os.Getenv(fakeGHVariable) != "" && len(os.Args) > 1 && (os.Args[1] == "api" || os.Args[1] == "auth") {
+		runFakeGH()
+		return
+	}
 	if os.Getenv(fakeClaudeVariable) != "" {
 		runFakeClaude()
 		return

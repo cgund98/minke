@@ -52,7 +52,7 @@ func TestWhatIsPossible(t *testing.T) {
 		"fold nothing":                 {at(0, clean), Steps{Shape: ShapeFold}, "nothing to put"},
 		"squash":                       {at(0, clean), Steps{Shape: ShapeSquash}, no},
 		"squash one":                   {at(0, func(s *Snapshot) { s.Files, s.Commits = nil, s.Commits[1:] }), Steps{Shape: ShapeSquash}, "nothing to put"},
-		"squash without commits":       {at(0, func(s *Snapshot) { s.Commits = nil }), Steps{Shape: ShapeSquash}, "cannot be changed"},
+		"squash without commits":       {at(0, func(s *Snapshot) { s.Commits = nil }), Steps{Shape: ShapeSquash}, "no commit to change"},
 		"reword":                       {at(0, clean), Steps{Shape: ShapeReword}, no},
 		"nothing":                      {at(0, nil), Steps{}, "nothing to do"},
 		"push":                         {at(0, nil), Steps{Push: PushNormal}, no},
@@ -67,7 +67,8 @@ func TestWhatIsPossible(t *testing.T) {
 		"force after a squash":         {at(0, squashed), Steps{Push: PushForce}, no},
 		"they have pushed":             {at(2, theirs), Steps{Shape: ShapeCommit, Push: PushForce}, "Somebody else"},
 		"commit though they have":      {at(2, theirs), Steps{Shape: ShapeCommit}, no},
-		"rewrite though they have":     {at(2, theirs), Steps{Shape: ShapeFold}, "cannot be changed"},
+		"rewrite though they have":     {at(2, theirs), Steps{Shape: ShapeFold}, "Bring that in first"},
+		"push without commits":         {at(1, func(s *Snapshot) { s.Head, s.Commits, s.AheadOfOrigin, s.OnlyOnOrigin = "c0", nil, nil, s.Commits[1:] }), Steps{Push: PushForce}, "no commits of its own"},
 		"somebody else's below":        {at(0, func(s *Snapshot) { s.Commits[1].AuthorEmail = "priya@example.com" }), Steps{Shape: ShapeSquash}, "somebody else"},
 		"reword above theirs":          {at(0, func(s *Snapshot) { s.Commits[1].AuthorEmail = "priya@example.com" }), Steps{Shape: ShapeReword}, no},
 		"a merge":                      {at(0, func(s *Snapshot) { s.Commits[0].Parents = []string{"c1", "m"} }), Steps{Shape: ShapeFold}, "merge"},
@@ -102,19 +103,19 @@ func TestWhatIsPossible(t *testing.T) {
 }
 
 func TestTheirsAndUndo(t *testing.T) {
-	stored := Stored{Undo: Undo{What: "squash", Before: "b", After: "c2"}}
+	stored := Stored{Undo: Undo{What: "squash", Before: "b", After: "c2", Origin: "c1"}}
 	state := describe(one, at(1, func(s *Snapshot) {
 		s.OnlyOnOrigin = []Commit{commitBy(me, "x2", "x1", "From my other computer"), commitBy(me, "x1", "c0", "Before")}
 		s.NeverOurs = []string{"x2"}
 	}), stored)
 	assert.Equal(t, "x2", state.Theirs[0].SHA, "this branch never had it, whoever wrote it")
 	assert.Equal(t, "x1", state.Replaced[0].SHA)
-	assert.Empty(t, state.Undoable)
+	assert.Nil(t, state.Undoable)
 
-	assert.Equal(t, "squash", describe(one, at(1, nil), stored).Undoable)
-	assert.Empty(t, describe(one, at(2, nil), stored).Undoable, "it is pushed")
+	assert.Equal(t, &Undoable{What: "squash", Commit: "c2"}, describe(one, at(1, nil), stored).Undoable)
+	assert.Nil(t, describe(one, at(2, nil), stored).Undoable, "it is pushed")
 	stored.Undo.After = "c1"
-	assert.Empty(t, describe(one, at(1, nil), stored).Undoable, "something came after it")
+	assert.Nil(t, describe(one, at(1, nil), stored).Undoable, "something came after it")
 	assert.Equal(t, worktree.Summary{Files: 1, Added: 3, Removed: 1, ToPush: 1, Replaced: 1, Problem: true}, state.summarize())
 }
 

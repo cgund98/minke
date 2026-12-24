@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	apiv1 "github.com/cgund98/minke/backend/api/v1/sessions"
+	"github.com/cgund98/minke/backend/internal/domain/codereview"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
@@ -16,10 +17,15 @@ import (
 )
 
 // Controller answers requests about sessions.
-type Controller struct{ sessions *session.Service }
+type Controller struct {
+	sessions *session.Service
+	reviews  *codereview.Service
+}
 
 // NewController returns a Controller.
-func NewController(sessions *session.Service) *Controller { return &Controller{sessions: sessions} }
+func NewController(sessions *session.Service, reviews *codereview.Service) *Controller {
+	return &Controller{sessions: sessions, reviews: reviews}
+}
 
 // RegisterRoutes registers the routes.
 func (c *Controller) RegisterRoutes(api huma.API) {
@@ -48,7 +54,7 @@ func (c *Controller) List(ctx context.Context, _ *struct{}) (*apiv1.ListOutput, 
 	}
 	list := make([]apiv1.Session, len(all))
 	for i, s := range all {
-		list[i] = toSession(s)
+		list[i] = c.toSession(s)
 	}
 	return &apiv1.ListOutput{Body: apiv1.SessionList{Sessions: list}}, nil
 }
@@ -59,7 +65,7 @@ func (c *Controller) Put(ctx context.Context, in *apiv1.PutInput) (*apiv1.Sessio
 	if err != nil {
 		return nil, problems.From(ctx, err)
 	}
-	return &apiv1.SessionOutput{Body: toSession(c.sessions.Describe(added))}, nil
+	return &apiv1.SessionOutput{Body: c.toSession(c.sessions.Describe(added))}, nil
 }
 
 // Patch handles PATCH /api/v1/sessions/{sessionId}.
@@ -68,7 +74,7 @@ func (c *Controller) Patch(ctx context.Context, in *apiv1.PatchInput) (*apiv1.Se
 	if err != nil {
 		return nil, problems.From(ctx, err)
 	}
-	return &apiv1.SessionOutput{Body: toSession(c.sessions.Describe(changed))}, nil
+	return &apiv1.SessionOutput{Body: c.toSession(c.sessions.Describe(changed))}, nil
 }
 
 // Delete handles DELETE /api/v1/sessions/{sessionId}.
@@ -83,7 +89,7 @@ func (c *Controller) Restore(ctx context.Context, in *apiv1.SessionInput) (*apiv
 	if err != nil {
 		return nil, problems.From(ctx, err)
 	}
-	return &apiv1.SessionOutput{Body: toSession(restored)}, nil
+	return &apiv1.SessionOutput{Body: c.toSession(restored)}, nil
 }
 
 // Sandbox handles GET /api/v1/sessions/{sessionId}/sandbox.
@@ -115,11 +121,12 @@ func (c *Controller) Control(ctx context.Context, in *apiv1.SandboxInput) (*apiv
 	return c.Sandbox(ctx, &in.SessionInput)
 }
 
-func toSession(s session.Listed) apiv1.Session {
+func (c *Controller) toSession(s session.Listed) apiv1.Session {
 	return apiv1.Session{
 		ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Folder: s.Folder(), Archived: s.Archived, CreatedAt: s.CreatedAt,
 		Branch: s.Worktree.Branch, BaseBranch: s.Worktree.BaseBranch, Worktree: ToWorktreeStatus(s.Overview),
-		Isolated: s.Isolated,
+		Isolated:   s.Isolated,
+		CodeReview: ToCodeReviewSummary(c.reviews.Summary(s.ID)),
 	}
 }
 
@@ -131,6 +138,16 @@ func ToWorktreeStatus(o worktree.Overview) apiv1.WorktreeStatus {
 		status.Summary = &summary
 	}
 	return status
+}
+
+// ToCodeReviewSummary returns the public form, or nil when there is no code review.
+func ToCodeReviewSummary(summary *codereview.Summary) *apiv1.CodeReviewSummary {
+	if summary == nil {
+		return nil
+	}
+	return &apiv1.CodeReviewSummary{
+		Reference: summary.Reference, Status: string(summary.Status), Approved: summary.Approved, Comments: summary.Comments, Failed: summary.Failed,
+	}
 }
 
 func toSandboxDetails(d session.SandboxDetails) apiv1.SandboxDetails {

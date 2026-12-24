@@ -89,8 +89,8 @@
   })
 </script>
 
-<!-- Something else, such as a terminal, may have changed the branch. -->
-<svelte:window onfocus={() => session.readBranch()} />
+<!-- Something else, such as a terminal or the review host, may have changed the branch. -->
+<svelte:window onfocus={() => session.readBranch(true)} />
 
 <SessionBar
   {workspace}
@@ -178,7 +178,7 @@
       bind:this={composer}
     >
       {#snippet strip()}
-        <Strip {workspace} {session} {onwindow} ondone={() => composer?.focus()} />
+        <Strip {workspace} {session} {onwindow} {onarchive} ondone={() => composer?.focus()} />
       {/snippet}
     </Composer>
   {/snippet}

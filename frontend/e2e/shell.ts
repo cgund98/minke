@@ -6,7 +6,10 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
+import { fileURLToPath } from 'node:url'
 import { API_BINARY } from './build-api'
+
+const FAKE_GH = fileURLToPath(new URL('fake-gh.mjs', import.meta.url))
 
 interface Connection {
   origin: string
@@ -31,6 +34,8 @@ export class Shell {
   readonly claudeToken: string
   /** What was opened in other apps: the arguments of the commands. */
   readonly opened: unknown[] = []
+  /** The pages that were opened in the person's browser. */
+  readonly openedPages: string[] = []
   #process?: ChildProcess
   #connection: Promise<Connection> = Promise.reject(new Error('not started'))
   #failNextStart = false
@@ -54,6 +59,11 @@ export class Shell {
     )
     await page.addInitScript(installTauri)
     return shell
+  }
+
+  /** What the fake GitHub has. Without the file, nobody is signed in. See github.ts. */
+  get gitHubFile(): string {
+    return join(this.dir, 'github.json')
   }
 
   /**
@@ -116,6 +126,9 @@ export class Shell {
           ...process.env,
           MINKE_CLAUDE_TOKEN_FILE: this.claudeToken,
           MINKE_FAKE_AGENT: this.agentInstalled ? '' : 'not_installed',
+          // Never the person's own, which is signed in.
+          MINKE_GH_COMMAND: FAKE_GH,
+          MINKE_FAKE_GH: this.gitHubFile,
           DOCKER_HOST: 'unix:///minke-test/none.sock' // No test touches the person's containers.
         }
       }
@@ -168,6 +181,9 @@ export class Shell {
       case 'open_folder':
       case 'open_server':
         this.opened.push(args)
+        return {}
+      case 'open_in_browser':
+        this.openedPages.push((args as { url: string }).url)
         return {}
       default:
         return { error: `e2e/shell.ts does not know the command ${command}` }

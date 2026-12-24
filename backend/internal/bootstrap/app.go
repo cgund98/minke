@@ -17,6 +17,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/adapters/docker"
 	"github.com/cgund98/minke/backend/internal/adapters/folders"
 	"github.com/cgund98/minke/backend/internal/adapters/git"
+	"github.com/cgund98/minke/backend/internal/adapters/github"
 	"github.com/cgund98/minke/backend/internal/adapters/hostports"
 	"github.com/cgund98/minke/backend/internal/adapters/hostsandbox"
 	"github.com/cgund98/minke/backend/internal/adapters/sandboxfile"
@@ -26,6 +27,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
+	"github.com/cgund98/minke/backend/internal/domain/codereview"
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
@@ -115,6 +117,13 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Transactions: sqlite.TransactionManager{Database: database},
 		Logger:       logger,
 	})
+	reviews := codereview.NewService(codereview.Options{
+		Host: github.New(cfg.GHCommand), Repository: repo.NewCodeReviewRepository(database), Sessions: worktreeRepository,
+		Branches: branches, Chats: chats, Bus: bus, Logger: logger,
+	})
+	branches.WhenPushed(reviews.Pushed)
+	branches.WhenSourceChanged(reviews.SourceChanged)
+	chats.WhenWithdrawn(reviews.Withdrawn)
 	app := &App{
 		Services: Services{
 			Chats: chats, Overview: overview, Events: bus,
@@ -124,13 +133,14 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 				Worktrees: worktrees, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
 			}),
 			Branches:       branches,
+			Reviews:        reviews,
 			SandboxConfigs: sandboxconfig.NewService(configs, projectRepository),
 			Files:          worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
 		},
 		database: database, worktrees: worktrees, sandboxes: engine, supervisors: supervisors,
 	}
 	// The engine first: the runner waits for it before it touches a session.
-	if err := errors.Join(engine.Start(ctx), app.Sessions.Repair(ctx), branches.Repair(ctx), supervisors.Start(ctx)); err != nil {
+	if err := errors.Join(engine.Start(ctx), app.Sessions.Repair(ctx), branches.Repair(ctx), supervisors.Start(ctx), reviews.Start(ctx)); err != nil {
 		return nil, errors.Join(fmt.Errorf("start: %w", err), app.Close(ctx))
 	}
 	branches.ReadAll(worktreeRepository)
@@ -171,6 +181,7 @@ func (a *App) Close(ctx context.Context) error {
 	a.closing.Do(func() {
 		var files sync.WaitGroup
 		files.Go(func() {
+			a.Reviews.Close()
 			a.Branches.Close()
 			a.Sessions.Close()
 			a.worktrees.Close()

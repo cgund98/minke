@@ -26,9 +26,9 @@ export const GIT: Section = {
     {
       label: 'Merge with',
       value: 'Rebase',
-      hint: 'You can pick another for each pull request.'
+      hint: 'You can pick another for each code review.'
     },
-    { label: 'Open pull requests as drafts', value: 'Off' }
+    { label: 'Open code reviews as drafts', value: 'Off' }
   ]
 }
 

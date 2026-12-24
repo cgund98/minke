@@ -19,37 +19,65 @@ type CommitMessage struct {
 type BranchCommit struct {
 	SHA string `json:"sha"`
 	CommitMessage
-	Author string        `json:"author"`
-	Ours   bool          `json:"ours" doc:"Made with the name that Git has for the user here. The agent uses the same"`
-	Ahead  bool          `json:"ahead" doc:"Origin does not have it"`
-	Files  []ChangedFile `json:"files" nullable:"false" doc:"Empty for a merge"`
+	Author string `json:"author"`
+	Ours   bool   `json:"ours" doc:"Made with the name that Git has for the user here. The agent uses the same"`
+	Ahead  bool   `json:"ahead" doc:"Origin does not have it"`
+	// OlderVersion is only set in the list of replaced commits.
+	OlderVersion bool          `json:"olderVersion,omitempty" doc:"The branch has a newer version of it, such as after a rebase. Only among replaced"`
+	Files        []ChangedFile `json:"files" nullable:"false" doc:"Empty for a merge"`
 }
 
 // BranchProblem is why the last step was stopped.
 type BranchProblem struct {
-	Kind    string `json:"kind" enum:"commit_hook,push_hook,commit,push,conflict"`
+	Kind    string `json:"kind" enum:"commit_hook,push_hook,commit,push,conflict,fetch,carry,put_back" doc:"carry: uncommitted or ignored files are in the way. put_back: a rebase is done, and uncommitted changes conflict with it"`
 	Message string `json:"message" doc:"For people. Text between backticks is code"`
 	Output  string `json:"output" doc:"The end of what Git and the hooks said"`
+	// Files are only set for put_back.
+	Files []string `json:"files" nullable:"false" doc:"Files with conflict markers among what is not committed. Only for put_back"`
+}
+
+// UndoableChange is what undo takes back.
+type UndoableChange struct {
+	What   string `json:"what" enum:"fold,squash,new message,move,uncommit,drop,rebase"`
+	Commit string `json:"commit,omitempty" doc:"The commit that was changed, or a neighbor of one that is gone. Missing if it was the source branch"`
+}
+
+// PausedRebase waits for a person. Until it is done, the branch is where it was.
+type PausedRebase struct {
+	What   string   `json:"what" enum:"fold,squash,new message,move,drop,rebase" doc:"What was asked for"`
+	Base   string   `json:"base,omitempty" doc:"The branch that it goes onto. Missing if only the branch's own commits change"`
+	Commit string   `json:"commit" doc:"The commit that conflicts"`
+	Files  []string `json:"files" nullable:"false" doc:"Files that still have a conflict. Without any, it can go on"`
+	Number int      `json:"number" doc:"Which of the commits it is, from 1"`
+	Total  int      `json:"total"`
 }
 
 // BranchState is everything about the branch of a session. Lists have the newest first.
 type BranchState struct {
-	Name       string `json:"name"`
-	Base       string `json:"base" doc:"The branch that the session started from"`
-	BaseExists bool   `json:"baseExists"`
-	Head       string `json:"head" doc:"The commit that the branch is at"`
-	Origin     string `json:"origin,omitempty" doc:"The commit that origin's branch was at when Git last heard of it. Missing if it was never pushed"`
-	HasOrigin  bool   `json:"hasOrigin" doc:"Whether the repository has a remote called origin"`
+	Name         string         `json:"name"`
+	Base         string         `json:"base" doc:"The branch that the session started from"`
+	BaseExists   bool           `json:"baseExists"`
+	BaseOnOrigin bool           `json:"baseOnOrigin"`
+	BaseTip      string         `json:"baseTip,omitempty" doc:"The newest commit of that branch, here or on origin. Missing if there is none any more"`
+	Behind       []BranchCommit `json:"behind" nullable:"false" doc:"What is new on that branch. At most 50"`
+	BehindCount  int            `json:"behindCount" doc:"How many are new in all"`
+	Head         string         `json:"head" doc:"The commit that the branch is at"`
+	Origin       string         `json:"origin,omitempty" doc:"The commit that origin's branch was at when Git last heard of it. Missing if it was never pushed"`
+	HasOrigin    bool           `json:"hasOrigin" doc:"Whether the repository has a remote called origin"`
 
 	Files    []ChangedFile  `json:"files" nullable:"false" doc:"What is not committed. New files count"`
 	Commits  []BranchCommit `json:"commits" nullable:"false" doc:"What the base does not have"`
 	Replaced []BranchCommit `json:"replaced" nullable:"false" doc:"Our own commits on origin that the next push replaces"`
 	Theirs   []BranchCommit `json:"theirs" nullable:"false" doc:"What somebody else has pushed and the branch does not have"`
 
-	Blocked    string `json:"blocked,omitempty" doc:"Why no step is possible, as a sentence. Such as another branch that is checked out"`
-	CanRewrite bool   `json:"canRewrite" doc:"Whether changes can be folded in and commits squashed"`
-	CanReword  bool   `json:"canReword" doc:"Whether the message of the newest commit can be changed"`
-	Undoable   string `json:"undoable,omitempty" enum:"fold,squash,new message" doc:"What undo takes back"`
+	Blocked    string          `json:"blocked,omitempty" doc:"Why no step is possible, as a sentence. Such as another branch that is checked out"`
+	CanRewrite bool            `json:"canRewrite" doc:"Whether changes can be folded in and commits squashed"`
+	CanReword  bool            `json:"canReword" doc:"Whether the message of the newest commit can be changed"`
+	CanChange  bool            `json:"canChange" doc:"Whether any commit can be changed, moved, or dropped, and the branch rebased"`
+	Fixed      string          `json:"fixed,omitempty" doc:"Why not, as a sentence"`
+	Undoable   *UndoableChange `json:"undoable,omitempty" doc:"Missing if there is nothing to undo"`
+	Paused     *PausedRebase   `json:"paused,omitempty" doc:"Nothing else is possible until it is finished or canceled"`
+	PauseLost  bool            `json:"pauseLost" doc:"A paused rebase was ended in a way that Minke does not know. Cancel forgets it, and changes no file"`
 
 	CommitDraft CommitMessage  `json:"commitDraft" doc:"A suggestion for a new commit"`
 	SquashDraft CommitMessage  `json:"squashDraft" doc:"A suggestion for everything as one commit"`
@@ -66,7 +94,7 @@ type ExpectedBranch struct {
 
 // BranchSteps are done in order, up to the first problem.
 type BranchSteps struct {
-	Shape string `json:"shape,omitempty" enum:"commit,fold,squash,reword" doc:"commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit. reword gives the last commit a new message, and leaves the changes out"`
+	Shape string `json:"shape,omitempty" enum:"commit,fold,squash" doc:"commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit"`
 	// Message is needed for every shape except fold.
 	Message   *CommitMessage `json:"message,omitempty" doc:"Needed for every shape except fold"`
 	Push      string         `json:"push,omitempty" enum:"normal,force" doc:"normal never replaces a commit on origin. force replaces only what is expected there"`
@@ -74,9 +102,26 @@ type BranchSteps struct {
 	Expected  ExpectedBranch `json:"expected"`
 }
 
+// CommitEdit changes one commit that is there already.
+type CommitEdit struct {
+	Action    string         `json:"action" enum:"reword,squash_into,fold_into,move,uncommit,drop" doc:"squash_into puts commit into target, which keeps its place and message. fold_into puts what is not committed into commit. uncommit takes the newest commit apart, and leaves its changes in the files"`
+	Commit    string         `json:"commit" pattern:"^[0-9a-f]{40,64}$"`
+	Target    string         `json:"target,omitempty" pattern:"^[0-9a-f]{40,64}$" doc:"Needed for squash_into"`
+	Position  int            `json:"position,omitempty" minimum:"0" doc:"Where to move it. 0 is the newest"`
+	Message   *CommitMessage `json:"message,omitempty" doc:"Needed for reword"`
+	SkipHooks bool           `json:"skipHooks,omitempty"`
+	Expected  ExpectedBranch `json:"expected"`
+}
+
+// RebaseRequest says what to put the branch on.
+type RebaseRequest struct {
+	Base     string         `json:"base,omitempty" maxLength:"250" doc:"Another source branch from now on. Leave it out to keep the one it has"`
+	Expected ExpectedBranch `json:"expected"`
+}
+
 // MessageRequest says which message to write.
 type MessageRequest struct {
-	Shape string `json:"shape" enum:"commit,squash,reword" doc:"The step that the message is for"`
+	Shape string `json:"shape" enum:"commit,squash,reword,code_review" doc:"The step that the message is for. code_review: a title and a description of the whole branch"`
 }
 
 // DiffHunk is a run of lines.
@@ -106,7 +151,25 @@ type SessionInput struct {
 // DiffInput is the request of GET /api/v1/sessions/{sessionId}/changes.
 type DiffInput struct {
 	SessionInput
-	Scope string `query:"scope" default:"all" pattern:"^(all|uncommitted|push|[0-9a-f]{7,64})$" doc:"Up to the files as they are now: all since the base, uncommitted, or push for what changed since the last push. Or the hash of a commit"`
+	Scope string `query:"scope" default:"all" pattern:"^(all|uncommitted|push|conflict|[0-9a-f]{7,64})$" doc:"Up to the files as they are now: all since the base, uncommitted, push for what changed since the last push, or conflict for what differs from the commit that a paused rebase stands on. Or the hash of a commit"`
+}
+
+// StateInput is the request of GET /api/v1/sessions/{sessionId}/branch.
+type StateInput struct {
+	SessionInput
+	Opened bool `query:"opened" doc:"A person looks at the branch. Then origin is asked for the source branch in the background, at most every 10 minutes"`
+}
+
+// EditInput is the request of POST /api/v1/sessions/{sessionId}/branch/edit.
+type EditInput struct {
+	SessionInput
+	Body CommitEdit
+}
+
+// RebaseInput is the request of POST /api/v1/sessions/{sessionId}/branch/rebase.
+type RebaseInput struct {
+	SessionInput
+	Body RebaseRequest
 }
 
 // StepsInput is the request of POST /api/v1/sessions/{sessionId}/branch/steps.

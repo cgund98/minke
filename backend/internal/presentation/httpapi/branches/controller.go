@@ -29,7 +29,15 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 	huma.Register(api, operation("do-branch-steps", http.MethodPost, "/branch/steps",
 		"Commit, fold, squash, reword, and push. A step that a hook or origin stops is a problem in the answer"), c.Steps)
 	huma.Register(api, operation("undo-branch-step", http.MethodPost, "/branch/undo",
-		"Take back the last fold, squash, or new message. Files stay as they are"), c.Undo)
+		"Take back the last change to commits, until something is pushed. Newer edits are kept"), c.Undo)
+	huma.Register(api, operation("edit-commit", http.MethodPost, "/branch/edit",
+		"Reword, squash, move, uncommit, or drop one commit, or fold changes into it. A conflict pauses a rebase"), c.Edit)
+	huma.Register(api, operation("rebase-branch", http.MethodPost, "/branch/rebase",
+		"Put the branch on the newest commit of its source branch, or of another. A conflict pauses it"), c.Rebase)
+	huma.Register(api, operation("continue-rebase", http.MethodPost, "/branch/rebase/continue",
+		"Go on with a paused rebase, with the files as they are"), c.ContinueRebase)
+	huma.Register(api, operation("cancel-rebase", http.MethodPost, "/branch/rebase/cancel",
+		"End a paused rebase, and leave everything as it was before"), c.CancelRebase)
 	huma.Register(api, operation("write-commit-message", http.MethodPost, "/branch/message",
 		"Let the agent write a commit message from the changes. It commits nothing"), c.WriteMessage)
 	huma.Register(api, operation("bring-in-commits", http.MethodPost, "/branch/bring-in",
@@ -37,7 +45,10 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 }
 
 // Get handles GET /api/v1/sessions/{sessionId}/branch.
-func (c *Controller) Get(ctx context.Context, in *apiv1.SessionInput) (*apiv1.StateOutput, error) {
+func (c *Controller) Get(ctx context.Context, in *apiv1.StateInput) (*apiv1.StateOutput, error) {
+	if in.Opened {
+		c.branches.Opened(in.SessionID)
+	}
 	return answer(ctx)(c.branches.Get(ctx, in.SessionID))
 }
 
@@ -56,6 +67,33 @@ func (c *Controller) Steps(ctx context.Context, in *apiv1.StepsInput) (*apiv1.St
 // Undo handles POST /api/v1/sessions/{sessionId}/branch/undo.
 func (c *Controller) Undo(ctx context.Context, in *apiv1.ExpectedInput) (*apiv1.StateOutput, error) {
 	return answer(ctx)(c.branches.Undo(ctx, in.SessionID, branch.Expected(in.Body)))
+}
+
+// Edit handles POST /api/v1/sessions/{sessionId}/branch/edit.
+func (c *Controller) Edit(ctx context.Context, in *apiv1.EditInput) (*apiv1.StateOutput, error) {
+	edit := branch.Edit{
+		Action: branch.Action(in.Body.Action), Commit: in.Body.Commit, Target: in.Body.Target, Position: in.Body.Position,
+		SkipHooks: in.Body.SkipHooks, Expected: branch.Expected(in.Body.Expected),
+	}
+	if in.Body.Message != nil {
+		edit.Message = branch.Message(*in.Body.Message)
+	}
+	return answer(ctx)(c.branches.Edit(ctx, in.SessionID, edit))
+}
+
+// Rebase handles POST /api/v1/sessions/{sessionId}/branch/rebase.
+func (c *Controller) Rebase(ctx context.Context, in *apiv1.RebaseInput) (*apiv1.StateOutput, error) {
+	return answer(ctx)(c.branches.Rebase(ctx, in.SessionID, in.Body.Base, branch.Expected(in.Body.Expected)))
+}
+
+// ContinueRebase handles POST /api/v1/sessions/{sessionId}/branch/rebase/continue.
+func (c *Controller) ContinueRebase(ctx context.Context, in *apiv1.ExpectedInput) (*apiv1.StateOutput, error) {
+	return answer(ctx)(c.branches.ContinueRebase(ctx, in.SessionID, branch.Expected(in.Body)))
+}
+
+// CancelRebase handles POST /api/v1/sessions/{sessionId}/branch/rebase/cancel.
+func (c *Controller) CancelRebase(ctx context.Context, in *apiv1.ExpectedInput) (*apiv1.StateOutput, error) {
+	return answer(ctx)(c.branches.CancelRebase(ctx, in.SessionID, branch.Expected(in.Body)))
 }
 
 // BringIn handles POST /api/v1/sessions/{sessionId}/branch/bring-in.
@@ -102,12 +140,24 @@ func toState(s branch.State) apiv1.BranchState {
 	state := apiv1.BranchState{
 		Name: s.Name, Base: s.Base, BaseExists: s.BaseExists, Head: s.Head, Origin: s.Origin, HasOrigin: s.HasOrigin,
 		Files: toFiles(s.Files), Commits: toCommits(s, s.Commits), Replaced: toCommits(s, s.Replaced), Theirs: toCommits(s, s.Theirs),
-		Blocked: s.Blocked, CanRewrite: s.CanRewrite, CanReword: s.CanReword, Undoable: s.Undoable,
+		Blocked: s.Blocked, CanRewrite: s.CanRewrite, CanReword: s.CanReword,
+		BaseOnOrigin: s.BaseOnOrigin, BaseTip: s.BaseTip, Behind: toCommits(s, s.Behind), BehindCount: s.BehindCount,
+		CanChange: s.CanChange, Fixed: s.Fixed, PauseLost: s.PauseLost,
 		CommitDraft: apiv1.CommitMessage(s.CommitDraft), SquashDraft: apiv1.CommitMessage(s.SquashDraft),
 		Busy: s.Busy, AgentWorks: s.AgentWorks,
 	}
+	if s.Undoable != nil {
+		undoable := apiv1.UndoableChange(*s.Undoable)
+		state.Undoable = &undoable
+	}
+	if s.Paused != nil {
+		state.Paused = &apiv1.PausedRebase{
+			What: s.Paused.What, Base: s.Paused.BaseBranch, Commit: s.Paused.Commit, Files: append([]string{}, s.Paused.Files...),
+			Number: s.Paused.Number, Total: s.Paused.Total,
+		}
+	}
 	if s.Problem != nil {
-		state.Problem = &apiv1.BranchProblem{Kind: string(s.Problem.Kind), Message: s.Problem.Message, Output: s.Problem.Output}
+		state.Problem = &apiv1.BranchProblem{Kind: string(s.Problem.Kind), Message: s.Problem.Message, Output: s.Problem.Output, Files: append([]string{}, s.Problem.Files...)}
 	}
 	return state
 }
@@ -118,6 +168,7 @@ func toCommits(s branch.State, commits []branch.Commit) []apiv1.BranchCommit {
 		list[i] = apiv1.BranchCommit{
 			SHA: commit.SHA, CommitMessage: apiv1.CommitMessage(commit.Message), Author: commit.AuthorName,
 			Ours: s.IsOurs(commit), Ahead: slices.Contains(s.AheadOfOrigin, commit.SHA), Files: toFiles(commit.Files),
+			OlderVersion: slices.Contains(s.OlderVersions, commit.SHA),
 		}
 	}
 	return list

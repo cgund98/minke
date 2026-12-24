@@ -23,7 +23,9 @@ test('sends feedback to Claude, then squashes and force pushes from the keyboard
   await sidebar(page).getByRole('button', { name: 'Send 1 to Claude' }).click()
 
   const chat = page.getByRole('main', { name: 'Conversation' })
-  await expect(chat.getByRole('region', { name: 'Address this feedback on PR #214' })).toBeVisible()
+  await expect(
+    chat.getByRole('region', { name: 'Address this feedback on review #214' })
+  ).toBeVisible()
   await expect(chat).toContainText('25 tests pass.', { timeout: 10_000 })
 
   await strip(page).getByRole('button', { name: 'Commit', exact: true }).focus()
@@ -32,12 +34,12 @@ test('sends feedback to Claude, then squashes and force pushes from the keyboard
   await expect(sidebar(page).getByRole('button', { name: 'Squash and force push' })).toBeFocused()
   await page.keyboard.press('Enter')
 
-  await expect(sidebar(page).getByRole('button', { name: /^PR #214/ })).toBeVisible()
+  await expect(sidebar(page).getByRole('button', { name: /^Review #214/ })).toBeVisible()
   await expect(
     sidebar(page).getByRole('list', { name: 'Commits on origin' }).getByRole('button')
   ).toHaveCount(1)
   // The other comment still waits.
-  await expect(strip(page)).toContainText('1 new comment on PR #214')
+  await expect(strip(page)).toContainText('1 new comment on review #214')
 })
 
 test("a refused push keeps the other person's commit", async ({ page }) => {

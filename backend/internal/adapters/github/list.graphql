@@ -1,0 +1,17 @@
+fragment listed on PullRequest {
+  number
+  title
+  url
+  isDraft
+  state
+  isCrossRepository
+  baseRefName
+  baseRef { target { oid } }
+  headRefOid
+  updatedAt
+  reviewDecision
+  mergeable
+  mergeStateStatus
+  reviewThreads(first: 100) { nodes { isResolved } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}

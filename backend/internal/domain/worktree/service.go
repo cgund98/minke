@@ -266,6 +266,16 @@ func (s *Service) Check(ctx context.Context, sessionID string) (Worktree, Status
 	return w, status, err
 }
 
+// LastKnown returns what is stored and was last found out, without asking Git. The
+// worktree may be gone since a few seconds.
+func (s *Service) LastKnown(ctx context.Context, sessionID string) (Worktree, Status, error) {
+	w, err := s.repository.GetByID(ctx, sessionID)
+	if err != nil {
+		return Worktree{}, Status{}, err
+	}
+	return w, s.Overview(w).Status, nil
+}
+
 // inspect finds the status of a worktree, and tells everybody when it is new.
 func (s *Service) inspect(ctx context.Context, w Worktree) (Status, error) {
 	if w.State != StateCreated {

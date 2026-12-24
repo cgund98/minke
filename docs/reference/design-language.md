@@ -141,7 +141,7 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 | Window | Shows |
 | --- | --- |
 | Changes | The diff of the whole branch, of what is not committed, or of one commit |
-| Files | The worktree as a tree. A file opens in a window of its own, with marks where it changed |
+| Files | The worktree as a tree. A [file](files.md) opens in a window of its own and follows the disk. In the sample data, marks show where it changed |
 | Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
 | Terminal | A shell in the sandbox |
 | Pull request | Checks, reviews, and comments to pick and send to Claude |

@@ -39,4 +39,7 @@ function split(text: string, pattern: RegExp): Token[] {
   return tokens
 }
 
-export const languageOf = (path: string): string => path.split('.').pop() ?? ''
+export function languageOf(path: string): string {
+  const extension = path.split('.').pop()!.toLowerCase()
+  return extension === 'markdown' ? 'md' : extension
+}

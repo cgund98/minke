@@ -330,6 +330,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List one folder of a worktree */
+        get: operations["get-folder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/files/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a file of a worktree. One that is missing is an answer too */
+        get: operations["get-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{sessionId}/messages/release": {
         parameters: {
             query?: never;
@@ -972,6 +1006,16 @@ export interface components {
             line?: number;
             text: string;
         };
+        FolderContent: {
+            /** @description Folders first, then by name */
+            entries: components["schemas"]["FolderEntry"][];
+            /** @description There are more than are listed */
+            truncated: boolean;
+        };
+        FolderEntry: {
+            isFolder: boolean;
+            name: string;
+        };
         Health: {
             /**
              * @description Always ok when the API can answer
@@ -1153,6 +1197,16 @@ export interface components {
             nothingLeft?: boolean;
             /** @description Missing until the branch was read */
             summary?: components["schemas"]["BranchSummary"];
+        };
+        WorktreeFile: {
+            /** @enum {string} */
+            kind: "text" | "binary" | "too_large" | "missing" | "unreadable";
+            /** @description Only for unreadable. A sentence for people */
+            reason?: string;
+            /** @description Only for text. Bytes that are not UTF-8 are replaced */
+            text?: string;
+            /** @description Changes when anything else in here does. Send it as unless */
+            version: string;
         };
         WorktreeStatus: {
             /** @enum {string} */
@@ -1933,6 +1987,110 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-folder": {
+        parameters: {
+            query?: {
+                /** @description From the top of the worktree. Leave it out for the top itself */
+                folder?: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderContent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-file": {
+        parameters: {
+            query: {
+                /** @description From the top of the worktree */
+                path: string;
+                /** @description The version that the client has. If it is still the same, the answer is 204 */
+                unless?: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorktreeFile"];
+                };
+            };
+            /** @description The client has this version */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

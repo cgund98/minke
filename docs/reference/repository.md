@@ -29,6 +29,7 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `session/` | Sessions: work in a project, with a sandbox and an agent |
 | `worktree/` | The sessions' [worktrees](worktrees.md), and who may work in one |
 | `branch/` | What is on their [branches](branches.md), and the steps on them |
+| `worktreefiles/` | The [files](files.md) in them, to look at |
 | `sandbox/` | The [sandbox engine](sandbox.md) |
 | `chat/` | What people do in the chats with the [agents](agent-runner.md) |
 | `agent/` | The [agent runner](agent-runner.md) |
@@ -43,8 +44,8 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `hostsandbox/` | The sandbox that restricts nothing |
 | `agentprocess/` | Agent CLIs inside sandboxes. The only package that knows both engines |
 | `sqlite/` | The [database](storage.md), with the repositories in `repo/` |
-| `folders/` | Checks of the user's folders |
-| `git/` | Git: folders, worktrees, and branches |
+| `folders/` | The user's folders: checks, and the files in worktrees |
+| `git/` | Git: folders, worktrees, branches, and ignore rules |
 
 ## Frontend
 
@@ -68,7 +69,7 @@ Screens get their projects and sessions from a `Workspace`, an abstract class in
 
 ## Sample data
 
-With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: pull requests, files, terminals, and sandboxes that isolate. It plays out replies with timers, and forgets everything on a reload.
+With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: pull requests, terminals, and sandboxes that isolate. It plays out replies with timers, and forgets everything on a reload.
 
 Each sample session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace. When the API gets an area, its part of `mock/` goes.
 
@@ -76,7 +77,7 @@ Each sample session holds its own `branch`, `environment`, and `sidebar`, all in
 | --- | --- |
 | `git.ts` | Git on the sample sessions, and pull requests, checks, and reviews. What the buttons say comes from `state/branch-steps.ts`, for live sessions too |
 | `sandbox.ts` | Starting and stopping a container or VM, and its facts |
-| `files.ts` | The worktree's files and what they contain |
+| `files.ts` | The files of the sample worktrees. Live sessions have [real ones](files.md) |
 
 ## Addresses
 

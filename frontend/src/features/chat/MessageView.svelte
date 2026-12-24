@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from '../../components/ui/Icon.svelte'
   import Inline from '../../components/ui/Inline.svelte'
+  import type { FilePlace } from '../../state/file-links'
   import type { Message } from '../../state/types'
   import Prose from '../sidebar/Prose.svelte'
   import Activity from './Activity.svelte'
@@ -11,9 +12,13 @@
     message: Message
     /** What pressing a file does, or nothing if there is nothing to show. */
     linkTo: (path: string) => (() => void) | undefined
+    /** The folder of the worktree, for the files that Claude names in full. */
+    folder?: string
+    /** Opens a file that Claude names. */
+    onfile?: (place: FilePlace) => void
   }
 
-  let { message, linkTo }: Props = $props()
+  let { message, linkTo, folder = '', onfile }: Props = $props()
 </script>
 
 {#if message.kind === 'user'}
@@ -52,7 +57,7 @@
     <div class="agent">
       {#each message.parts as part, index (index)}
         {#if part.kind === 'text'}<p><Inline text={part.text} /></p>
-        {:else if part.kind === 'markdown'}<Prose lines={part.text.split('\n')} inline />
+        {:else if part.kind === 'markdown'}<Prose text={part.text} chatIn={folder} {onfile} />
         {:else if part.kind === 'activity'}<Activity {...part} {linkTo} />
         {:else}
           <ul>

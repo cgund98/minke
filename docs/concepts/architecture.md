@@ -56,5 +56,9 @@ Each client hears of every session, not only of the one it shows. The list of se
 - **Tauri commands and events for product data.** A browser and the tests could not use the same path.
 - **A stream per feature.** Browsers allow only a few connections to one server at a time.
 - **A stream for the chat that is open.** It would send less, but take a second connection, and a third path for the state of the other sessions.
+- **Watching the disk for open files.** It needs a watcher for each worktree, with limits that differ between systems. Reading at most two small files every 2 seconds is cheaper to get right.
+- **`ETag` for unchanged files.** The window calls from another origin, so it would take exceptions for two headers, and the browser's cache would have a say. A version in the query does the same.
+- **Listing the whole worktree at once.** Even a fast answer is megabytes for a large project, again at every refresh.
+- **Asking which paths in a chat exist.** The answer is wrong as soon as the agent writes the file.
 - **Agents that go on without Minke.** They would need a supervisor of their own, and could act with nobody there to see it.
 - **A queue without a limit for each client.** One that stops reading would use more and more memory.

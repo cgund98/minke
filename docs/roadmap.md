@@ -10,13 +10,12 @@ Each step ends in something that runs. Write its spec in `scratch/` first. When 
 | --- | --- |
 | 3. Container, terminal | A sandbox that isolates, a shell in the sidebar, stop, restart. Claude Code works here, signed in through the terminal |
 | 4. Agent pane | What the chat view still lacks: attachments, command output, context usage |
-| 5. Files | The worktree's files in the sidebar |
 | 6. Pull requests | Open, follow, pick feedback, send it to the agent |
 | 7. Settings, errors, release | Popups, signing, updates |
 
-[Projects and sessions](reference/projects.md) work: open a repository, start a session in it, and talk to Claude Code. Every session has a [worktree](reference/worktrees.md) of its own, and the sidebar shows its changes and [its branch](reference/branches.md): commit, fold, squash, undo, and push. Until step 3, the [sandbox restricts nothing](reference/sandbox.md).
+[Projects and sessions](reference/projects.md) work: open a repository, start a session in it, and talk to Claude Code. Every session has a [worktree](reference/worktrees.md) of its own, and the sidebar shows its changes and [its branch](reference/branches.md): commit, fold, squash, undo, and push. It shows the worktree's [files](reference/files.md) too, and paths in the chat open them. Until step 3, the [sandbox restricts nothing](reference/sandbox.md).
 
-The UI for the rest of steps 3 to 6 is built ahead of them, on [sample data](reference/repository.md#sample-data): the choice of a sandbox, pull requests, and the other windows of the sidebar. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below. The same goes for the choice between a container and a VM. In settings, only Colors works.
+The UI for the rest of steps 3, 4, and 6 is built ahead of them, on [sample data](reference/repository.md#sample-data): the choice of a sandbox, pull requests, and the other windows of the sidebar. Those steps connect it to the API. The chat view is there to try, and does not settle the first question below. The same goes for the choice between a container and a VM. In settings, only Colors works.
 
 Still missing: removing a project, shortening a conversation that has become too long, resolving conflicts, bringing in the source branch, and removing the worktrees of archived sessions. In the sample data, "Open in" and "Copy worktree path" do nothing, and the terminal takes a command but does not run it.
 

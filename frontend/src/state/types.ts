@@ -74,6 +74,35 @@ export interface Hunk {
   lines: string[]
 }
 
+/** Lines the session changed, with the lines they replaced. */
+export interface Edit {
+  from: number
+  count: number
+  was: string[]
+}
+
+/** The lines of a file. */
+export interface FileText {
+  lines: string[]
+  /** The number of the first line. */
+  first: number
+  edits: Edit[]
+  /** The sample data has only a part of it. */
+  excerpt: boolean
+}
+
+/** A file or a folder in a tree. A folder has `entries`, once they are known. */
+export interface TreeEntry {
+  path: string
+  name: string
+  isFolder: boolean
+  entries?: TreeEntry[]
+  /** The folder has more than its entries. */
+  truncated?: boolean
+  /** Why its entries are not known. */
+  problem?: string
+}
+
 /** How much changed in one file. */
 export interface FileCount extends Changes {
   path: string

@@ -24,6 +24,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
+	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 )
 
 // App is everything that runs behind the routes.
@@ -101,6 +102,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 				Worktrees: worktrees, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
 			}),
 			Branches: branches,
+			Files:    worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
 		},
 		database: database, worktrees: worktrees, sandboxes: engine, supervisors: supervisors,
 	}

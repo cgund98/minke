@@ -1,9 +1,12 @@
+import { untrack } from 'svelte'
 import type { ApiClient } from '../api/client'
 import type { Schemas } from '../api/events'
 import { answerOf } from '../api/request'
 import { messagesFrom } from './chat-messages'
 import { Draft } from './draft.svelte'
 import { LiveBranch } from './live-branch.svelte'
+import { LiveFile } from './live-file.svelte'
+import { LiveFiles } from './live-files.svelte'
 import { errorOf, worktreeError } from './session-error'
 import { Sidebar } from './sidebar.svelte'
 import { applyChange, mergeRows, type LiveList } from './live-list'
@@ -27,6 +30,13 @@ export class LiveSession implements Session {
   readonly draft = new Draft()
   readonly sidebar = new Sidebar()
   readonly branch: LiveBranch
+  readonly files = new LiveFiles((folder) =>
+    answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/files', {
+        params: { ...this.#params(), query: { folder } }
+      })
+    )
+  )
   info = $state.raw<Schemas['Session']>()!
   /** What the agent does, from the overview. */
   summary = $state.raw<Schemas['SessionSummary']>()
@@ -39,6 +49,9 @@ export class LiveSession implements Session {
   /** Changes that came while the chat was being loaded. */
   #waiting?: Schemas['ChatChangedPayload'][]
   #loads = 0
+  /** The files that have a window. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each file is reactive itself
+  readonly #openFiles = new Map<string, LiveFile>()
   /** A message that may have arrived although sending it failed. */
   #unsure?: { id: string; text: string }
   readonly #host: Host
@@ -262,6 +275,23 @@ export class LiveSession implements Session {
   /** Reads the branch again, if there is one to read. */
   readBranch(): void {
     if (this.worktree.condition === 'ready') void this.branch.load()
+  }
+
+  /** A file of the worktree. What was read of it is kept as long as it has a window. */
+  file(path: string): LiveFile {
+    const known = this.#openFiles.get(path)
+    if (known) return known
+    for (const other of this.#openFiles.keys())
+      if (!untrack(() => this.sidebar.paneOf(`file:${other}`))) this.#openFiles.delete(other)
+    const file = new LiveFile((unless) =>
+      answerOf(
+        this.#host.client.GET('/api/v1/sessions/{sessionId}/files/content', {
+          params: { ...this.#params(), query: { path, unless } }
+        })
+      )
+    )
+    this.#openFiles.set(path, file)
+    return file
   }
 
   /**

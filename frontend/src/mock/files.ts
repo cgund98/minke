@@ -1,8 +1,6 @@
 // Stands in for reading a worktree. Only HAR-142 has files.
-import type { FileChange, SampleSession } from '../state/types'
+import type { Edit, FileChange, FileText, SampleSession, TreeEntry } from '../state/types'
 import { SOURCES } from './sources'
-
-export type Entry = { path: string; name: string; entries?: Entry[] }
 
 const PATHS = [
   'docs/webhooks.md',
@@ -24,26 +22,21 @@ function pathsOf(session: SampleSession): string[] {
 }
 
 /** Folders first, then by name. Nothing when the session has no sample files. */
-export function treeOf(session: SampleSession): Entry[] {
+export function treeOf(session: SampleSession): TreeEntry[] {
   return within(pathsOf(session), '')
 }
 
-function within(paths: string[], at: string): Entry[] {
+function within(paths: string[], at: string): TreeEntry[] {
   const names = [...new Set(paths.map((path) => path.slice(at.length).split('/')[0]!))]
   return names
-    .map((name): Entry => {
+    .map((name): TreeEntry => {
       const path = at + name
       const inside = paths.filter((each) => each.startsWith(`${path}/`))
-      return inside.length ? { path, name, entries: within(inside, `${path}/`) } : { path, name }
+      return inside.length
+        ? { path, name, isFolder: true, entries: within(inside, `${path}/`) }
+        : { path, name, isFolder: false }
     })
-    .sort((a, b) => Number(!a.entries) - Number(!b.entries) || a.name.localeCompare(b.name))
-}
-
-/** Lines the session changed, with the lines they replaced. */
-export interface Edit {
-  from: number
-  count: number
-  was: string[]
+    .sort((a, b) => Number(b.isFolder) - Number(a.isFolder) || a.name.localeCompare(b.name))
 }
 
 export type FileView =
@@ -51,14 +44,7 @@ export type FileView =
   | { kind: 'missing' }
   /** In the worktree, but not in the sample data. */
   | { kind: 'unknown' }
-  | {
-      kind: 'text'
-      lines: string[]
-      /** The number of the first line. */
-      first: number
-      edits: Edit[]
-      excerpt: boolean
-    }
+  | ({ kind: 'text' } & FileText)
 
 export function readFile(session: SampleSession, path: string): FileView {
   const change = session.branch.all.find((file) => file.path === path)

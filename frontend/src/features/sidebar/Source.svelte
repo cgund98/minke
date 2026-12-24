@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity'
-  import type { Edit } from '../../mock/files'
+  import type { Edit } from '../../state/types'
   import Highlighted from './Highlighted.svelte'
   import { languageOf } from './syntax'
 

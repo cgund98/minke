@@ -6,10 +6,10 @@
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
   import Branch from './Branch.svelte'
   import Environment from './Environment.svelte'
-  import Files from './Files.svelte'
-  import FileWindow from './FileWindow.svelte'
   import PullRequest from './PullRequest.svelte'
   import SampleChanges from './SampleChanges.svelte'
+  import SampleFiles from './SampleFiles.svelte'
+  import SampleFileWindow from './SampleFileWindow.svelte'
   import Sidebar from './Sidebar.svelte'
   import Terminal from './Terminal.svelte'
   import type { Offer } from './windows'
@@ -49,9 +49,9 @@
 
 <Sidebar sidebar={session.sidebar} {offers} {size} {onclose}>
   {#snippet view(id)}
-    {#if isFile(id)}<FileWindow {session} path={pathOf(id)} />
+    {#if isFile(id)}<SampleFileWindow {session} path={pathOf(id)} />
     {:else if id === 'changes'}<SampleChanges {session} />
-    {:else if id === 'files'}<Files {session} />
+    {:else if id === 'files'}<SampleFiles {session} />
     {:else if id === 'branch'}
       <Branch branch={session.branch} sidebar={session.sidebar} git={workspace.gitOf(session)} />
     {:else if id === 'terminal'}<Terminal {session} />

@@ -35,16 +35,23 @@ func (r AgentRepository) ListSessionIDs(ctx context.Context) ([]string, error) {
 // GetBySessionID returns what is known about a session's agent, or agent.ErrNoSession.
 func (r AgentRepository) GetBySessionID(ctx context.Context, id string) (stored agent.StoredSession, err error) {
 	var lastActive int64
+	var contextUsage string
 	row := r.database.Connection(ctx).QueryRowContext(ctx, `
 		SELECT coalesce(conversation_id, ''), coalesce(model, ''), coalesce(effort, ''), coalesce(hold_reason, ''), coalesce(run_id, ''),
-			coalesce(last_active_at, created_at)
+			coalesce(context_usage, ''), coalesce(last_active_at, created_at)
 		FROM sessions LEFT JOIN agent_sessions ON session_id = id WHERE id = ?`, id)
-	err = row.Scan(&stored.ConversationID, &stored.ModelAndEffort.Model, &stored.ModelAndEffort.Effort, &stored.HoldReason, &stored.RunID, &lastActive)
+	err = row.Scan(&stored.ConversationID, &stored.ModelAndEffort.Model, &stored.ModelAndEffort.Effort, &stored.HoldReason, &stored.RunID,
+		&contextUsage, &lastActive)
 	if errors.Is(err, sql.ErrNoRows) {
 		return stored, agent.ErrNoSession
 	}
 	if err != nil {
 		return stored, err
+	}
+	var usage agent.ContextUsage
+	// One that cannot be read is not known. The agent says it again, so it must not stop Minke.
+	if json.Unmarshal([]byte(contextUsage), &usage) == nil && usage.Limit > 0 {
+		stored.ContextUsage = &usage
 	}
 	stored.LastActiveAt = time.UnixMilli(lastActive).UTC()
 	stored.AllowedCalls, err = query(ctx, r.database, scanText, "SELECT call_hash FROM session_allowed_calls WHERE session_id = ?", id)
@@ -77,9 +84,14 @@ func (r AgentRepository) updateColumns(ctx context.Context, id string, columns [
 	return err
 }
 
-// UpdateConversationID stores the CLI's ID of the conversation.
+// UpdateConversationID stores the CLI's ID of the conversation. What filled the context of
+// another one is forgotten.
 func (r AgentRepository) UpdateConversationID(ctx context.Context, id string, conversation agent.ConversationID) error {
-	return r.updateColumns(ctx, id, []string{"conversation_id"}, string(conversation))
+	_, err := r.database.Connection(ctx).ExecContext(ctx, `
+		INSERT INTO agent_sessions (session_id, conversation_id) VALUES (?, ?)
+		ON CONFLICT (session_id) DO UPDATE SET conversation_id = excluded.conversation_id,
+			context_usage = CASE conversation_id WHEN excluded.conversation_id THEN context_usage ELSE '' END`, id, string(conversation))
+	return err
 }
 
 // UpdateRunID stores the ID of the process that is about to start, or that none runs.
@@ -100,6 +112,15 @@ func (r AgentRepository) UpdateHoldReason(ctx context.Context, id string, reason
 // UpdateModelAndEffort stores the choice for the session.
 func (r AgentRepository) UpdateModelAndEffort(ctx context.Context, id string, m agent.ModelAndEffort) error {
 	return r.updateColumns(ctx, id, []string{"model", "effort"}, m.Model, m.Effort)
+}
+
+// UpdateContextUsage stores what fills the model's context.
+func (r AgentRepository) UpdateContextUsage(ctx context.Context, id string, usage agent.ContextUsage) error {
+	value, err := json.Marshal(usage)
+	if err != nil {
+		return err
+	}
+	return r.updateColumns(ctx, id, []string{"context_usage"}, string(value))
 }
 
 // AddAllowedCall remembers a call that was allowed for the session.

@@ -273,12 +273,16 @@ type Model struct {
 	Older       bool // There is a newer one of its kind.
 }
 
-// ContextUsagePart is one category of what fills the model's context.
+// ContextUsage is what fills the model's context.
+type ContextUsage struct {
+	Limit int                `json:"limit"` // In tokens.
+	Parts []ContextUsagePart `json:"parts"` // All that is used, and nothing else.
+}
+
+// ContextUsagePart is one category of a ContextUsage.
 type ContextUsagePart struct {
-	ID     string
-	Name   string
-	Tokens int
-	Kind   string // used, buffer, or free
+	Name   string `json:"name"`
+	Tokens int    `json:"tokens"`
 }
 
 // TurnEnd is how a turn ended.
@@ -322,7 +326,6 @@ var (
 	ErrOutboxFull        = errors.New("too many messages are waiting")
 	ErrMessageNotWaiting = errors.New("the message is not waiting")
 	ErrRequestGone       = errors.New("the agent no longer waits for this answer")
-	ErrAgentNotIdle      = errors.New("the agent is not running, or is busy")
 	ErrNoEntry           = errors.New("no such entry")
 	ErrNoIssue           = errors.New("no such issue")
 )

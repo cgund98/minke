@@ -217,6 +217,8 @@ func TestAgents(t *testing.T) {
 	require.NoError(t, repository.UpdateModelAndEffort(ctx, "s1", agent.ModelAndEffort{Model: "opus", Effort: "low"}))
 	require.NoError(t, repository.AddAllowedCall(ctx, "s1", "h"))
 	require.NoError(t, repository.AddAllowedCall(ctx, "s1", "h"))
+	usage := agent.ContextUsage{Limit: 200, Parts: []agent.ContextUsagePart{{Name: "Messages", Tokens: 5}}}
+	require.NoError(t, repository.UpdateContextUsage(ctx, "s1", usage))
 	require.NoError(t, repository.AddToOutbox(ctx, "s1", first))
 	require.NoError(t, repository.AddToOutbox(ctx, "s1", first), "again changes nothing")
 	require.NoError(t, repository.AddToOutbox(ctx, "s1", second))
@@ -227,11 +229,27 @@ func TestAgents(t *testing.T) {
 	repository = NewAgentRepository(d)
 	want := agent.StoredSession{
 		ConversationID: "c", HoldReason: agent.HoldStopped, ModelAndEffort: agent.ModelAndEffort{Model: "opus", Effort: "low"}, RunID: "r",
-		LastActiveAt: lastActive, AllowedCalls: []string{"h"}, Outbox: []agent.OutboxMessage{{Message: first, FailureReason: "why"}, {Message: second}},
+		ContextUsage: &usage, LastActiveAt: lastActive, AllowedCalls: []string{"h"}, Outbox: []agent.OutboxMessage{{Message: first, FailureReason: "why"}, {Message: second}},
 	}
 	stored, err = repository.GetBySessionID(ctx, "s1")
 	require.NoError(t, err)
 	assert.Equal(t, want, stored)
+
+	require.NoError(t, repository.UpdateConversationID(ctx, "s1", "c"))
+	stored, err = repository.GetBySessionID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, &usage, stored.ContextUsage, "it is the same conversation")
+	require.NoError(t, repository.UpdateConversationID(ctx, "s1", "c2"))
+	stored, err = repository.GetBySessionID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Nil(t, stored.ContextUsage, "it was of another conversation")
+	for _, damaged := range []string{"{", `{"limit":"x"}`, "{}"} {
+		_, err = d.Connection(ctx).ExecContext(ctx, "UPDATE agent_sessions SET context_usage = ?", damaged)
+		require.NoError(t, err)
+		stored, err = repository.GetBySessionID(ctx, "s1")
+		require.NoError(t, err)
+		assert.Nil(t, stored.ContextUsage, damaged)
+	}
 
 	require.NoError(t, repository.ClearMessageFailures(ctx, "s1"))
 	require.NoError(t, repository.RemoveFromOutbox(ctx, "m1"))

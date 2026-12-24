@@ -468,23 +468,15 @@ func (a *running) SetModelAndEffort(ctx context.Context, m agent.ModelAndEffort)
 	return nil
 }
 
-func (a *running) ContextUsage(ctx context.Context) ([]agent.ContextUsagePart, error) {
-	var usage struct {
-		Categories []struct {
-			ID     string `json:"id"`
-			Name   string `json:"name"`
-			Tokens int    `json:"tokens"`
-			Kind   string `json:"kind"`
-		} `json:"categories"`
+// ContextUsage also works during a turn: the CLI answers between two steps.
+func (a *running) ContextUsage(ctx context.Context) (agent.ContextUsage, error) {
+	var answer contextUsage
+	// A summary is an estimate. Without it, the CLI has the API count each category.
+	request := map[string]any{"subtype": "get_context_usage", "detail": "summary"}
+	if err := a.control(ctx, request, &answer); err != nil {
+		return agent.ContextUsage{}, fmt.Errorf("asking the CLI for its context: %w", err)
 	}
-	if err := a.control(ctx, map[string]any{"subtype": "get_context_usage"}, &usage); err != nil {
-		return nil, fmt.Errorf("asking the CLI for its context: %w", err)
-	}
-	parts := make([]agent.ContextUsagePart, len(usage.Categories))
-	for i, c := range usage.Categories {
-		parts[i] = agent.ContextUsagePart{ID: c.ID, Name: c.Name, Tokens: c.Tokens, Kind: c.Kind}
-	}
-	return parts, nil
+	return answer.parts()
 }
 
 // Stop ends the turn, so that the transcript says so, and closes the input, on

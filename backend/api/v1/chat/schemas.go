@@ -121,7 +121,21 @@ type ChatHead struct {
 	CanContinue bool          `json:"canContinue,omitempty" doc:"A turn was cut and can go on"`
 	Model       string        `json:"model,omitempty" doc:"Missing: the agent's own choice"`
 	Effort      string        `json:"effort,omitempty" doc:"Missing: the agent's own choice"`
-	OlderCursor string        `json:"olderCursor,omitempty" doc:"Where the page before the first row ends"`
+	// ContextUsage outlives the agent that said it.
+	ContextUsage *ContextUsage `json:"contextUsage,omitempty" doc:"What the agent said last. Missing: it has not said it yet"`
+	OlderCursor  string        `json:"olderCursor,omitempty" doc:"Where the page before the first row ends"`
+}
+
+// ContextUsage is what fills the context of the model.
+type ContextUsage struct {
+	Limit int                `json:"limit" doc:"How many tokens have room"`
+	Parts []ContextUsagePart `json:"parts" nullable:"false" doc:"All that is used. The rest is free"`
+}
+
+// ContextUsagePart is one category.
+type ContextUsagePart struct {
+	Name   string `json:"name"`
+	Tokens int    `json:"tokens"`
 }
 
 // ChatRequest is a request for approval, or a question.
@@ -334,23 +348,6 @@ type AgentInput struct {
 	sessions.SessionInput
 	Body AgentChoice
 }
-
-// ContextUsage is what fills the context of the model.
-type ContextUsage struct {
-	Parts []ContextUsagePart `json:"parts" nullable:"false"`
-}
-
-// ContextUsagePart is one category.
-type ContextUsagePart struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Tokens int    `json:"tokens"`
-	Kind   string `json:"kind" doc:"used, buffer, or free"`
-}
-
-// ContextUsageOutput is the response of
-// GET /api/v1/sessions/{sessionId}/context-usage.
-type ContextUsageOutput struct{ Body ContextUsage }
 
 // SearchInput is the request of GET /api/v1/search.
 type SearchInput struct {

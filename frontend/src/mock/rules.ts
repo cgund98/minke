@@ -2,7 +2,7 @@
 // what search finds. Product rules do not belong in the UI, so this folder goes when the API has
 // everything that the sample data shows.
 import { statusOf, terms } from '../state/status'
-import type { Model, ModelChoice, SampleSession } from '../state/types'
+import type { ContextUsage, Model, ModelChoice, SampleSession } from '../state/types'
 
 const EFFORTS = ['Low', 'Medium', 'High', 'Extra high', 'Max']
 const NEWEST = ['Opus 5.6', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5']
@@ -15,13 +15,16 @@ export const MODELS: Model[] = [...NEWEST, ...OLDER].map((name) => ({
 }))
 export const CHOICE: ModelChoice = { model: 'Opus 5.6', effort: 'Medium' }
 
-/** Thousands of tokens. */
-export const CONTEXT_LIMIT = 1000
-export const CONTEXT_FIXED: [string, number][] = [
-  ['Tools', 17],
-  ['System prompt', 4],
-  ['Memory files', 3]
-]
+/** With the thousands of tokens that the conversation holds. The rest is the same in every session. */
+export const contextUsage = (messages: number): ContextUsage => ({
+  limit: 1_000_000,
+  parts: [
+    { name: 'Messages', tokens: messages * 1000 },
+    { name: 'Tools', tokens: 17_000 },
+    { name: 'System prompt', tokens: 4_000 },
+    { name: 'Memory files', tokens: 3_000 }
+  ]
+})
 
 /** Why a worktree cannot have this name, or nothing. */
 export function nameProblem(name: string): string {

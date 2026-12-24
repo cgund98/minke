@@ -71,7 +71,11 @@ func (m *Repository) GetBySessionID(_ context.Context, id string) (stored agent.
 }
 
 func (m *Repository) UpdateConversationID(_ context.Context, id string, c agent.ConversationID) error {
-	return m.change(id, func(s *agent.StoredSession) { s.ConversationID = c })
+	return m.change(id, func(s *agent.StoredSession) {
+		if s.ConversationID != c {
+			s.ConversationID, s.ContextUsage = c, nil
+		}
+	})
 }
 
 func (m *Repository) UpdateRunID(_ context.Context, id, runID string) error {
@@ -88,6 +92,10 @@ func (m *Repository) UpdateHoldReason(_ context.Context, id string, r agent.Hold
 
 func (m *Repository) UpdateModelAndEffort(_ context.Context, id string, c agent.ModelAndEffort) error {
 	return m.change(id, func(s *agent.StoredSession) { s.ModelAndEffort = c })
+}
+
+func (m *Repository) UpdateContextUsage(_ context.Context, id string, usage agent.ContextUsage) error {
+	return m.change(id, func(s *agent.StoredSession) { s.ContextUsage = &usage })
 }
 
 func (m *Repository) AddAllowedCall(_ context.Context, id, hash string) error {
@@ -224,24 +232,31 @@ type CLI struct {
 	Messages   []agent.MessageID // What it was sent.
 	NotesSent  []string          // The note of each, or "".
 	Unfinished bool              // The conversation ends inside a turn.
+	// HidesContext makes ContextUsage return only when its context or the agent ends.
+	HidesContext     bool
+	ContextQuestions int // How often ContextUsage was called.
+	ExtraContext     int // Tokens besides those of the messages.
+	// Conversation is the ID that its next agents say.
+	Conversation agent.ConversationID
 	// KnownModels is what people can choose.
 	KnownModels []agent.Model
 }
 
 // Agent is one that the CLI has started.
 type Agent struct {
-	cli     *CLI
-	Reports chan agent.Event // What it says, as the stream does.
-	once    sync.Once
-	Gone    chan struct{}
-	Answers map[string]agent.Answer
-	Model   agent.ModelAndEffort
-	unread  *agent.Message
+	cli          *CLI
+	conversation agent.ConversationID
+	Reports      chan agent.Event // What it says, as the stream does.
+	once         sync.Once
+	Gone         chan struct{}
+	Answers      map[string]agent.Answer
+	Model        agent.ModelAndEffort
+	unread       *agent.Message
 }
 
 // NewCLI returns a CLI that nobody has used.
 func NewCLI() *CLI {
-	return &CLI{Delivered: map[agent.MessageID]agent.DeliveryStatus{}, saveDelay: 100 * time.Millisecond, Deaths: 1}
+	return &CLI{Delivered: map[agent.MessageID]agent.DeliveryStatus{}, saveDelay: 100 * time.Millisecond, Deaths: 1, Conversation: "c1"}
 }
 
 func (c *CLI) Name() string { return "fake" }
@@ -266,7 +281,7 @@ func (c *CLI) Start(_ context.Context, _ agent.StartOptions) (agent.RunningAgent
 			return nil, errors.New("two agents at a time")
 		}
 	}
-	a := &Agent{cli: c, Reports: make(chan agent.Event, 256), Gone: make(chan struct{}), Answers: map[string]agent.Answer{}}
+	a := &Agent{cli: c, conversation: c.Conversation, Reports: make(chan agent.Event, 256), Gone: make(chan struct{}), Answers: map[string]agent.Answer{}}
 	c.agents = append(c.agents, a)
 	return a, nil
 }
@@ -282,6 +297,13 @@ func (c *CLI) StopLeftoverProcesses(context.Context, string) error {
 	defer c.mu.Unlock()
 	c.Leftovers = false
 	return nil
+}
+
+// Change changes the fields while an agent runs.
+func (c *CLI) Change(f func(c *CLI)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f(c)
 }
 
 func (c *CLI) Agent(t *testing.T) *Agent {
@@ -359,7 +381,7 @@ func (a *Agent) diesAt(point string) bool {
 	return dies
 }
 
-func (a *Agent) ConversationID() agent.ConversationID { return "c1" }
+func (a *Agent) ConversationID() agent.ConversationID { return a.conversation }
 func (a *Agent) Events() <-chan agent.Event           { return a.Reports }
 func (a *Agent) ErrorOutput() string                  { return "EIO: i/o error" }
 
@@ -414,12 +436,32 @@ func (a *Agent) AnswerRequest(_ context.Context, id string, answer agent.Answer)
 }
 
 func (a *Agent) SetModelAndEffort(_ context.Context, m agent.ModelAndEffort) error {
+	a.cli.mu.Lock()
+	defer a.cli.mu.Unlock()
 	a.Model = m
 	return nil
 }
 
-func (a *Agent) ContextUsage(context.Context) ([]agent.ContextUsagePart, error) {
-	return []agent.ContextUsagePart{{Name: "Messages", Tokens: 5}}, nil
+// ContextUsage grows by 10 with each message, unless the CLI hides it. A model that was
+// chosen has twice the limit.
+func (a *Agent) ContextUsage(ctx context.Context) (agent.ContextUsage, error) {
+	a.cli.mu.Lock()
+	a.cli.ContextQuestions++
+	hangs, tokens := a.cli.HidesContext, 10*len(a.cli.Messages)+a.cli.ExtraContext
+	limit := 100
+	if a.Model.Model != "" {
+		limit = 200
+	}
+	a.cli.mu.Unlock()
+	if hangs {
+		select {
+		case <-ctx.Done():
+			return agent.ContextUsage{}, ctx.Err()
+		case <-a.Gone:
+			return agent.ContextUsage{}, errors.New("the agent has ended")
+		}
+	}
+	return agent.ContextUsage{Limit: limit, Parts: []agent.ContextUsagePart{{Name: "Messages", Tokens: tokens}}}, nil
 }
 
 func (a *Agent) Stop(context.Context) error {

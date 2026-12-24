@@ -91,6 +91,8 @@ CREATE TABLE agent_sessions (
   effort          TEXT NOT NULL DEFAULT '',
   hold_reason     TEXT NOT NULL DEFAULT '',
   run_id          TEXT NOT NULL DEFAULT '',
+  -- What filled the model's context when the agent last said so. JSON. Empty: not known.
+  context_usage   TEXT NOT NULL DEFAULT '',
   last_active_at  INTEGER -- When a person last wrote. Null: never.
 ) STRICT;
 

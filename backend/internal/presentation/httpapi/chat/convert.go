@@ -149,6 +149,12 @@ func toHead(h *agent.Head) *apiv1.ChatHead {
 		Problem: toProblem(h.Problem), CanContinue: h.CanContinue, OlderCursor: toCursor(h.Older),
 		Model: h.ModelAndEffort.Model, Effort: h.ModelAndEffort.Effort,
 	}
+	if usage := h.ContextUsage; usage != nil {
+		head.ContextUsage = &apiv1.ContextUsage{Limit: usage.Limit, Parts: make([]apiv1.ContextUsagePart, len(usage.Parts))}
+		for i, part := range usage.Parts {
+			head.ContextUsage.Parts[i] = apiv1.ContextUsagePart(part)
+		}
+	}
 	if h.Retry != nil {
 		head.Retry = &apiv1.ChatRetry{Attempt: h.Retry.Attempt, MaxAttempts: h.Retry.MaxAttempts, At: h.Retry.At.UTC(), Kind: string(h.Retry.Kind)}
 	}

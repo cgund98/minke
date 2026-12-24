@@ -391,13 +391,19 @@ func TestKeepsTheConversationAfterARestart(t *testing.T) {
 	s := startServerIn(t, appPath)
 	s.addSession(t, newRepository(t))
 	w := s.openWindow(t)
+	assert.Nil(t, w.rows["head"].Head.ContextUsage)
 	s.sendMessage(t, "say before")
-	w.untilStatus("idle")
+	w.until(func(head chat.ChatHead) bool { return head.Status == "idle" && head.ContextUsage != nil })
+	usage := &chat.ContextUsage{Limit: 200_000, Parts: []chat.ContextUsagePart{
+		{Name: "Messages", Tokens: 94_000}, {Name: "Tools"}, {Name: "System prompt", Tokens: 4_000}, {Name: "Memory files"},
+	}}
+	assert.Equal(t, usage, w.rows["head"].Head.ContextUsage)
 	s.send(t, `{"event":"shutdown"}`)
 	s.waitForCleanExit(t)
 
 	s = startServerIn(t, appPath)
 	w = s.openWindow(t)
+	assert.Equal(t, usage, w.rows["head"].Head.ContextUsage, "it is known before an agent runs")
 	s.sendMessage(t, "say after")
 	w.untilStatus("idle")
 	want := []string{"> say before", "before", "> say after", "after"}
@@ -466,7 +472,6 @@ func TestRefusesWhatCannotWork(t *testing.T) {
 		{"a huge message", http.MethodPut, message, chat.MessageDraft{Text: strings.Repeat("x", 1<<20)}, http.StatusRequestEntityTooLarge, problems.TypeMessageTooLarge},
 		{"a message that does not wait", http.MethodDelete, message, nil, http.StatusConflict, problems.TypeMessageNotWaiting},
 		{"a request that is gone", http.MethodPut, session + "/requests/x/answer", chat.RequestAnswer{Decision: "deny"}, http.StatusGone, problems.TypeRequestGone},
-		{"the context of no agent", http.MethodGet, session + "/context-usage", nil, http.StatusConflict, problems.TypeAgentNotIdle},
 		{"an unknown row", http.MethodGet, session + "/chat/x", nil, http.StatusNotFound, problems.TypeRowNotFound},
 		{"an unknown call of a subagent", http.MethodGet, session + "/chat/x?inside=y", nil, http.StatusNotFound, problems.TypeRowNotFound},
 		{"calls with no text", http.MethodGet, session + "/calls?text=", nil, http.StatusUnprocessableEntity, ""},

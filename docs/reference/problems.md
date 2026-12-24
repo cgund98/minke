@@ -155,10 +155,6 @@ A type is an identifier. It does not change, also when this page moves.
 
 502. The agent did not write what was asked for, such as a commit message. `detail` says why: it is not installed, not signed in, at a usage limit, or took more than a minute.
 
-### agent-not-idle
-
-409. Only an agent that runs and has no turn can say what fills its context.
-
 ### chat-branch-changed
 
 409. The conversation went on from an earlier point, so the cursor leads nowhere. Get the newest page.

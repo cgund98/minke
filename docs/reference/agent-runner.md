@@ -51,6 +51,18 @@ Not every model knows every effort. When a person changes to one that does not k
 
 "Default model" sends no model, and leaves it to Claude Code's own settings.
 
+## Context usage
+
+The head of a chat has `contextUsage`: how many tokens the model has room for, and what uses them. The UI shows it as a ring beside the model.
+
+- The Supervisor asks the running agent after each turn, and during a turn at most every 5 seconds. Claude Code answers in the middle of a turn too, and it does not become part of the conversation.
+- It asks for a summary, which Claude Code estimates by itself. The full answer would have the API count every category. Once the model has answered, the total is the same, and a single category can differ by about a tenth. Before that, such as right after an agent has resumed a conversation, the messages can be well off for a few seconds.
+- A change of model reaches the agent just before the next message, and it is asked again then. Until that, the ring shows the limit of the model before.
+- The last answer is in the database. So it is there while no agent runs, and no agent starts for it. Until a session's first turn, there is none. A new conversation forgets it, and one that cannot be read counts as not known.
+- When an agent does not answer within 5 seconds, it is asked again 5 seconds later, and after three failures in a row not before the next turn. Nothing waits for it, and the last answer stays.
+- `backend/internal/adapters/claude/context_usage.go` joins Claude Code's categories: "Tools" are its own, those of MCP servers, and the instructions of those servers. A category that Minke does not know, such as "Skills", keeps its name, and is left out while it is empty. Tools that Claude Code has not loaded do not count.
+- What is free includes what Claude Code reserves for shortening the conversation, which begins before the ring is full.
+
 ## Problems and holds
 
 A hold keeps waiting messages from being sent. Sending a message, or `POST .../messages/release`, ends it.
@@ -109,7 +121,7 @@ A row of the chat has the facts of a call that fit on a line, and only the start
 - The command is `claude` on the `PATH`, unless `--claude-command` or `MINKE_CLAUDE_COMMAND` names another. A packaged app started from Finder has a short `PATH`, and may not find it.
 - It uses the user's own configuration folder and sign-in.
 - It keeps the transcript of a subagent beside the conversation's, in `<conversation>/subagents/`, with a file that names the call that started it.
-- It was tried with version 2.1.355.
+- It was tried with version 2.1.357.
 - `--append-system-prompt` tells Claude that it is not in a terminal, and how to [show a picture](files.md#pictures). It is the only thing that Minke adds to the CLI's own instructions.
 
 ## Shutdown
@@ -119,7 +131,7 @@ Stopping the API stops its agents: it interrupts each one, closes its input, wai
 ## Verification
 
 - `backend/internal/domain/agent/decide_test.go` covers the rules. `outbox_test.go`, `conversation_reading_test.go`, `chat_items_test.go`, and `chat_rows_test.go` beside it cover the other functions.
-- `supervisor_service_test.go` and `overview_service_test.go` there, and `backend/internal/domain/chat/service_test.go`, cover whole flows, among them the agent's death at every step. They share the scripted agent in `backend/internal/domain/agent/agenttest/`.
+- `supervisor_service_test.go`, `context_usage_test.go`, and `overview_service_test.go` there, and `backend/internal/domain/chat/service_test.go`, cover whole flows, among them the agent's death at every step. They share the scripted agent in `backend/internal/domain/agent/agenttest/`.
 - `backend/internal/adapters/claude/` has tests for the protocol, the transcripts, and the end of the process, with a scripted CLI.
 - `backend/tests/api/chat_test.go` covers the real API with a scripted CLI: chat, approval, stop, a crash of the CLI, shutdown, a restart, and `kill -9`.
 - `frontend/e2e/` covers the chat on screen, with a fake agent in place of the Claude adapter.

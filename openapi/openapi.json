@@ -582,6 +582,10 @@
             "description": "A turn was cut and can go on",
             "type": "boolean"
           },
+          "contextUsage": {
+            "$ref": "#/components/schemas/ContextUsage",
+            "description": "What the agent said last. Missing: it has not said it yet"
+          },
           "effort": {
             "description": "Missing: the agent's own choice",
             "type": "string"
@@ -1399,7 +1403,13 @@
       "ContextUsage": {
         "additionalProperties": false,
         "properties": {
+          "limit": {
+            "description": "How many tokens have room",
+            "format": "int64",
+            "type": "integer"
+          },
           "parts": {
+            "description": "All that is used. The rest is free",
             "items": {
               "$ref": "#/components/schemas/ContextUsagePart"
             },
@@ -1407,6 +1417,7 @@
           }
         },
         "required": [
+          "limit",
           "parts"
         ],
         "type": "object"
@@ -1414,13 +1425,6 @@
       "ContextUsagePart": {
         "additionalProperties": false,
         "properties": {
-          "id": {
-            "type": "string"
-          },
-          "kind": {
-            "description": "used, buffer, or free",
-            "type": "string"
-          },
           "name": {
             "type": "string"
           },
@@ -1430,10 +1434,8 @@
           }
         },
         "required": [
-          "id",
           "name",
-          "tokens",
-          "kind"
+          "tokens"
         ],
         "type": "object"
       },
@@ -5693,50 +5695,6 @@
         "summary": "Try again to point the code review at the source branch",
         "tags": [
           "Code reviews"
-        ]
-      }
-    },
-    "/api/v1/sessions/{sessionId}/context-usage": {
-      "get": {
-        "operationId": "get-context-usage",
-        "parameters": [
-          {
-            "description": "Chosen by whoever adds the session",
-            "in": "path",
-            "name": "sessionId",
-            "required": true,
-            "schema": {
-              "description": "Chosen by whoever adds the session",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ContextUsage"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Ask an idle agent what fills its context",
-        "tags": [
-          "Chat"
         ]
       }
     },

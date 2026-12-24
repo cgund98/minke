@@ -3,7 +3,7 @@
   import Icon from '../../components/ui/Icon.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
   import type { Draft } from '../../state/draft.svelte'
-  import type { Model, ModelChoice } from '../../state/types'
+  import type { ContextUsage as Usage, Model, ModelChoice } from '../../state/types'
   import ContextUsage from './ContextUsage.svelte'
   import { handedFiles } from './handed-files'
   import DraftFiles from './DraftFiles.svelte'
@@ -21,8 +21,8 @@
     action?: string
     /** Starts with room for several lines. */
     tall?: boolean
-    /** Thousands of tokens the conversation holds. Without it there is no context usage. */
-    tokens?: number
+    /** What fills the context. Without it there is no ring. */
+    usage?: Usage
     onsend: () => void
     /** Floats above the message box, tucked behind its top edge. It takes no room of its own. */
     strip?: Snippet
@@ -37,7 +37,7 @@
     onchoice = (next) => (draft.choice = next),
     action = 'Send message',
     tall = false,
-    tokens,
+    usage,
     onsend,
     strip,
     covered = $bindable(0)
@@ -118,7 +118,7 @@
     <IconButton icon="attach" label="Attach files" onclick={() => picker?.click()} />
     <div class="right">
       {#if models.length}<ModelMenu {models} {choice} onchange={onchoice} />{/if}
-      {#if tokens !== undefined}<ContextUsage messages={tokens} />{/if}
+      {#if usage}<ContextUsage {usage} />{/if}
     </div>
   </div>
 </div>

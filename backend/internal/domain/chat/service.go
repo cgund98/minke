@@ -14,9 +14,6 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/keyedlocks"
 )
 
-// contextUsageTimeout is how long an agent may take to say what fills its context.
-const contextUsageTimeout = 5 * time.Second
-
 // Attachments is the attachment.Service.
 type Attachments interface {
 	Send(sessionID string, ids []string) ([]attachment.Attachment, error)
@@ -243,19 +240,4 @@ func (s *Service) SetModelAndEffort(ctx context.Context, id string, model, effor
 		supervisor.SetModelAndEffort(chosen)
 		return nil
 	})
-}
-
-// ContextUsage asks an idle agent what fills its context.
-func (s *Service) ContextUsage(ctx context.Context, id string) ([]agent.ContextUsagePart, error) {
-	var running agent.RunningAgent
-	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) (err error) {
-		running, err = supervisor.IdleAgent()
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, contextUsageTimeout)
-	defer cancel()
-	return running.ContextUsage(ctx)
 }

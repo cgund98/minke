@@ -58,7 +58,6 @@ var known = []struct {
 	{agent.ErrNotInstalled, http.StatusBadGateway, apiv1.TypeAgentGaveNoAnswer, "Agent gave no answer"},
 	{agent.ErrSandboxStopped, http.StatusConflict, apiv1.TypeSandboxCommandReplaced, "Sandbox got a later command"},
 	{agent.ErrSandboxUnavailable, http.StatusServiceUnavailable, apiv1.TypeSandboxUnavailable, "Sandboxes are unavailable"},
-	{agent.ErrAgentNotIdle, http.StatusConflict, apiv1.TypeAgentNotIdle, "Agent is not idle"},
 	{agent.ErrBranchChanged, http.StatusConflict, apiv1.TypeChatBranchChanged, "Chat went on from an earlier point"},
 	{sandbox.ErrDeleting, http.StatusConflict, apiv1.TypeSandboxDeleting, "Sandbox is being deleted"},
 	{sandbox.ErrReplaced, http.StatusConflict, apiv1.TypeSandboxCommandReplaced, "Sandbox got a later command"},

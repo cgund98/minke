@@ -1,6 +1,7 @@
 // What the UI knows about projects and sessions. Where the API has an area, its generated types
 // are the source. The rest is the shape of the sample data.
 
+import type { Schemas } from '../api/events'
 import type { Branch } from './branch.svelte'
 import type { CallGroup } from './calls'
 import type { Draft } from './draft.svelte'
@@ -213,6 +214,9 @@ export type Message =
   | { kind: 'agent'; parts: AgentPart[] }
   /** Something the person did that is not a message, such as allowing a command. */
   | { kind: 'record'; text: string; code?: string }
+
+/** What fills the context of the model, in tokens. */
+export type ContextUsage = Schemas['ContextUsage']
 
 export interface Model {
   id: string

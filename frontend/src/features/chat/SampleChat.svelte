@@ -6,6 +6,7 @@
   import type { WindowId } from '../../state/sidebar.svelte'
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
+  import { contextUsage } from '../../mock/rules'
   import { SAMPLE_APPS } from '../../mock/sandbox'
   import OpenInItems from '../open-in/OpenInItems.svelte'
   import Composer from '../composer/Composer.svelte'
@@ -114,7 +115,7 @@
       bind:covered
       draft={session.draft}
       models={workspace.models}
-      tokens={session.tokens}
+      usage={contextUsage(session.tokens)}
       onsend={() => workspace.send(session)}
       bind:this={composer}
     >

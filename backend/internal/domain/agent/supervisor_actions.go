@@ -160,6 +160,7 @@ func (s *Supervisor) prepare(action Action) func(context.Context) func() {
 					return
 				}
 				s.observed.Model = model
+				s.askContextAt, s.contextFailures = wallClock(), 0 // Another model can have another limit.
 			}
 		}
 
@@ -229,6 +230,7 @@ func (s *Supervisor) startAgent() func(context.Context) func() {
 			if started.ConversationID() != conversation {
 				s.conversationID, s.history = started.ConversationID(), s.runtime.NewHistory(id, started.ConversationID())
 				s.page, s.agentStartedAt = HistoryPage{}, -1
+				s.contextUsage = nil
 			}
 			if saveErr != nil { // Its messages could not be found again.
 				s.agentNotStarted(saveErr)

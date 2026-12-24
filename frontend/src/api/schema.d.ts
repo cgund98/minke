@@ -576,23 +576,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/sessions/{sessionId}/context-usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Ask an idle agent what fills its context */
-        get: operations["get-context-usage"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/sessions/{sessionId}/files": {
         parameters: {
             query?: never;
@@ -1018,6 +1001,8 @@ export interface components {
             activity?: string;
             /** @description A turn was cut and can go on */
             canContinue?: boolean;
+            /** @description What the agent said last. Missing: it has not said it yet */
+            contextUsage?: components["schemas"]["ContextUsage"];
             /** @description Missing: the agent's own choice */
             effort?: string;
             /**
@@ -1329,12 +1314,15 @@ export interface components {
             subject: string;
         };
         ContextUsage: {
+            /**
+             * Format: int64
+             * @description How many tokens have room
+             */
+            limit: number;
+            /** @description All that is used. The rest is free */
             parts: components["schemas"]["ContextUsagePart"][];
         };
         ContextUsagePart: {
-            id: string;
-            /** @description used, buffer, or free */
-            kind: string;
             name: string;
             /** Format: int64 */
             tokens: number;
@@ -3537,38 +3525,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CodeReviewState"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "get-context-usage": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Chosen by whoever adds the session */
-                sessionId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ContextUsage"];
                 };
             };
             /** @description Error */

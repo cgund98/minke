@@ -71,8 +71,6 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 		"Answer a request for approval, or a question. The first answer counts"), c.Answer)
 	huma.Register(api, operation("choose-model", http.MethodPatch, "/sessions/{sessionId}/agent",
 		"Choose the model and effort from the next message on"), c.ChooseModel)
-	huma.Register(api, operation("get-context-usage", http.MethodGet, "/sessions/{sessionId}/context-usage",
-		"Ask an idle agent what fills its context"), c.ContextUsage)
 	huma.Register(api, operation("search-chats", http.MethodGet, "/search", "Search all chats"), c.Search)
 }
 
@@ -203,19 +201,6 @@ func (c *Controller) Answer(ctx context.Context, in *apiv1.AnswerInput) (*struct
 // ChooseModel handles PATCH /api/v1/sessions/{sessionId}/agent.
 func (c *Controller) ChooseModel(ctx context.Context, in *apiv1.AgentInput) (*struct{}, error) {
 	return nil, problems.From(ctx, c.chats.SetModelAndEffort(ctx, in.SessionID, in.Body.Model, in.Body.Effort))
-}
-
-// ContextUsage handles GET /api/v1/sessions/{sessionId}/context-usage.
-func (c *Controller) ContextUsage(ctx context.Context, in *sessions.SessionInput) (*apiv1.ContextUsageOutput, error) {
-	parts, err := c.chats.ContextUsage(ctx, in.SessionID)
-	if err != nil {
-		return nil, problems.From(ctx, err)
-	}
-	usage := apiv1.ContextUsage{Parts: make([]apiv1.ContextUsagePart, len(parts))}
-	for i, part := range parts {
-		usage.Parts[i] = apiv1.ContextUsagePart(part)
-	}
-	return &apiv1.ContextUsageOutput{Body: usage}, nil
 }
 
 // Search handles GET /api/v1/search.

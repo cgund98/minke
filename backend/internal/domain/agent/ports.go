@@ -108,7 +108,8 @@ type RunningAgent interface {
 	InterruptTurn(ctx context.Context) error
 	AnswerRequest(ctx context.Context, requestID string, a Answer) error
 	SetModelAndEffort(ctx context.Context, m ModelAndEffort) error
-	ContextUsage(ctx context.Context) ([]ContextUsagePart, error)
+	// ContextUsage also answers during a turn.
+	ContextUsage(ctx context.Context) (ContextUsage, error)
 	// ErrorOutput is the end of what the CLI wrote to its error output.
 	ErrorOutput() string
 	// Stop lets the CLI save, then ends the whole process tree. It takes about 2
@@ -180,6 +181,8 @@ type StoredSession struct {
 	RunID          string // Set before a process starts, cleared after its end was seen.
 	AllowedCalls   []string
 	Outbox         []OutboxMessage
+	// ContextUsage is what the agent said last. Nil: it has not said it yet.
+	ContextUsage *ContextUsage
 	// LastActiveAt is when a person last wrote, or when the session was added.
 	LastActiveAt time.Time
 }

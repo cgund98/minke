@@ -17,6 +17,8 @@ type Head struct {
 	// CanContinue offers to go on with a turn that was cut.
 	CanContinue    bool
 	ModelAndEffort ModelAndEffort
+	// ContextUsage is as the agent said last. Nil: it has not said it yet.
+	ContextUsage *ContextUsage
 	// Older is where the page before the first row ends. Nil: there is none.
 	Older *PageCursor
 }

@@ -46,10 +46,6 @@ func TestSendRunsATurn(t *testing.T) {
 		assert.Equal(t, agent.StatusIdle, head.Status)
 		assert.False(t, head.CanContinue)
 
-		usage, err := b.ContextUsage(t.Context(), "s1")
-		require.NoError(t, err)
-		assert.Len(t, usage, 1)
-
 		found, err := b.Search(t.Context(), []string{"Hell"}, 10)
 		require.NoError(t, err)
 		require.Len(t, found, 1)

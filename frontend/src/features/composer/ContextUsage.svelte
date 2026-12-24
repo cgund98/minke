@@ -1,13 +1,16 @@
 <script lang="ts">
   import { Popover } from 'bits-ui'
-  import { CONTEXT_FIXED, CONTEXT_LIMIT } from '../../mock/rules'
+  import type { ContextUsage } from '../../state/types'
 
-  /** Thousands of tokens the conversation holds. */
-  let { messages }: { messages: number } = $props()
+  let { usage }: { usage: ContextUsage } = $props()
 
-  const parts = $derived<[string, number][]>([['Messages', messages], ...CONTEXT_FIXED])
-  const used = $derived(parts.reduce((sum, [, size]) => sum + size, 0))
-  const percent = $derived(Math.round((used / CONTEXT_LIMIT) * 100))
+  const used = $derived(usage.parts.reduce((sum, { tokens }) => sum + tokens, 0))
+  const free = $derived(Math.max(0, usage.limit - used))
+  const percent = $derived(Math.min(100, Math.round((used / usage.limit) * 100)))
+
+  const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 0 })
+  /** Such as 94k or 1M. */
+  const short = (tokens: number) => compact.format(tokens).replace('K', 'k')
 </script>
 
 <Popover.Root>
@@ -40,12 +43,16 @@
       aria-label="Context usage"
     >
       <div class="top">
-        <span>Context</span><small>{used}k of 1M tokens</small><b>{percent}%</b>
+        <span>Context</span><small>{short(used)} of {short(usage.limit)} tokens</small><b>
+          {percent}%
+        </b>
       </div>
       <div class="bar" aria-hidden="true"><i style:width="{percent}%"></i></div>
       <ul>
-        {#each parts as [name, size] (name)}<li><span>{name}</span><span>{size}k</span></li>{/each}
-        <li class="free"><span>Free</span><span>{CONTEXT_LIMIT - used}k</span></li>
+        {#each usage.parts as { name, tokens } (name)}
+          <li><span>{name}</span><span>{short(tokens)}</span></li>
+        {/each}
+        <li class="free"><span>Free</span><span>{short(free)}</span></li>
       </ul>
     </Popover.Content>
   </Popover.Portal>
@@ -79,6 +86,7 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
+    font-variant-numeric: tabular-nums;
   }
 
   small {

@@ -40,7 +40,6 @@ const (
 	TypeRequestAlreadyAnswered  = documentation + "request-already-answered"
 	TypeRequestGone             = documentation + "request-gone"
 	TypeAgentGaveNoAnswer       = documentation + "agent-gave-no-answer"
-	TypeAgentNotIdle            = documentation + "agent-not-idle"
 	TypeChatBranchChanged       = documentation + "chat-branch-changed"
 	TypeSandboxDeleting         = documentation + "sandbox-deleting"
 	TypeSandboxCommandReplaced  = documentation + "sandbox-command-replaced"

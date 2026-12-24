@@ -48,6 +48,7 @@ func TestDetailsOpenThePortsOfServers(t *testing.T) {
 		ports := &fakeHostPorts{open: map[int]bool{}}
 		w.hostPorts = ports
 		service := w.start(t)
+		synctest.Wait() // For the first probe. Nothing is measured before the runtime has answered.
 		require.NoError(t, service.Create(t.Context(), "s"))
 		look := func() Details {
 			details, err := service.Details(t.Context(), "s")

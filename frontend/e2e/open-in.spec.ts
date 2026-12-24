@@ -52,9 +52,29 @@ test('opens a file from its menu, while it is there', async ({ page, shell, repo
   await choose(page, 'File actions', 'Zed')
   await expect.poll(() => shell.opened).toEqual([{ app: 'zed', folder, file: 'src/a.ts' }])
 
+  // Finder has an item of its own there.
+  await page.getByRole('button', { name: 'File actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Finder' })).toHaveText(['Show in Finder'])
+  await page.keyboard.press('Escape')
+
   await rm(join(folder, 'src', 'a.ts'))
   await expect(sidebar(page)).toContainText('This file is not in the worktree.')
   await page.getByRole('button', { name: 'File actions' }).click()
   await expect(page.getByRole('menuitem', { name: 'Copy path' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Zed' })).toHaveCount(0)
+})
+
+test('opens a picture from its menu', async ({ page, shell, repository }) => {
+  const { chat } = await startedWith(page, shell, repository, 'say See `docs/dot.png`.')
+  await expectIdle(page, 'first')
+  const folder = worktreeOf(repository)
+  await mkdir(join(folder, 'docs'), { recursive: true })
+  const dot =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  await writeFile(join(folder, 'docs', 'dot.png'), Buffer.from(dot, 'base64'))
+  await chat.getByRole('link', { name: 'docs/dot.png' }).click()
+  await expect(sidebar(page).getByRole('img', { name: 'dot.png' })).toBeVisible()
+
+  await choose(page, 'File actions', 'Zed')
+  await expect.poll(() => shell.opened).toEqual([{ app: 'zed', folder, file: 'docs/dot.png' }])
 })

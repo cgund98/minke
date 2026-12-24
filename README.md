@@ -38,4 +38,4 @@ make dev
 
 ## Documentation
 
-The book is in [docs](docs/index.md). Start with the [roadmap](docs/roadmap.md). Agents start with [AGENTS.md](AGENTS.md).
+Read the book at [cgund98.github.io/minke](https://cgund98.github.io/minke/). Its pages are in [docs](docs/index.md). Start with the [roadmap](docs/roadmap.md). Agents start with [AGENTS.md](AGENTS.md).

@@ -30,6 +30,8 @@ nav = [
     "reference/problems.md",
     "reference/events.md",
     "reference/projects.md",
+    "reference/worktrees.md",
+    "reference/branches.md",
     "reference/agent-runner.md",
     "reference/sandbox.md",
     "reference/storage.md",

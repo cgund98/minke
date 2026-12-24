@@ -5,6 +5,7 @@ package agenttest
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/events"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
 // Bench is one Minke with fakes around it. It runs inside a synctest bubble.
@@ -21,6 +23,8 @@ type Bench struct {
 	Sandbox    *Sandbox
 	CLI        *CLI
 	Events     *events.Bus
+	Turns      *worktree.Turns
+	Notes      *Notes
 	*chat.Service
 	*agent.OverviewService
 	*agent.SupervisorService
@@ -48,10 +52,15 @@ func InBench(t *testing.T, test func(b *Bench)) {
 func (b *Bench) StartMinke() {
 	logger := slog.New(slog.DiscardHandler)
 	b.Events = events.NewBus()
+	b.Turns = worktree.NewTurns()
+	if b.Notes == nil {
+		b.Notes = &Notes{}
+	}
 	b.OverviewService = agent.NewOverviewService(b.Events)
 	b.SupervisorService = agent.NewSupervisorService(agent.SupervisorOptions{
-		Runtime: b.CLI, Repository: b.Repository, Sandbox: b.Sandbox, Overview: b.OverviewService, Chats: chat.NewEventPublisher(b.Events), Logger: logger,
+		Runtime: b.CLI, Repository: b.Repository, Sandbox: b.Sandbox, Turns: b.Turns, Notes: b.Notes, Overview: b.OverviewService, Chats: chat.NewEventPublisher(b.Events), Logger: logger,
 	})
+	b.Turns.WhenEnded(b.Look, func(string) {})
 	b.Service = chat.NewService(chat.Options{
 		Supervisors: b.SupervisorService, Runtime: b.CLI, Repository: b.Repository, Transactions: b.Repository, Logger: logger,
 	})
@@ -123,4 +132,29 @@ func (b *Bench) succeed(err error) {
 	if err != nil {
 		b.T.Fatal(err)
 	}
+}
+
+// Notes is what the agent is to be told about its worktree.
+type Notes struct {
+	mu   sync.Mutex
+	note string
+	// Without is returned for a session that has no worktree.
+}
+
+// Set stores a note.
+func (n *Notes) Set(note string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.note = note
+}
+
+func (n *Notes) Note(context.Context, string) (string, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.note, nil
+}
+
+func (n *Notes) NoteDelivered(context.Context, string) error {
+	n.Set("")
+	return nil
 }

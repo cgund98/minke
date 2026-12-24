@@ -8,7 +8,7 @@ There is one runtime, `backend/internal/adapters/hostsandbox/`. **It restricts n
 
 It gives a session the life cycle of a real sandbox, so that a container or VM can replace it behind the same interface, `sandbox.Runtime`. What it does do:
 
-- Programs start in the folder of the session's [project](projects.md).
+- Programs start in the session's [worktree](worktrees.md).
 - `MINKE_` variables are taken out of their environment.
 - Stopping the sandbox ends every program in it, with what those started.
 
@@ -26,7 +26,7 @@ It finds a program's descendants by a marker in their environment. One that clea
 | `restart` | Stop, then start |
 | `rebuild` | Deletes the sandbox and makes a new one. The folder stays |
 
-The folder belongs to the user. Minke never creates or deletes it. Deleting a session deletes its sandbox.
+The folder is the session's [worktree](worktrees.md). Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session deletes its sandbox.
 
 ## How it recovers
 

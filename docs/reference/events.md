@@ -27,6 +27,7 @@ The browser's `EventSource` cannot send the [token](local-api.md#who-may-call-it
 | `minke.health.v1.checked` | `minke/health` | `api` | At every `GET /api/v1/health` |
 | `minke.overview.v1.changed` | `minke/agent` | `sessions` | When the state of any session changes, or an issue of the whole app |
 | `minke.chat.v1.changed` | `minke/chat` | The session's ID | When a session's [chat](agent-runner.md#the-chat) changes, whether or not a window shows it |
+| `minke.worktree.v1.changed` | `minke/worktree` | The session's ID | When the [condition](worktrees.md#conditions) of a worktree or the summary of its [branch](branches.md) changes |
 | `minke.events.v1.missed` | `minke/events` | `stream` | To one client that read too slowly, before the events that are left |
 
 The UI reads the stream in `frontend/src/state/live-workspace.svelte.ts`, on one connection for all sessions.

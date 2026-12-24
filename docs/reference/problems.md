@@ -57,15 +57,51 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### session-name-taken
 
-409. Another session in the project has this name, perhaps with other capitals.
+409. Another session in the project has this name, perhaps with other capitals, or had it when it was created.
 
 ### session-name-unusable
 
 422. `detail` says what is wrong with the name.
 
+### branch-exists
+
+409. A new session's name is that of a branch, whatever the capitals, or a branch such as `<name>/x` is in its way. `detail` names it.
+
+### base-branch-missing
+
+422. The source branch of a new session is not a local branch with a commit.
+
+### worktree-has-changes
+
+409. Deleting the session would lose something. In `errors`, `files` counts what is not committed, and `commits` what no branch holds.
+
+### worktree-not-ready
+
+409. The [worktree](worktrees.md#conditions) was deleted, replaced, or not created yet. `detail` says which.
+
+### worktree-in-use
+
+409. The agent or a Git step still works in the worktree. Try again when it is done.
+
+### branch-changed
+
+409. The branch or origin is not as `expected` says. Nothing was done. Get the branch again.
+
+### branch-step-impossible
+
+409. The step does not fit the [branch](branches.md), such as a squash of somebody else's commits. `detail` says why. Nothing was done.
+
+### commit-not-found
+
+404. The branch has no such commit, or was never pushed.
+
+### git-refused
+
+409. Git could not read or change the repository. `detail` holds what it said.
+
 ### folder-unusable
 
-422. There is no folder at the path, or it cannot be a [project](projects.md). `detail` says why.
+422. There is no folder at the path, or it cannot be a [project](projects.md) or hold a [worktree](worktrees.md#where-they-are). `detail` says why.
 
 ### repository-elsewhere
 
@@ -90,6 +126,10 @@ A type is an identifier. It does not change, also when this page moves.
 ### request-gone
 
 410. The agent no longer waits for this answer: its turn ended, or it withdrew the request.
+
+### agent-gave-no-answer
+
+502. The agent did not write what was asked for, such as a commit message. `detail` says why: it is not installed, not signed in, at a usage limit, or took more than a minute.
 
 ### agent-not-idle
 

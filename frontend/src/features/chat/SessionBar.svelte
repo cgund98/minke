@@ -10,7 +10,11 @@
     workspace: Workspace
     session: Session
     onarchive: () => void
-    ondelete: () => void
+    ondelete: () => Promise<void> | void
+    /** More would be lost than the dialog has said, so it stays open and says it. */
+    asks?: boolean
+    /** The dialog is about to open. */
+    onasking?: () => void
     /** The first items of the menu: where else to look at the session. */
     places: Snippet
     /** What deleting the session does. */
@@ -19,7 +23,17 @@
     children?: Snippet
   }
 
-  let { workspace, session, onarchive, ondelete, places, consequences, children }: Props = $props()
+  let {
+    workspace,
+    session,
+    onarchive,
+    ondelete,
+    asks = false,
+    onasking,
+    places,
+    consequences,
+    children
+  }: Props = $props()
 
   let more = $state<HTMLButtonElement>()
   let field = $state<HTMLInputElement>()
@@ -38,6 +52,12 @@
     renaming = true
     await tick()
     field?.select()
+  }
+
+  async function remove() {
+    await ondelete()
+    // What else went wrong is in the chat.
+    deleting = asks
   }
 
   async function end(save: boolean, refocus: boolean) {
@@ -107,7 +127,13 @@
           {:else}
             <DropdownMenu.Item class="item" onSelect={onarchive}>Archive session</DropdownMenu.Item>
           {/if}
-          <DropdownMenu.Item class="item danger" onSelect={() => (deleting = true)}>
+          <DropdownMenu.Item
+            class="item danger"
+            onSelect={() => {
+              onasking?.()
+              deleting = true
+            }}
+          >
             Delete session…
           </DropdownMenu.Item>
         </DropdownMenu.Content>
@@ -129,7 +155,7 @@
         <AlertDialog.Cancel>
           {#snippet child({ props })}<Button {...props} kind="second">Cancel</Button>{/snippet}
         </AlertDialog.Cancel>
-        <AlertDialog.Action onclick={ondelete}>
+        <AlertDialog.Action onclick={remove}>
           {#snippet child({ props })}
             <Button {...props} kind="danger">Delete session</Button>
           {/snippet}

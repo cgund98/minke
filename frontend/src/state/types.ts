@@ -66,9 +66,21 @@ export interface FeedbackItem {
   text: string
 }
 
-/** One file in a diff. `lines` is an excerpt, each starting with a space, '+' or '-'. */
-export interface FileChange extends Changes {
+/** A run of lines in a diff, each starting with a space, '+' or '-'. */
+export interface Hunk {
+  /** The number of the first line before the change, and after it. */
+  before: number
+  after: number
+  lines: string[]
+}
+
+/** How much changed in one file. */
+export interface FileCount extends Changes {
   path: string
+}
+
+/** One file in a diff of the sample data. `lines` is an excerpt of it. */
+export interface FileChange extends FileCount {
   /** The number of the first line. */
   from: number
   lines: string[]
@@ -86,7 +98,13 @@ export interface Commit extends CommitMessage {
   by?: string
 }
 
-export type GitProblem = { kind: 'hook'; output: string } | { kind: 'moved'; commit: Commit }
+export type GitProblem =
+  /** A hook stopped the commit, or the push. */
+  | { kind: 'hook'; output: string; push?: boolean }
+  /** Someone else has pushed. `conflict` says why their commits could not be brought in. */
+  | { kind: 'moved'; commits: Commit[]; conflict?: string }
+  /** Git or origin refused. The person can go on as before. */
+  | { kind: 'failed'; message: string; output?: string }
 
 /** Feedback on a pull request. */
 export interface PullItem extends FeedbackItem {

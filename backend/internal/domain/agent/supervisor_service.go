@@ -36,6 +36,8 @@ type SupervisorOptions struct {
 	Runtime    Runtime
 	Repository Repository
 	Sandbox    SessionSandbox
+	Turns      WorktreeTurns
+	Notes      WorktreeNotes
 	Overview   *OverviewService
 	Chats      ChatPublisher
 	Logger     *slog.Logger
@@ -47,6 +49,7 @@ func NewSupervisorService(opts SupervisorOptions) *SupervisorService {
 	s := &SupervisorService{
 		dependencies: supervisorDependencies{
 			runtime: opts.Runtime, repository: opts.Repository, sandbox: opts.Sandbox,
+			turns: opts.Turns, notes: opts.Notes,
 			overview: opts.Overview, models: &offeredModels{}, chats: opts.Chats, logger: opts.Logger,
 		},
 		ctx: ctx, cancel: cancel,
@@ -76,11 +79,7 @@ func (s *SupervisorService) Start(ctx context.Context) error {
 		}
 	}
 	s.background.Go(func() {
-		s.dependencies.sandbox.WatchChanges(s.ctx, func(id string) {
-			if supervisor := s.find(id); supervisor != nil {
-				supervisor.look()
-			}
-		})
+		s.dependencies.sandbox.WatchChanges(s.ctx, s.Look)
 	})
 	s.background.Go(func() { s.dependencies.overview.watchIssue(s.ctx) })
 	return nil
@@ -241,6 +240,13 @@ func (s *SupervisorService) find(id string) *Supervisor {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.supervisors[id]
+}
+
+// Look makes a session's Supervisor decide again, if it has one. It never waits.
+func (s *SupervisorService) Look(id string) {
+	if supervisor := s.find(id); supervisor != nil {
+		supervisor.look()
+	}
 }
 
 // lookAll makes every Supervisor decide again. It never waits.

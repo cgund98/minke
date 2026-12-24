@@ -58,7 +58,7 @@ test('refuses folders that are no project, and names that are taken', async ({
   await expect(page.getByRole('dialog')).toBeHidden()
 
   await page.getByRole('textbox', { name: 'Message Claude' }).fill('say hi')
-  const name = page.getByRole('textbox', { name: 'Session name' })
+  const name = page.getByRole('textbox', { name: 'Worktree name' })
   await name.fill('a/b')
   await page.getByRole('button', { name: 'Start session' }).click()
   await expect(page.getByText('Use a name without slashes.')).toBeVisible()
@@ -207,6 +207,8 @@ test('searches, renames, archives, and deletes sessions', async ({ page, shell, 
   await page.reload()
   await expect(page.getByRole('button', { name: /^Project:/ })).toBeVisible()
   await expect(navbar(page).getByRole('button', { name: /^second/ })).toBeHidden()
+  // Asked for last. The repository must not be gone before the answer is there.
+  await expect(page.getByRole('button', { name: 'Source branch: main' })).toBeVisible()
 })
 
 test.describe('without Claude', () => {

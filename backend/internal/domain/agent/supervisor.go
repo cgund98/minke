@@ -30,6 +30,8 @@ type supervisorDependencies struct {
 	runtime    Runtime
 	repository Repository
 	sandbox    SessionSandbox
+	turns      WorktreeTurns
+	notes      WorktreeNotes
 	overview   *OverviewService
 	models     *offeredModels
 	chats      ChatPublisher
@@ -179,6 +181,7 @@ func (s *Supervisor) close() {
 func (s *Supervisor) step(ctx context.Context) (next time.Duration, finished bool) {
 	now := wallClock()
 	s.observe(now)
+	s.keepTurn()
 	next = maxClockCheck
 	again := func(at time.Time) { next = min(next, max(at.Sub(now), time.Millisecond)) }
 
@@ -204,6 +207,8 @@ func (s *Supervisor) step(ctx context.Context) (next time.Duration, finished boo
 			if !s.reading {
 				s.startReading(ctx)
 			}
+		case action.Kind == ActionSendMessage && !s.turns.TakeForAgent(s.id):
+			// A Git step runs. Its end makes this loop look again.
 		case action.Kind != ActionRest:
 			s.perform(ctx, action)
 		case action.LookAgain > 0:
@@ -225,6 +230,18 @@ func (s *Supervisor) step(ctx context.Context) (next time.Duration, finished boo
 		}
 	}
 	return next, false
+}
+
+// keepTurn holds the worktree while the agent may change files in it. A turn can also
+// begin without a message, when a background task ends.
+func (s *Supervisor) keepTurn() {
+	o := &s.observed
+	switch {
+	case o.AgentRunning && (o.TurnRunning || o.BackgroundTasks > 0):
+		s.turns.TakeForAgent(s.id)
+	case !o.AgentRunning || o.Sent == "":
+		s.turns.EndForAgent(s.id)
+	}
 }
 
 // observe fills in what others own, and what follows from the state itself.

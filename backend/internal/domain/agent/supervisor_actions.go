@@ -169,8 +169,20 @@ func (s *Supervisor) prepare(action Action) func(context.Context) func() {
 		s.observed.Sent, s.observed.QuietSince, s.observed.InterruptedAt = message.ID, wallClock(), time.Time{}
 		s.sentMessages[message.ID] = true
 		s.problem = nil
-		return ask(func(ctx context.Context) error { return runningAgent.SendMessage(ctx, message.Message) },
-			func() { s.readSoon(wallClock()) })
+		return ask(func(ctx context.Context) error {
+			note, err := s.notes.Note(ctx, id)
+			if err != nil {
+				s.logger.Error("could not read what to tell the agent about its worktree", "error", err)
+			}
+			message.Note = note
+			if err := runningAgent.SendMessage(ctx, message.Message); err != nil || note == "" {
+				return err
+			}
+			if err := s.notes.NoteDelivered(ctx, id); err != nil { // It is told again, which does no harm.
+				s.logger.Error("could not store what the agent was told", "error", err)
+			}
+			return nil
+		}, func() { s.readSoon(wallClock()) })
 	}
 	panic("agent: no such action: " + string(action.Kind))
 }

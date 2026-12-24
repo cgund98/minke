@@ -76,6 +76,7 @@ Regions are told apart by a small step in background and a 1px line. Only things
 | Working, setting up | A pulsing neutral dot | The same dot, the time so far, and Stop |
 | Merged | A check | Archive |
 | Stopped | No mark | The state in words, with the next step if there is one |
+| Something to do on the branch | No mark | What has changed, or how many commits wait, with the next step: Commit, Push, Bring it in, or Ask Claude to fix |
 | Idle | No mark | No strip |
 
 - The strip floats over the end of the conversation and takes no room, so nothing moves when it appears, grows, or goes away. The conversation ends above a strip of one line, and scrolls further when the strip is taller.

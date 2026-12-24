@@ -26,12 +26,14 @@ import (
 
 const session = "/api/v1/sessions/s1"
 
-// addSession adds the session s1. The same folder again changes nothing.
-func (s *server) addSession(t *testing.T, folder string) {
+// addSession adds the session s1, and returns the folder of its worktree. The same
+// project again changes nothing.
+func (s *server) addSession(t *testing.T, folder string) string {
 	t.Helper()
 	opened := s.openProject(t, folder)
-	got := decode[sessions.Session](t, s.do(t, http.MethodPut, session, sessions.NewSession{ProjectID: opened.ID, Name: "one"}, nil), http.StatusOK)
-	require.Equal(t, opened.Folder, got.Folder)
+	got := decode[sessions.Session](t, s.do(t, http.MethodPut, session, sessions.NewSession{ProjectID: opened.ID, Name: "one", BaseBranch: "main"}, nil), http.StatusOK)
+	require.Equal(t, filepath.Join(opened.Folder, ".minke/worktrees/one"), got.Folder)
+	return got.Folder
 }
 
 func (s *server) sendMessage(t *testing.T, text string) string {
@@ -52,6 +54,8 @@ type window struct {
 	overview map[string]string // Statuses that sessions have had since, by ID.
 	listID   string
 	revision uint64
+	// condition is that of the worktree, once an event has told it.
+	condition string
 }
 
 func (s *server) openWindow(t *testing.T) *window {
@@ -83,6 +87,8 @@ func (w *window) read() {
 	w.t.Helper()
 	got := readEvent(w.t, w.stream)
 	switch got["event"] {
+	case "minke.worktree.v1.changed":
+		w.condition = decodeWorktree(w.t, got["data"]).Condition
 	case "minke.overview.v1.changed":
 		for _, row := range decodeEvent[chat.OverviewChangedPayload](w.t, got["data"]).Rows {
 			w.overview[row.Session.ID] += row.Session.Status + " "
@@ -188,7 +194,7 @@ func TestOneStreamTellsOfAllSessions(t *testing.T) {
 	t.Parallel()
 	s := startServer(t)
 	s.addSession(t, newRepository(t))
-	res := s.do(t, http.MethodPut, "/api/v1/sessions/other", sessions.NewSession{ProjectID: s.openProject(t, newRepository(t)).ID, Name: "one"}, nil)
+	res := s.do(t, http.MethodPut, "/api/v1/sessions/other", sessions.NewSession{ProjectID: s.openProject(t, newRepository(t)).ID, Name: "one", BaseBranch: "main"}, nil)
 	require.Equal(t, http.StatusOK, res.status)
 	w := s.openWindow(t)
 
@@ -414,13 +420,13 @@ func TestRefusesWhatCannotWork(t *testing.T) {
 		status             int
 		problem            string
 	}{
-		{"another project", http.MethodPut, session, sessions.NewSession{ProjectID: other, Name: "one"}, http.StatusConflict, problems.TypeSessionProjectDiffers},
-		{"an unknown project", http.MethodPut, "/api/v1/sessions/s2", sessions.NewSession{ProjectID: "x", Name: "two"}, http.StatusNotFound, problems.TypeProjectNotFound},
-		{"a name that is taken", http.MethodPut, "/api/v1/sessions/s2", sessions.NewSession{ProjectID: project, Name: "ONE"}, http.StatusConflict, problems.TypeSessionNameTaken},
-		{"a name with a slash", http.MethodPut, "/api/v1/sessions/s2", sessions.NewSession{ProjectID: project, Name: "a/b"}, http.StatusUnprocessableEntity, problems.TypeSessionNameUnusable},
+		{"another project", http.MethodPut, session, sessions.NewSession{ProjectID: other, Name: "one", BaseBranch: "main"}, http.StatusConflict, problems.TypeSessionProjectDiffers},
+		{"an unknown project", http.MethodPut, "/api/v1/sessions/s2", sessions.NewSession{ProjectID: "x", Name: "two", BaseBranch: "main"}, http.StatusNotFound, problems.TypeProjectNotFound},
+		{"a name that is taken", http.MethodPut, "/api/v1/sessions/s2", sessions.NewSession{ProjectID: project, Name: "ONE", BaseBranch: "main"}, http.StatusConflict, problems.TypeSessionNameTaken},
+		{"a name with a slash", http.MethodPut, "/api/v1/sessions/s2", sessions.NewSession{ProjectID: project, Name: "a/b", BaseBranch: "main"}, http.StatusUnprocessableEntity, problems.TypeSessionNameUnusable},
 		{"an empty name", http.MethodPatch, session, sessions.SessionChanges{Name: new("")}, http.StatusUnprocessableEntity, problems.TypeSessionNameUnusable},
 		{"changes to no session", http.MethodPatch, "/api/v1/sessions/s2", sessions.SessionChanges{Archived: new(true)}, http.StatusNotFound, problems.TypeSessionNotFound},
-		{"a strange ID", http.MethodPut, "/api/v1/sessions/a.b", sessions.NewSession{ProjectID: project, Name: "two"}, http.StatusUnprocessableEntity, ""},
+		{"a strange ID", http.MethodPut, "/api/v1/sessions/a.b", sessions.NewSession{ProjectID: project, Name: "two", BaseBranch: "main"}, http.StatusUnprocessableEntity, ""},
 		{"no session", http.MethodPut, "/api/v1/sessions/s2/messages/" + uuid.NewString(), chat.MessageDraft{Text: "x"}, http.StatusNotFound, problems.TypeSessionNotFound},
 		{"an empty message", http.MethodPut, message, chat.MessageDraft{Text: " "}, http.StatusUnprocessableEntity, ""},
 		{"a message ID of another kind", http.MethodPut, session + "/messages/1", chat.MessageDraft{Text: "x"}, http.StatusUnprocessableEntity, ""},

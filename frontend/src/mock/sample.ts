@@ -1,5 +1,4 @@
 // Sample projects and sessions, from minke-design/prototypes. Nothing here is real.
-import { Branch } from '../state/branch.svelte'
 import { Draft } from '../state/draft.svelte'
 import { Environment } from '../state/environment.svelte'
 import { Sidebar } from '../state/sidebar.svelte'
@@ -24,7 +23,7 @@ import {
   RETRY_TEST,
   unknownChanges
 } from './changes'
-import { newSha, type Script } from './git'
+import { newSha, SampleBranch, type Script } from './git'
 import { CHOICE } from './rules'
 
 const DAY = 86_400_000
@@ -188,8 +187,8 @@ const scripts = (): Record<string, Script> => ({
 })
 
 /** A branch that leaves its session in this state. */
-function branchFor(name: string, asked: string, state: SessionState): Branch {
-  const branch = new Branch(name.toLowerCase())
+function branchFor(name: string, asked: string, state: SessionState): SampleBranch {
+  const branch = new SampleBranch(name.toLowerCase())
   const rest = 'next' in state ? state.next : state
   if (rest.kind === 'uncommitted')
     branch.files = unknownChanges(rest.files, rest.added, rest.removed)

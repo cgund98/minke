@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,46 +11,63 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
 func TestAdd(t *testing.T) {
 	w := newWorld()
-	s := w.service()
+	s := w.service(t)
 
-	added, err := s.Add(t.Context(), "s1", "work", "one")
+	added, err := s.Add(t.Context(), "s1", "work", "one", "main")
 	require.NoError(t, err)
 	assert.Equal(t, "work", added.ProjectID)
 	assert.Equal(t, "one", added.Name)
-	assert.Equal(t, []string{"create session", "create sandbox", "add agent"}, w.calls)
+	assert.Equal(t, "/work/.minke/worktrees/one", added.Folder())
+	assert.Equal(t, []string{"create session", "create sandbox", "create worktree", "add agent"}, w.calls)
 
-	again, err := s.Add(t.Context(), "s1", "work", "one")
+	again, err := s.Add(t.Context(), "s1", "work", "one", "main")
 	require.NoError(t, err)
 	assert.Equal(t, added, again)
 
-	_, err = s.Add(t.Context(), "s1", "other", "one")
+	_, err = s.Add(t.Context(), "s1", "other", "one", "main")
 	require.ErrorIs(t, err, ErrOtherProject)
-	_, err = s.Add(t.Context(), "s2", "gone", "two")
+	_, err = s.Add(t.Context(), "s2", "gone", "two", "main")
 	require.ErrorIs(t, err, project.ErrFolder)
-	_, err = s.Add(t.Context(), "s2", "unknown", "two")
+	_, err = s.Add(t.Context(), "s2", "unknown", "two", "main")
 	require.ErrorIs(t, err, project.ErrNotFound)
-	_, err = s.Add(t.Context(), "s2", "work", "a/b")
+	_, err = s.Add(t.Context(), "s2", "work", "a/b", "main")
 	require.ErrorAs(t, err, new(*NameError))
+	_, err = s.Add(t.Context(), "s2", "work", "HEAD", "main")
+	require.ErrorAs(t, err, new(*NameError))
+	_, err = s.Add(t.Context(), "s2", "work", "taken", "main")
+	require.ErrorIs(t, err, worktree.ErrBranchExists)
+	_, err = s.Add(t.Context(), "s2", "work", "two", "gone")
+	require.ErrorIs(t, err, worktree.ErrNoBaseBranch)
 	for _, id := range []string{"", "a/b", "..", "a b", strings.Repeat("x", 65)} {
-		_, err = s.Add(t.Context(), id, "work", "one")
+		_, err = s.Add(t.Context(), id, "work", "one", "main")
 		require.ErrorIs(t, err, ErrInvalidID, id)
 	}
 	assert.Len(t, w.sessions, 1)
+
+	// The branch keeps the first name, so nobody else can have that.
+	name := "renamed"
+	_, err = s.Change(t.Context(), "s1", Changes{Name: &name})
+	require.NoError(t, err)
+	for _, taken := range []string{"ONE", "Renamed"} {
+		_, err = s.Add(t.Context(), "s2", "work", taken, "main")
+		require.ErrorIs(t, err, ErrNameTaken, taken)
+	}
 }
 
 func TestAddCanBeRepeatedAfterAFailure(t *testing.T) {
 	w := newWorld()
 	w.failing["create sandbox"] = assert.AnError
-	_, err := w.service().Add(t.Context(), "s1", "work", "one")
+	_, err := w.service(t).Add(t.Context(), "s1", "work", "one", "main")
 	require.ErrorIs(t, err, assert.AnError)
 	assert.NotContains(t, w.calls, "add agent")
 
 	clear(w.failing)
-	_, err = w.service().Add(t.Context(), "s1", "work", "one")
+	_, err = w.service(t).Add(t.Context(), "s1", "work", "one", "main")
 	require.NoError(t, err)
 	assert.Contains(t, w.sandboxes, "s1")
 	assert.Contains(t, w.calls, "add agent")
@@ -59,7 +77,7 @@ func TestAddWaitsForAnEarlierSandboxToBeDeleted(t *testing.T) {
 	w := newWorld()
 	w.sandboxes["s1"] = sandbox.Status{Phase: sandbox.PhaseDeleting}
 
-	_, err := w.service().Add(t.Context(), "s1", "work", "one")
+	_, err := w.service(t).Add(t.Context(), "s1", "work", "one", "main")
 
 	require.ErrorIs(t, err, sandbox.ErrDeleting)
 }
@@ -69,9 +87,9 @@ func TestRepairCreatesMissingSandboxes(t *testing.T) {
 	w.sessions["s1"], w.sessions["s2"] = Session{ID: "s1"}, Session{ID: "s2"}
 	w.sandboxes["s2"] = sandbox.Status{Phase: sandbox.PhaseRunning}
 
-	require.NoError(t, w.service().Repair(t.Context()))
+	require.NoError(t, w.service(t).Repair(t.Context()))
 
-	assert.Equal(t, []string{"create sandbox"}, w.calls)
+	assert.Equal(t, []string{"create sandbox", "start worktrees"}, w.calls)
 	assert.Equal(t, sandbox.PhaseRunning, w.sandboxes["s2"].Phase)
 }
 
@@ -80,35 +98,113 @@ func TestChange(t *testing.T) {
 	w.sessions["s1"] = Session{ID: "s1", Name: "one"}
 	name, bad, archived := "Two words", " ", true
 
-	changed, err := w.service().Change(t.Context(), "s1", Changes{Name: &name})
+	changed, err := w.service(t).Change(t.Context(), "s1", Changes{Name: &name})
 	require.NoError(t, err)
 	assert.Equal(t, Session{ID: "s1", Name: name}, changed)
-	changed, err = w.service().Change(t.Context(), "s1", Changes{Archived: &archived})
+	changed, err = w.service(t).Change(t.Context(), "s1", Changes{Archived: &archived})
 	require.NoError(t, err)
 	assert.Equal(t, Session{ID: "s1", Name: name, Archived: true}, changed)
 
-	_, err = w.service().Change(t.Context(), "s1", Changes{Name: &bad})
+	_, err = w.service(t).Change(t.Context(), "s1", Changes{Name: &bad})
 	require.ErrorAs(t, err, new(*NameError))
 	assert.Equal(t, name, w.sessions["s1"].Name)
 }
 
 func TestDelete(t *testing.T) {
 	w := newWorld()
-	s := w.service()
-	_, err := s.Add(t.Context(), "s1", "work", "one")
+	s := w.service(t)
+	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
 	require.NoError(t, err)
 
-	// The session stays until everything of it is gone, so that it can be tried again.
+	// The session stays until everything of it is gone, so that the next start can go
+	// on. Nobody sees it any more.
 	w.calls = nil
 	w.failing["sandbox delete"] = assert.AnError
-	require.ErrorIs(t, s.Delete(t.Context(), "s1"), assert.AnError)
+	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove))
+	s.deletions.Wait()
 	assert.Contains(t, w.sessions, "s1")
+	listed, err := s.Sessions(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+	require.ErrorIs(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove), ErrNotFound)
 
 	w.calls = nil
 	clear(w.failing)
-	require.NoError(t, s.Delete(t.Context(), "s1"))
-	assert.Equal(t, []string{"mark deleting", "remove agent", "sandbox delete", "delete session"}, w.calls)
-	require.ErrorIs(t, s.Delete(t.Context(), "s1"), ErrNotFound)
+	next := w.service(t)
+	require.NoError(t, next.Repair(t.Context()))
+	next.deletions.Wait()
+	assert.Equal(t, []string{"sandbox delete", "worktree remove", "delete session"}, slices.DeleteFunc(w.calls, func(call string) bool { return call == "start worktrees" }))
+	assert.Empty(t, w.sessions)
+}
+
+func TestDeleteStopsEverythingFirst(t *testing.T) {
+	w := newWorld()
+	s := w.service(t)
+	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	require.NoError(t, err)
+	w.calls = nil
+
+	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalDiscard))
+	s.deletions.Wait()
+
+	assert.Equal(t, []string{"mark deleting", "remove agent", "sandbox delete", "worktree discard", "delete session"}, w.calls)
+}
+
+func TestDeleteIsRefusedWhenSomethingWouldBeLost(t *testing.T) {
+	some, nothing := worktree.Losses{Files: 2}, worktree.Losses{}
+	for name, test := range map[string]struct {
+		found []worktree.Losses
+		calls []string
+	}{
+		"at once": {[]worktree.Losses{some}, nil},
+		// The agent wrote it while it was stopped.
+		"after the agent has stopped": {[]worktree.Losses{nothing, some}, []string{"hold messages", "sandbox stop"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			s := w.service(t)
+			_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+			require.NoError(t, err)
+			w.calls, w.losses = nil, test.found
+
+			err = s.Delete(t.Context(), "s1", worktree.RemovalRemove)
+
+			var losses *worktree.LossesError
+			require.ErrorAs(t, err, &losses)
+			assert.Equal(t, some, losses.Losses)
+			assert.Equal(t, test.calls, w.calls)
+			assert.False(t, w.sessions["s1"].Deleting)
+		})
+	}
+}
+
+func TestNothingTouchesTheWorktreeDuringAGitStep(t *testing.T) {
+	w := newWorld()
+	s := w.service(t)
+	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Name: "one", Worktree: worktree.Worktree{State: worktree.StateCreated}}
+	endStep, ok := w.turns.TakeForGit("s1")
+	require.True(t, ok)
+
+	require.ErrorIs(t, s.Delete(t.Context(), "s1", worktree.RemovalDiscard), worktree.ErrInUse)
+	_, err := s.RestoreWorktree(t.Context(), "s1")
+	require.ErrorIs(t, err, worktree.ErrInUse)
+	assert.Empty(t, w.calls)
+	assert.False(t, w.sessions["s1"].Deleting)
+
+	endStep()
+	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalDiscard))
+}
+
+func TestDeleteLeavesAWorktreeThatGitKeeps(t *testing.T) {
+	w := newWorld()
+	w.sessions["s1"] = Session{ID: "s1"}
+	w.failing["worktree remove"] = &worktree.RefusedError{Reason: "contains modified files"}
+
+	s := w.service(t)
+	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove))
+	s.deletions.Wait()
+
+	assert.Empty(t, w.sessions)
 }
 
 func TestDeleteGoesOnWithoutItsCaller(t *testing.T) {
@@ -117,10 +213,30 @@ func TestDeleteGoesOnWithoutItsCaller(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	w.whenAgentRemoved = cancel
 
-	require.NoError(t, w.service().Delete(ctx, "s1"))
+	s := w.service(t)
+	require.NoError(t, s.Delete(ctx, "s1", worktree.RemovalRemove))
+	s.deletions.Wait()
 
 	assert.Empty(t, w.sessions)
 	assert.Empty(t, w.sandboxes)
+}
+
+func TestRestoreStopsTheSandboxFirst(t *testing.T) {
+	w := newWorld()
+	w.sessions["s1"] = Session{ID: "s1", Worktree: worktree.Worktree{State: worktree.StateCreated}}
+	w.sandboxes["s1"] = sandbox.Status{Phase: sandbox.PhaseRunning}
+	w.status = worktree.Status{Condition: worktree.ConditionMissing}
+	s := w.service(t)
+
+	restored, err := s.RestoreWorktree(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, worktree.ConditionReady, restored.Overview.Condition)
+	assert.Equal(t, []string{"sandbox stop", "restore worktree"}, w.calls)
+
+	// One that is ready is left alone, also when an agent works in it.
+	_, err = s.RestoreWorktree(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.Len(t, w.calls, 2)
 }
 
 func TestRepairFinishesADeletion(t *testing.T) {
@@ -131,7 +247,9 @@ func TestRepairFinishesADeletion(t *testing.T) {
 			w := newWorld()
 			w.sessions["s1"], w.sandboxes = Session{ID: "s1", Deleting: true}, sandboxes
 
-			require.NoError(t, w.service().Repair(t.Context()))
+			s := w.service(t)
+			require.NoError(t, s.Repair(t.Context()))
+			s.deletions.Wait()
 
 			assert.Empty(t, w.sessions)
 			assert.Empty(t, w.sandboxes)
@@ -144,11 +262,13 @@ func TestRepairGoesOnAfterAFailure(t *testing.T) {
 	w.sessions["s1"], w.sessions["s2"] = Session{ID: "s1", ProjectID: "work", Deleting: true}, Session{ID: "s2"}
 	w.failing["sandbox delete"] = assert.AnError
 
-	require.NoError(t, w.service().Repair(t.Context()))
+	s := w.service(t)
+	require.NoError(t, s.Repair(t.Context()))
+	s.deletions.Wait()
 
 	assert.Contains(t, w.sandboxes, "s2")
 	assert.NotContains(t, w.sandboxes, "s1")
-	_, err := w.service().Add(t.Context(), "s1", "work", "one")
+	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
 	require.ErrorIs(t, err, sandbox.ErrDeleting, "adding it again does not bring it back")
 }
 
@@ -156,15 +276,17 @@ func TestDeleteWithoutASandbox(t *testing.T) {
 	w := newWorld()
 	w.sessions["s1"] = Session{ID: "s1"}
 
-	require.NoError(t, w.service().Delete(t.Context(), "s1"))
+	s := w.service(t)
+	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove))
+	s.deletions.Wait()
 
 	assert.Empty(t, w.sessions)
 }
 
 func TestStoppingTheSandboxHoldsTheMessagesFirst(t *testing.T) {
 	w := newWorld()
-	s := w.service()
-	_, err := s.Add(t.Context(), "s1", "work", "one")
+	s := w.service(t)
+	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
 	require.NoError(t, err)
 	w.calls = nil
 
@@ -179,15 +301,16 @@ func TestStoppingTheSandboxHoldsTheMessagesFirst(t *testing.T) {
 
 func TestWorkspace(t *testing.T) {
 	w := newWorld()
-	w.sessions["s1"], w.sessions["s2"] = Session{ID: "s1", Folder: "/work"}, Session{ID: "s2", Folder: "/missing"}
-	workspace := NewWorkspace(repository{w}, w)
+	w.sessions["s1"] = Session{ID: "s1", Worktree: worktree.Worktree{Folder: "/work/tree"}}
+	workspace := NewWorkspace(repository{w}, worktrees{w})
 
 	require.NoError(t, workspace.EnsureFolder(t.Context(), "s1"))
-	require.ErrorIs(t, workspace.EnsureFolder(t.Context(), "s2"), project.ErrFolder)
-	require.ErrorIs(t, workspace.EnsureFolder(t.Context(), "s3"), ErrNotFound)
+	w.failing["ensure worktree"] = assert.AnError
+	require.ErrorIs(t, workspace.EnsureFolder(t.Context(), "s1"), assert.AnError)
 
 	spec, setup, err := workspace.Plan(t.Context(), "s1")
 	require.NoError(t, err)
-	assert.Equal(t, "/work", spec.Dir)
+	assert.Equal(t, "/work/tree", spec.Dir)
+	assert.Equal(t, []string{"GIT_CEILING_DIRECTORIES=/work"}, spec.Env)
 	assert.Empty(t, setup)
 }

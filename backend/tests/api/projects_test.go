@@ -31,7 +31,7 @@ func newRepository(t *testing.T) string {
 	require.NoError(t, err)
 	folder = filepath.Join(folder, "app")
 	require.NoError(t, os.Mkdir(folder, 0o700))
-	runGit(t, folder, "init", "-q")
+	runGit(t, folder, "init", "-q", "-b", "main")
 	runGit(t, folder, "commit", "-q", "--allow-empty", "-m", "first")
 	return folder
 }
@@ -73,7 +73,7 @@ func TestRefusesFoldersThatAreNoProject(t *testing.T) {
 	for _, folder := range []string{"plain", "empty", "app/src"} {
 		require.NoError(t, os.Mkdir(filepath.Join(base, folder), 0o700))
 	}
-	runGit(t, filepath.Join(base, "empty"), "init", "-q")
+	runGit(t, filepath.Join(base, "empty"), "init", "-q", "-b", "main")
 	runGit(t, app, "worktree", "add", "-q", filepath.Join(base, "tree"))
 
 	for _, test := range []struct{ folder, problem, detail, instead string }{

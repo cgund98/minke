@@ -1,24 +1,20 @@
 <script lang="ts">
   import Counts from '../../components/ui/Counts.svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import { sum } from '../../state/branch.svelte'
   import type { ToolId } from '../../state/sidebar.svelte'
-  import type { SampleSession } from '../../state/types'
-  import { TOOLS } from './windows'
+  import { iconOf, titleOf, type Offer } from './windows'
 
   /** Lists what the sidebar can show, while no window is open. */
-  let { session, onopen }: { session: SampleSession; onopen: (id: ToolId) => void } = $props()
+  let { offers, onopen }: { offers: Offer[]; onopen: (id: ToolId) => void } = $props()
 </script>
 
 <div>
   <h2>Open a window</h2>
-  {#each TOOLS as { id, title, icon, about } (id)}
+  {#each offers as { id, about } (id)}
     <button type="button" onclick={() => onopen(id)}>
-      <Icon name={icon} />{title}
+      <Icon name={iconOf(id)} />{titleOf(id)}
       <span>
-        {#if id === 'changes' && session.branch.all.length}
-          <Counts {...sum(session.branch.all)} />
-        {:else}{about(session)}{/if}
+        {#if typeof about === 'string'}{about}{:else}<Counts {...about} />{/if}
       </span>
     </button>
   {/each}

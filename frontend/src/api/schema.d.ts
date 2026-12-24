@@ -90,6 +90,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the local branches of a project, the one with the newest commit first */
+        get: operations["list-branches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -135,7 +152,7 @@ export interface paths {
         /** Add a session to a project */
         put: operations["add-session"];
         post?: never;
-        /** Stop and forget a session. The project and the agent's own files stay */
+        /** Stop and forget a session. Its branch and the agent's own files stay */
         delete: operations["delete-session"];
         options?: never;
         head?: never;
@@ -158,6 +175,108 @@ export interface paths {
         head?: never;
         /** Choose the model and effort from the next message on */
         patch: operations["choose-model"];
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the branch of a session */
+        get: operations["get-branch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch/bring-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Put what somebody else has pushed together with the branch */
+        post: operations["bring-in-commits"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch/message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Let the agent write a commit message from the changes. It commits nothing */
+        post: operations["write-commit-message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Commit, fold, squash, reword, and push. A step that a hook or origin stops is a problem in the answer */
+        post: operations["do-branch-steps"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/branch/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take back the last fold, squash, or new message. Files stay as they are */
+        post: operations["undo-branch-step"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get what has changed, line by line */
+        get: operations["get-changes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/sessions/{sessionId}/chat": {
@@ -331,6 +450,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/worktree/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look at a worktree again, and bring it back if it was deleted. Overwrites nothing */
+        post: operations["restore-worktree"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -344,6 +480,123 @@ export interface components {
             problem: components["schemas"]["ChatProblem"];
             /** Format: date-time */
             since: string;
+        };
+        BranchCommit: {
+            /** @description Origin does not have it */
+            ahead: boolean;
+            author: string;
+            body: string;
+            /** @description Empty for a merge */
+            files: components["schemas"]["ChangedFile"][];
+            /** @description Made with the name that Git has for the user here. The agent uses the same */
+            ours: boolean;
+            sha: string;
+            subject: string;
+        };
+        BranchDiff: {
+            files: components["schemas"]["DiffFile"][];
+        };
+        BranchList: {
+            branches: string[];
+            /** @description What new work starts from, if nothing else is chosen */
+            default?: string;
+        };
+        BranchProblem: {
+            /** @enum {string} */
+            kind: "commit_hook" | "push_hook" | "commit" | "push" | "conflict";
+            /** @description For people. Text between backticks is code */
+            message: string;
+            /** @description The end of what Git and the hooks said */
+            output: string;
+        };
+        BranchState: {
+            /** @description The agent may be changing files, so no step is possible */
+            agentWorks: boolean;
+            /** @description The branch that the session started from */
+            base: string;
+            baseExists: boolean;
+            /** @description Why no step is possible, as a sentence. Such as another branch that is checked out */
+            blocked?: string;
+            /** @description What Git does now, such as Pushing */
+            busy?: string;
+            /** @description Whether the message of the newest commit can be changed */
+            canReword: boolean;
+            /** @description Whether changes can be folded in and commits squashed */
+            canRewrite: boolean;
+            /** @description A suggestion for a new commit */
+            commitDraft: components["schemas"]["CommitMessage"];
+            /** @description What the base does not have */
+            commits: components["schemas"]["BranchCommit"][];
+            /** @description What is not committed. New files count */
+            files: components["schemas"]["ChangedFile"][];
+            /** @description Whether the repository has a remote called origin */
+            hasOrigin: boolean;
+            /** @description The commit that the branch is at */
+            head: string;
+            name: string;
+            /** @description The commit that origin's branch was at when Git last heard of it. Missing if it was never pushed */
+            origin?: string;
+            /** @description Why the last step was stopped, until something changes */
+            problem?: components["schemas"]["BranchProblem"];
+            /** @description Our own commits on origin that the next push replaces */
+            replaced: components["schemas"]["BranchCommit"][];
+            /** @description A suggestion for everything as one commit */
+            squashDraft: components["schemas"]["CommitMessage"];
+            /** @description What somebody else has pushed and the branch does not have */
+            theirs: components["schemas"]["BranchCommit"][];
+            /**
+             * @description What undo takes back
+             * @enum {string}
+             */
+            undoable?: "fold" | "squash" | "new message";
+        };
+        BranchSteps: {
+            expected: components["schemas"]["ExpectedBranch"];
+            /** @description Needed for every shape except fold */
+            message?: components["schemas"]["CommitMessage"];
+            /**
+             * @description normal never replaces a commit on origin. force replaces only what is expected there
+             * @enum {string}
+             */
+            push?: "normal" | "force";
+            /**
+             * @description commit makes one new commit. fold puts the changes into the last one, and keeps its message. squash makes everything one commit. reword gives the last commit a new message, and leaves the changes out
+             * @enum {string}
+             */
+            shape?: "commit" | "fold" | "squash" | "reword";
+            skipHooks?: boolean;
+        };
+        BranchSummary: {
+            /** Format: int64 */
+            added: number;
+            /**
+             * Format: int64
+             * @description Not committed
+             */
+            files: number;
+            /** @description The last step was stopped */
+            problem: boolean;
+            /** Format: int64 */
+            removed: number;
+            /**
+             * Format: int64
+             * @description Commits on origin that the next push replaces
+             */
+            replaced: number;
+            /**
+             * Format: int64
+             * @description Commits that origin does not have
+             */
+            toPush: number;
+        };
+        ChangedFile: {
+            /** Format: int64 */
+            added: number;
+            /** @description Then no lines were counted */
+            binary: boolean;
+            path: string;
+            /** Format: int64 */
+            removed: number;
         };
         ChatChangedPayload: {
             listId: string;
@@ -512,6 +765,10 @@ export interface components {
             /** @description The command, path, or pattern */
             title?: string;
         };
+        CommitMessage: {
+            body: string;
+            subject: string;
+        };
         ContextUsage: {
             parts: components["schemas"]["ContextUsagePart"][];
         };
@@ -522,6 +779,32 @@ export interface components {
             name: string;
             /** Format: int64 */
             tokens: number;
+        };
+        DiffFile: {
+            /** Format: int64 */
+            added: number;
+            /** @description Then no lines were counted */
+            binary: boolean;
+            hunks: components["schemas"]["DiffHunk"][];
+            path: string;
+            /** Format: int64 */
+            removed: number;
+            /** @description Then there are no hunks */
+            tooLarge: boolean;
+        };
+        DiffHunk: {
+            /**
+             * Format: int64
+             * @description The same, after the change
+             */
+            after: number;
+            /**
+             * Format: int64
+             * @description The number of its first line before the change
+             */
+            before: number;
+            /** @description Each begins with a space, +, or - */
+            lines: string[];
         };
         EnvelopeChatChangedPayload: {
             /** @description The details, which depend on the type */
@@ -611,6 +894,28 @@ export interface components {
             /** @description What happened. The same as the name of the server-sent event */
             type: string;
         };
+        EnvelopeWorktreeChangedPayload: {
+            /** @description The details, which depend on the type */
+            data: components["schemas"]["WorktreeChangedPayload"];
+            /** @description Unique to this event */
+            id: string;
+            /** @description The part of Minke that published it */
+            source: string;
+            /**
+             * @description Version of CloudEvents
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description What it happened to */
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When it happened, in UTC
+             */
+            time: string;
+            /** @description What happened. The same as the name of the server-sent event */
+            type: string;
+        };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
             location?: string;
@@ -653,6 +958,11 @@ export interface components {
             type: string;
         };
         EventsMissedPayload: Record<string, never>;
+        ExpectedBranch: {
+            head: string;
+            /** @description Leave it out if the branch was never pushed */
+            origin?: string;
+        };
         FeedbackDraft: {
             file?: string;
             from: string;
@@ -682,8 +992,17 @@ export interface components {
             files?: string[] | null;
             text?: string;
         };
+        MessageRequest: {
+            /**
+             * @description The step that the message is for
+             * @enum {string}
+             */
+            shape: "commit" | "squash" | "reword";
+        };
         NewSession: {
-            /** @description A name that a Git branch can have. Used once per project */
+            /** @description The local branch to start from */
+            baseBranch: string;
+            /** @description A name that a Git branch can have. Used once per project. Names the branch and worktree too */
             name: string;
             projectId: string;
         };
@@ -780,6 +1099,10 @@ export interface components {
         };
         Session: {
             archived: boolean;
+            /** @description The branch that it started from */
+            baseBranch: string;
+            /** @description The branch that was made for it */
+            branch: string;
             /** Format: date-time */
             createdAt: string;
             /** @description Absolute path of the folder that the agent works in */
@@ -787,6 +1110,7 @@ export interface components {
             id: string;
             name: string;
             projectId: string;
+            worktree: components["schemas"]["WorktreeStatus"];
         };
         SessionChanges: {
             archived?: boolean;
@@ -819,6 +1143,26 @@ export interface components {
             status: "needs_you" | "working" | "setting_up" | "idle" | "stopped";
             /** Format: int64 */
             waitingMessages?: number;
+        };
+        WorktreeChangedPayload: {
+            /** @enum {string} */
+            condition: "creating" | "create_failed" | "project_missing" | "missing" | "disconnected" | "unrecognized" | "ready";
+            /** @description Why it was not created or restored: a line, and maybe Git's output below */
+            failure?: string;
+            /** @description Its branch is gone too, so it cannot be restored */
+            nothingLeft?: boolean;
+            /** @description Missing until the branch was read */
+            summary?: components["schemas"]["BranchSummary"];
+        };
+        WorktreeStatus: {
+            /** @enum {string} */
+            condition: "creating" | "create_failed" | "project_missing" | "missing" | "disconnected" | "unrecognized" | "ready";
+            /** @description Why it was not created or restored: a line, and maybe Git's output below */
+            failure?: string;
+            /** @description Its branch is gone too, so it cannot be restored */
+            nothingLeft?: boolean;
+            /** @description Missing until the branch was read */
+            summary?: components["schemas"]["BranchSummary"];
         };
     };
     responses: never;
@@ -884,6 +1228,17 @@ export interface operations {
                          * @constant
                          */
                         event: "minke.overview.v1.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["EnvelopeWorktreeChangedPayload"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "minke.worktree.v1.changed";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
@@ -1051,6 +1406,37 @@ export interface operations {
             };
         };
     };
+    "list-branches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "search-chats": {
         parameters: {
             query: {
@@ -1150,7 +1536,10 @@ export interface operations {
     };
     "delete-session": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description remove refuses when something would be lost. discard removes the worktree with its changes */
+                worktree?: "remove" | "discard" | "keep";
+            };
             header?: never;
             path: {
                 /** @description Chosen by whoever adds the session */
@@ -1236,6 +1625,211 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-branch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "bring-in-commits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedBranch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "write-commit-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitMessage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "do-branch-steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BranchSteps"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "undo-branch-step": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedBranch"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-changes": {
+        parameters: {
+            query?: {
+                /** @description Up to the files as they are now: all since the base, uncommitted, or push for what changed since the last push. Or the hash of a commit */
+                scope?: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchDiff"];
+                };
             };
             /** @description Error */
             default: {
@@ -1594,6 +2188,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "restore-worktree": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
             };
             /** @description Error */
             default: {

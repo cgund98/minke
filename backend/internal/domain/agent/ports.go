@@ -14,10 +14,26 @@ type Runtime interface {
 	// Start resumes the conversation, or begins a new one when the ID is empty or
 	// can no longer be used. RunningAgent.ConversationID says which.
 	Start(ctx context.Context, options StartOptions) (RunningAgent, error)
+	// Ask returns the answer to one question outside every conversation. The agent has no
+	// tools, and nothing of it is kept. The session's sandbox has to run. When there is
+	// no answer, that is an *AnswerError or ErrNotInstalled.
+	Ask(ctx context.Context, q OneOffQuestion) (string, error)
 	// StopLeftoverProcesses returns when nothing that an earlier Minke started in
 	// the session runs any more.
 	StopLeftoverProcesses(ctx context.Context, sessionID string) error
 }
+
+// OneOffQuestion is for Runtime.Ask.
+type OneOffQuestion struct {
+	SessionID    string
+	Instructions string // What to do with the text.
+	Text         string
+}
+
+// AnswerError is why the agent did not answer a OneOffQuestion, for people.
+type AnswerError struct{ Message string }
+
+func (e *AnswerError) Error() string { return e.Message }
 
 // StartOptions says what to start.
 type StartOptions struct {
@@ -116,6 +132,22 @@ type SessionSandbox interface {
 	// WatchChanges calls changed with the ID of each session whose sandbox changed,
 	// until ctx ends.
 	WatchChanges(ctx context.Context, changed func(sessionID string))
+}
+
+// WorktreeTurns lets the agent and Git steps take turns in a session's worktree. None of
+// its methods waits.
+type WorktreeTurns interface {
+	// TakeForAgent returns false while a Git step runs. Its end calls
+	// SupervisorService.Look.
+	TakeForAgent(sessionID string) bool
+	EndForAgent(sessionID string)
+}
+
+// WorktreeNotes are what the agent has to know about its worktree before it goes on.
+type WorktreeNotes interface {
+	// Note returns "" when there is nothing to say.
+	Note(ctx context.Context, sessionID string) (string, error)
+	NoteDelivered(ctx context.Context, sessionID string) error
 }
 
 // ChatPublisher tells everyone who shows a chat what has changed in it.

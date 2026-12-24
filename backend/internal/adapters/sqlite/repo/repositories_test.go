@@ -12,9 +12,11 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
 func open(t *testing.T, dir string) *sqlite.Database {
@@ -28,8 +30,14 @@ func open(t *testing.T, dir string) *sqlite.Database {
 var (
 	created = time.Date(2026, 1, 2, 3, 4, 5, 6e6, time.UTC)
 	work    = project.Project{ID: "p1", Folder: "/work", CreatedAt: created, LastUsedAt: created}
-	one     = session.Session{ID: "s1", ProjectID: "p1", Name: "one", Folder: "/work", CreatedAt: created}
+	one     = session.Session{ID: "s1", ProjectID: "p1", Name: "one", CreatedAt: created, Worktree: worktree.Worktree{
+		SessionID: "s1", Repository: "/work", Folder: "/work/.minke/worktrees/one", State: worktree.StateCreating,
+		Branch: "one", BaseBranch: "main", BaseCommit: "c0",
+	}}
 )
+
+// unnamed is for sessions whose worktree does not matter.
+var unnamed = worktree.Worktree{State: worktree.StateCreated}
 
 func openWithProject(t *testing.T, dir string) *sqlite.Database {
 	t.Helper()
@@ -88,7 +96,7 @@ func TestProjects(t *testing.T) {
 	assert.Equal(t, project.Project{ID: "p1", Folder: "/work", CreatedAt: created, LastUsedAt: later}, again)
 	assert.Equal(t, []string{"work", "other"}, names())
 
-	_, err = NewSessionRepository(d).Create(ctx, session.Session{ID: "s2", ProjectID: "p2", Name: "x", CreatedAt: created.Add(3 * time.Hour)})
+	_, err = NewSessionRepository(d).Create(ctx, session.Session{ID: "s2", ProjectID: "p2", Name: "x", CreatedAt: created.Add(3 * time.Hour), Worktree: unnamed})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"other", "work"}, names(), "a new session uses its project")
 	_, err = projects.GetByID(ctx, "p3")
@@ -102,14 +110,24 @@ func TestSessionNames(t *testing.T) {
 	require.NoError(t, err)
 	_, err = sessions.Create(ctx, one)
 	require.NoError(t, err)
-	_, err = sessions.Create(ctx, session.Session{ID: "s2", ProjectID: "p1", Name: "ONE", CreatedAt: created})
+	_, err = sessions.Create(ctx, session.Session{ID: "s2", ProjectID: "p1", Name: "ONE", CreatedAt: created, Worktree: unnamed})
 	require.ErrorIs(t, err, session.ErrNameTaken)
-	_, err = sessions.Create(ctx, session.Session{ID: "s2", ProjectID: "none", Name: "two", CreatedAt: created})
+	_, err = sessions.Create(ctx, session.Session{ID: "s2", ProjectID: "none", Name: "two", CreatedAt: created, Worktree: unnamed})
 	require.Error(t, err, "a session has a project")
 	for id, in := range map[string]string{"s2": "p2", "s3": "p1"} {
-		_, err = sessions.Create(ctx, session.Session{ID: id, ProjectID: in, Name: map[string]string{"s2": "one", "s3": "three"}[id], CreatedAt: created})
+		_, err = sessions.Create(ctx, session.Session{ID: id, ProjectID: in, Name: map[string]string{"s2": "one", "s3": "three"}[id], CreatedAt: created, Worktree: unnamed})
 		require.NoError(t, err)
 	}
+
+	// A renamed session keeps its branch, so its first name stays taken.
+	_, err = sessions.Update(ctx, "s1", session.Changes{Name: new("other")})
+	require.NoError(t, err)
+	again := one
+	again.ID, again.Worktree.Branch = "s4", "ONE"
+	_, err = sessions.Create(ctx, again)
+	require.ErrorIs(t, err, session.ErrNameTaken)
+	_, err = sessions.Update(ctx, "s1", session.Changes{Name: new("one")})
+	require.NoError(t, err)
 
 	_, err = sessions.Update(ctx, "s3", session.Changes{Name: new("One")})
 	require.ErrorIs(t, err, session.ErrNameTaken)
@@ -131,7 +149,7 @@ func TestSessionsAndSandboxes(t *testing.T) {
 	got, err := NewSessionRepository(d).Create(t.Context(), want)
 	require.NoError(t, err)
 	assert.Equal(t, want, got)
-	got, err = NewSessionRepository(d).Create(t.Context(), session.Session{ID: "s1", ProjectID: "p1", Name: "two", CreatedAt: created})
+	got, err = NewSessionRepository(d).Create(t.Context(), session.Session{ID: "s1", ProjectID: "p1", Name: "two", CreatedAt: created, Worktree: unnamed})
 	require.NoError(t, err)
 	assert.Equal(t, want, got, "the first one stays")
 
@@ -149,7 +167,7 @@ func TestSessionsAndSandboxes(t *testing.T) {
 	assert.Equal(t, []sandbox.Record{record}, all)
 	require.NoError(t, NewSandboxRepository(d).Delete(t.Context(), "s1"))
 
-	require.NoError(t, NewSessionRepository(d).MarkDeleting(t.Context(), "s1"))
+	require.NoError(t, NewSessionRepository(d).MarkDeleting(t.Context(), "s1", worktree.RemovalNone))
 	got, err = NewSessionRepository(d).GetByID(t.Context(), "s1")
 	require.NoError(t, err)
 	assert.True(t, got.Deleting)
@@ -213,4 +231,74 @@ func TestAgents(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(dir, "minke.db"))
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "private words", "deleted text does not stay in the file")
+}
+
+func TestWorktrees(t *testing.T) {
+	d := openWithProject(t, t.TempDir())
+	ctx, sessions, worktrees := t.Context(), NewSessionRepository(d), NewWorktreeRepository(d)
+	_, err := sessions.Create(ctx, one)
+	require.NoError(t, err)
+
+	want := one.Worktree
+	want.State, want.Registration, want.Restored = worktree.StateCreated, "/work/.git/worktrees/one", true
+	require.NoError(t, worktrees.UpdateState(ctx, want))
+	got, err := worktrees.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	// Only being told ends it, not a later change.
+	want.Restored = false
+	require.NoError(t, worktrees.UpdateState(ctx, want))
+	got, err = worktrees.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.True(t, got.Restored)
+	require.NoError(t, worktrees.ClearRestored(ctx, "s1"))
+
+	all, err := worktrees.List(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []worktree.Worktree{want}, all)
+	require.NoError(t, sessions.MarkDeleting(ctx, "s1", worktree.RemovalDiscard))
+	all, err = worktrees.List(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, all)
+	stored, err := sessions.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, worktree.RemovalDiscard, stored.Removal)
+	_, err = worktrees.GetByID(ctx, "none")
+	require.ErrorIs(t, err, worktree.ErrNotFound)
+}
+
+func TestBranches(t *testing.T) {
+	d := openWithProject(t, t.TempDir())
+	ctx, branches := t.Context(), NewBranchRepository(d)
+	_, err := NewSessionRepository(d).Create(ctx, one)
+	require.NoError(t, err)
+
+	stored, err := branches.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Zero(t, stored)
+	_, err = branches.GetByID(ctx, "gone")
+	require.ErrorIs(t, err, worktree.ErrNotFound)
+
+	want := branch.Stored{
+		BroughtIn: "c1", Undo: branch.Undo{What: "squash", Before: "c2", After: "c3"},
+		Step: branch.UnfinishedStep{Kind: "push", Head: "c3"},
+	}
+	require.NoError(t, branches.UpdateBroughtIn(ctx, "s1", want.BroughtIn))
+	require.NoError(t, branches.UpdateUndo(ctx, "s1", want.Undo))
+	require.NoError(t, branches.UpdateStep(ctx, "s1", want.Step))
+	stored, err = branches.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, want, stored)
+	unfinished, err := branches.ListUnfinished(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"s1"}, unfinished)
+
+	require.NoError(t, branches.UpdateUndo(ctx, "s1", branch.Undo{}))
+	require.NoError(t, branches.UpdateStep(ctx, "s1", branch.UnfinishedStep{}))
+	stored, err = branches.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.Equal(t, branch.Stored{BroughtIn: "c1"}, stored)
+	unfinished, err = branches.ListUnfinished(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, unfinished)
 }

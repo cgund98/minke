@@ -2,33 +2,34 @@
   import { Select } from 'bits-ui'
   import Counts from '../../components/ui/Counts.svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import { fold, sum } from '../../state/branch.svelte'
+  import { shortSha, sum, type Branch } from '../../state/branch.svelte'
+  import type { Sidebar } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
-  import type { SampleSession } from '../../state/types'
+  import type { FileCount, Hunk } from '../../state/types'
   import Blank from './Blank.svelte'
   import FileDiff from './FileDiff.svelte'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
   import { base } from './windows'
 
-  let { session }: { session: SampleSession } = $props()
+  interface Props {
+    sidebar: Sidebar
+    branch: Branch
+    files: (FileCount & { hunks: Hunk[]; note?: string })[]
+    /** Said in place of the files, such as that they are not there yet. */
+    instead?: string
+  }
 
-  const sidebar = $derived(session.sidebar)
-  const branch = $derived(session.branch)
+  let { sidebar, branch, files, instead }: Props = $props()
 
   const scopes = $derived([
     { value: 'all', label: 'All changes', note: branch.base },
     { value: 'uncommitted', label: 'Uncommitted', note: many(branch.files.length, 'file') },
     ...(branch.remote ? [{ value: 'push', label: 'Since last push', note: 'origin' }] : [])
   ])
-  const commit = $derived(branch.commits.find(({ sha }) => sha === sidebar.scope))
+  const commit = $derived(branch.commitOf(sidebar.scope))
   // A squashed commit is gone, and so is what it showed.
   const scope = $derived(scopes.find(({ value }) => value === sidebar.scope) ?? scopes[0]!)
-  const files = $derived.by(() => {
-    if (commit) return fold(commit.files)
-    if (scope.value === 'uncommitted') return fold(branch.files)
-    return scope.value === 'push' ? branch.sinceLastPush : branch.all
-  })
   const none = $derived(
     { uncommitted: 'Everything is committed.', push: 'Nothing has changed since the last push.' }[
       scope.value
@@ -68,9 +69,9 @@
     <Select.Trigger
       class="trigger"
       style="margin-left: -7px; color: var(--text)"
-      aria-label="Show: {commit ? `Commit ${commit.sha}` : scope.label}"
+      aria-label="Show: {commit ? `Commit ${shortSha(commit)}` : scope.label}"
     >
-      {#if commit}Commit <code>{commit.sha}</code>
+      {#if commit}Commit <code>{shortSha(commit)}</code>
       {:else if scope.value === 'uncommitted'}Uncommitted
       {:else}{scope.note} <span class="arrow">→</span> working tree{/if}
       <Icon name="down" size={12} />
@@ -112,7 +113,7 @@
         ontoggle={() => sidebar.toggle(`diff:${file.path}`)}
       />
     {:else}
-      <Blank>{none}</Blank>
+      <Blank>{instead ?? none}</Blank>
     {/each}
   </WindowBody>
 </div>

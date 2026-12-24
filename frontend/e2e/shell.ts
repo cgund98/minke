@@ -85,7 +85,10 @@ export class Shell {
     const timer = setTimeout(() => process.kill('SIGKILL'), 10_000)
     const [code] = await exited
     clearTimeout(timer)
-    if (code !== 0) throw new Error(`minke-api did not stop cleanly (exit code ${code})`)
+    if (code !== 0)
+      throw new Error(
+        `minke-api did not stop cleanly (exit code ${code}):\n${this.log.split('\n').slice(-12).join('\n')}`
+      )
   }
 
   async #start(): Promise<Connection> {

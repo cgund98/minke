@@ -24,6 +24,9 @@ type Message struct {
 	// Continue asks the agent to go on after a turn was cut. It is drawn as a
 	// record and not as the person's words.
 	Continue bool `json:"continue,omitempty"`
+	// Note is what Minke tells the agent besides. It is added when the message is sent,
+	// and not shown.
+	Note string `json:"-"`
 }
 
 // Feedback is one remark or failed check of a pull request.

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,3 +61,8 @@ func TestInspectRepository(t *testing.T) {
 	_, err = Inspector{}.InspectRepository(t.Context(), at("bare"))
 	require.ErrorIs(t, err, project.ErrFolder)
 }
+
+const (
+	waitFor = 10 * time.Second
+	tick    = 10 * time.Millisecond
+)

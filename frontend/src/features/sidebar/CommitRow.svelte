@@ -3,7 +3,7 @@
   import Button from '../../components/ui/Button.svelte'
   import Counts from '../../components/ui/Counts.svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import { fold, sum } from '../../state/branch.svelte'
+  import { fold, shortSha, sum } from '../../state/branch.svelte'
   import type { Commit } from '../../state/types'
 
   interface Props {
@@ -96,7 +96,9 @@
         Undo
       </Button>
     {/if}
-    <span class="facts"><code>{commit.sha}</code><span><Counts {...sum(files)} /></span></span>
+    <span class="facts">
+      <code>{shortSha(commit)}</code><span><Counts {...sum(files)} /></span>
+    </span>
     {#if action}
       <span class="action">
         <Button size="small" kind="plain" onclick={action.run}>{action.label}</Button>

@@ -11,14 +11,44 @@ CREATE TABLE projects (
   opened_at  INTEGER NOT NULL
 ) STRICT;
 
+-- Every session has a Git worktree of its own. Its folder and branch keep the name they were
+-- created with when the session is renamed.
 CREATE TABLE sessions (
   id         TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects (id),
   name       TEXT NOT NULL COLLATE NOCASE,
   archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
   created_at INTEGER NOT NULL,
+  -- Set before anything of the session is deleted, so that a crash cannot bring half
+  -- of it back: the next start finishes the deletion.
+  deleting   INTEGER NOT NULL DEFAULT 0 CHECK (deleting IN (0, 1)),
+
+  worktree_state      TEXT NOT NULL
+    CHECK (worktree_state IN ('creating', 'created', 'restoring')),
+  worktree_folder     TEXT NOT NULL DEFAULT '',
+  -- Where Git keeps what belongs to this worktree alone: .git/worktrees/<id>.
+  registration_folder TEXT NOT NULL DEFAULT '',
+  -- Why it could not be created or restored.
+  worktree_failure    TEXT NOT NULL DEFAULT '',
+  -- The agent has not been told yet that the worktree was restored.
+  worktree_restored   INTEGER NOT NULL DEFAULT 0 CHECK (worktree_restored IN (0, 1)),
+  -- What to do with the worktree, once deleting is set.
+  worktree_removal    TEXT NOT NULL DEFAULT ''
+    CHECK (worktree_removal IN ('', 'remove', 'discard', 'keep')),
+
+  branch            TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
+  base_branch       TEXT NOT NULL DEFAULT '',
+  base_commit       TEXT NOT NULL DEFAULT '',
+  -- What this commit reaches counts as our own, although somebody else made it.
+  brought_in_commit TEXT NOT NULL DEFAULT '',
+  -- The Git step under way, and what can be undone. JSON.
+  git_step          TEXT NOT NULL DEFAULT '',
+  undo              TEXT NOT NULL DEFAULT '',
   UNIQUE (project_id, name)
 ) STRICT;
+
+-- A disk may not tell apart names that differ only in case.
+CREATE UNIQUE INDEX session_branch ON sessions (project_id, branch) WHERE branch <> '';
 
 -- Without a foreign key: a sandbox may outlive its session until it is removed.
 CREATE TABLE sandboxes (

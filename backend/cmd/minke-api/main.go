@@ -79,6 +79,7 @@ func run() (err error) {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+	silent := newSilentConnections()
 	server := &http.Server{
 		Handler: bootstrap.NewRouter(httpapi.Options{
 			Logger:         logger,
@@ -89,6 +90,7 @@ func run() (err error) {
 		// Long requests, such as event streams, end when shutdown starts.
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
+		ConnState:         silent.follow,
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
@@ -112,6 +114,7 @@ func run() (err error) {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	silent.close()
 	// Together, because agents need their time to save, and a request may wait for
 	// one of them.
 	serverStopped := make(chan error, 1)

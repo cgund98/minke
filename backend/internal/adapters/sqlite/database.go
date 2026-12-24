@@ -26,8 +26,8 @@ const (
 // ErrInUse means that another Minke has the database open.
 var ErrInUse = errors.New("another Minke is using these files")
 
-// migrations are run in the order of their names, each once. Never change one that
-// has been released; add another.
+// migrations are run in the order of their names, each once. Nothing is released yet,
+// so change the first one. Never change one that has been released; add another.
 //
 //go:embed migrations/*.sql
 var migrations embed.FS
@@ -79,7 +79,7 @@ func Open(ctx context.Context, dir string) (_ *Database, err error) {
 	}
 	// Every statement is short, and one connection cannot wait for another's lock.
 	d.db.SetMaxOpenConns(1)
-	if err := d.migrate(ctx); err != nil {
+	if err := d.migrate(ctx, migrations); err != nil {
 		return nil, fmt.Errorf("migrate %s: %w", path, err)
 	}
 	if err := d.loadOwner(ctx); err != nil {
@@ -100,8 +100,8 @@ func (d *Database) Close() error {
 // OwnerID marks what this installation makes, so that it never touches another's.
 func (d *Database) OwnerID() string { return d.owner }
 
-func (d *Database) migrate(ctx context.Context) error {
-	files, err := fs.Glob(migrations, "migrations/*.sql")
+func (d *Database) migrate(ctx context.Context, scripts fs.FS) error {
+	files, err := fs.Glob(scripts, "migrations/*.sql")
 	if err != nil {
 		return err
 	}
@@ -114,7 +114,7 @@ func (d *Database) migrate(ctx context.Context) error {
 		return errors.New("a newer version of Minke has written this file")
 	}
 	for i, file := range files[done:] {
-		script, err := migrations.ReadFile(file)
+		script, err := fs.ReadFile(scripts, file)
 		if err != nil {
 			return err
 		}

@@ -38,20 +38,18 @@ func (p *fakeProcess) Stdout() io.Reader     { return p.stdout }
 func (p *fakeProcess) ErrorOutput() string   { return p.errorOutput }
 func (p *fakeProcess) Done() <-chan struct{} { return p.done }
 
-func (p *fakeProcess) exit() bool {
-	ended := false
+func (p *fakeProcess) exit() { p.end(false) }
+
+func (p *fakeProcess) end(killed bool) {
 	p.once.Do(func() {
-		ended = true
+		p.killed = killed
 		close(p.done)
 		_ = p.output.Close()
 	})
-	return ended
 }
 
 func (p *fakeProcess) Kill(context.Context) error {
-	if p.exit() {
-		p.killed = true
-	}
+	p.end(true)
 	return nil
 }
 

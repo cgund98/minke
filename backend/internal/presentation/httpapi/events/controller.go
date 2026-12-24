@@ -15,8 +15,10 @@ import (
 	domainchat "github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/health"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/observability"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/chat"
+	"github.com/cgund98/minke/backend/internal/presentation/httpapi/sessions"
 )
 
 // keepAliveInterval is how often a quiet stream sends a comment. Writing is also
@@ -29,6 +31,7 @@ var eventTypes = map[string]any{
 	health.TypeChecked:        apiv1.Envelope[apiv1.HealthCheckedPayload]{},
 	domainchat.TypeChanged:    apiv1.Envelope[chatv1.ChatChangedPayload]{},
 	agent.TypeOverviewChanged: apiv1.Envelope[chatv1.OverviewChangedPayload]{},
+	worktree.TypeChanged:      apiv1.Envelope[apiv1.WorktreeChangedPayload]{},
 	events.TypeMissed:         apiv1.Envelope[apiv1.EventsMissedPayload]{},
 }
 
@@ -110,6 +113,8 @@ func toMessage(event events.Event) (sse.Message, bool) {
 		return envelope(event, chat.ToChatChangedPayload(data)), true
 	case agent.OverviewChangedPayload:
 		return envelope(event, chat.ToOverviewChangedPayload(data)), true
+	case worktree.ChangedPayload:
+		return envelope(event, apiv1.WorktreeChangedPayload(sessions.ToWorktreeStatus(data.Overview))), true
 	case events.MissedPayload:
 		return envelope(event, apiv1.EventsMissedPayload{}), true
 	default:

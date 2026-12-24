@@ -319,3 +319,50 @@ func TestAddingASessionAgainKeepsItsStatus(t *testing.T) {
 		assert.Equal(t, agent.StatusWorking, b.Summary().Status)
 	})
 }
+
+// A commit must not catch half an edit, and a message must not wait forever for one.
+func TestAgentAndGitTakeTurns(t *testing.T) {
+	agenttest.InBench(t, func(b *agenttest.Bench) {
+		t := b.T
+		endStep, ok := b.Turns.TakeForGit("s1")
+		require.True(t, ok)
+		b.SendAndSettle("m1")
+		assert.Empty(t, b.CLI.Messages, "a Git step runs")
+
+		endStep()
+		b.Settle()
+		assert.Len(t, b.CLI.Messages, 1)
+		_, ok = b.Turns.TakeForGit("s1")
+		assert.False(t, ok, "the agent works")
+
+		tasks := 1
+		b.CLI.Agent(t).Reports <- agent.Event{BackgroundTasks: &tasks}
+		b.CLI.Agent(t).EndTurn(agent.TurnEnd{})
+		b.Settle()
+		assert.True(t, b.Turns.AgentWorks("s1"), "its background task may still write")
+		tasks = 0
+		b.CLI.Agent(t).Reports <- agent.Event{BackgroundTasks: &tasks}
+		b.Settle()
+		endStep, ok = b.Turns.TakeForGit("s1")
+		assert.True(t, ok)
+		endStep()
+
+		b.SendAndSettle("m2")
+		assert.True(t, b.Turns.AgentWorks("s1"))
+		b.CLI.Agent(t).Die()
+		b.Settle()
+		assert.False(t, b.Turns.AgentWorks("s1"), "one that has died has no turn")
+	})
+}
+
+func TestTellsTheAgentAboutItsWorktreeOnce(t *testing.T) {
+	agenttest.InBench(t, func(b *agenttest.Bench) {
+		t := b.T
+		b.Notes.Set("look again")
+		b.SendAndSettle("m1")
+		b.CLI.Agent(t).EndTurn(agent.TurnEnd{})
+		b.Settle()
+		b.SendAndSettle("m2")
+		assert.Equal(t, []string{"look again", ""}, b.CLI.NotesSent)
+	})
+}

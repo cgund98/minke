@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -35,7 +37,46 @@ type fakeClaude struct {
 
 type fields = map[string]any
 
+// answerOnce is the CLI with one question on its input: the changes to describe.
+func answerOnce() {
+	question, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		panic(err)
+	}
+	result, refused := "", strings.Contains(string(question), "+signed out")
+	_, file, hangs := strings.Cut(string(question), "+hang ")
+	switch {
+	case refused:
+		result = "Not logged in"
+	case hangs:
+		file, _, _ = strings.Cut(file, "\n")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			panic(err)
+		}
+		time.Sleep(time.Hour)
+	default:
+		for line := range strings.Lines(string(question)) {
+			if strings.HasPrefix(line, "+") {
+				result += "Add " + line[1:]
+			}
+		}
+		result += "\nBecause it was missing.\n"
+	}
+	line, err := json.Marshal(fields{"type": "result", "result": result, "is_error": refused})
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println(string(line))
+	if refused {
+		os.Exit(1)
+	}
+}
+
 func runFakeClaude() {
+	if slices.Contains(os.Args, "--no-session-persistence") {
+		answerOnce()
+		return
+	}
 	id := os.Args[len(os.Args)-1]
 	folder := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "projects", "-some-folder")
 	if err := os.MkdirAll(folder, 0o700); err != nil {

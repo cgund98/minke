@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { STEP_MS, type Ship } from './git'
+import type { Ship } from '../state/branch-steps'
+import { STEP_MS } from './git'
 import { searchSessions } from './rules'
 import { NewSession } from '../state/draft.svelte'
 import type { SampleSession } from '../state/types'

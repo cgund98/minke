@@ -12,7 +12,7 @@ The shell and the API speak one JSON object per line over stdin and stdout.
 | 2 | API, once it listens on a free port | `{"event":"ready","addr":"127.0.0.1:<port>","version":"<version>"}` |
 | 3 | Shell, on quit | `{"event":"shutdown"}` |
 
-- The shell waits 15 seconds for step 2 and 10 seconds after step 3, then kills the process. The API gives open requests 5 seconds to end.
+- The shell waits 15 seconds for step 2 and 10 seconds after step 3, then kills the process. The API gives open requests 5 seconds to end. Connections without a request are closed at once.
 - When stdin closes, the API stops as if asked to. That covers a crash of the shell.
 - When the API stops by itself, the shell emits `api-stopped` with the reason, and the UI offers to start it again.
 - After step 2, stdout is unused. Logs go to stderr and a file.

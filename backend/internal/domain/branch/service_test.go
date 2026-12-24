@@ -1,0 +1,414 @@
+package branch
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
+)
+
+// world is Git, the worktree, and the row of one session. It outlives a Service.
+type world struct {
+	mu        sync.Mutex
+	snapshot  Snapshot
+	stored    Stored
+	condition worktree.Condition
+	calls     []string
+	fail      map[string]error
+	block     string // The call that does not return until it is given up.
+	summaries []worktree.Summary
+	turns     *worktree.Turns
+	hooked    Message // The message of a commit after its hooks.
+	squashed  Message
+	cleaned   UnfinishedStep
+	diffs     []FileDiff
+	scope     Scope // Of the last Diff.
+	asked     agent.OneOffQuestion
+	answer    string
+}
+
+func newWorld(s Snapshot) *world {
+	return &world{snapshot: s, condition: worktree.ConditionReady, fail: map[string]error{}, turns: worktree.NewTurns()}
+}
+
+func (w *world) start(t *testing.T) *Service {
+	t.Helper()
+	s := NewService(Options{Repository: w, Worktrees: w, Git: w, Agent: w, Sandboxes: w, Turns: w.turns, Logger: slog.New(slog.DiscardHandler)})
+	w.turns.WhenEnded(func(string) {}, s.AgentEnded)
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (w *world) change(f func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	f()
+}
+
+func (w *world) call(ctx context.Context, name string, then func()) error {
+	w.mu.Lock()
+	w.calls = append(w.calls, name)
+	err, blocked := w.fail[name], w.block == name
+	if err == nil && !blocked && then != nil {
+		then()
+	}
+	w.mu.Unlock()
+	if blocked {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return err
+}
+
+func (w *world) made() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.calls)
+}
+
+func (w *world) GetByID(context.Context, string) (Stored, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.stored, nil
+}
+
+func (w *world) UpdateBroughtIn(_ context.Context, _, commit string) error {
+	w.change(func() { w.stored.BroughtIn = commit })
+	return nil
+}
+
+func (w *world) UpdateUndo(_ context.Context, _ string, undo Undo) error {
+	w.change(func() { w.stored.Undo = undo })
+	return nil
+}
+
+func (w *world) UpdateStep(ctx context.Context, _ string, step UnfinishedStep) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	w.change(func() { w.stored.Step = step })
+	return nil
+}
+
+func (w *world) ListUnfinished(context.Context) ([]string, error) {
+	if w.stored.Step.Kind == "" {
+		return nil, nil
+	}
+	return []string{"s1"}, nil
+}
+
+func (w *world) Check(context.Context, string) (worktree.Worktree, worktree.Status, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return one, worktree.Status{Condition: w.condition}, nil
+}
+
+func (w *world) SetSummary(_ string, summary worktree.Summary) {
+	w.change(func() { w.summaries = append(w.summaries, summary) })
+}
+
+func (w *world) Read(ctx context.Context, _ worktree.Worktree, _ Stored) (Snapshot, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.snapshot, ctx.Err()
+}
+
+func (w *world) Diff(_ context.Context, _ worktree.Worktree, scope Scope) ([]FileDiff, error) {
+	w.change(func() { w.scope = scope })
+	return w.diffs, nil
+}
+
+func (w *world) EarlierSubjects(context.Context, worktree.Worktree) ([]string, error) {
+	return []string{"Add a door"}, nil
+}
+
+func (w *world) EnsureRunning(ctx context.Context, _ string) error {
+	return w.call(ctx, "ensure running", nil)
+}
+
+func (w *world) Ask(ctx context.Context, q agent.OneOffQuestion) (string, error) {
+	err := w.call(ctx, "ask", func() { w.asked = q })
+	return w.answer, err
+}
+
+// commits puts one commit in place of the newest ones, and leaves no changes.
+func (w *world) commits(sha string, replaced int) func() {
+	return func() {
+		w.snapshot.Files = nil
+		w.snapshot.Commits = append([]Commit{commitBy(me, sha, "p", sha)}, w.snapshot.Commits[replaced:]...)
+		w.snapshot.AheadOfOrigin = append(w.snapshot.AheadOfOrigin, sha)
+		w.snapshot.Head = sha
+	}
+}
+
+func (w *world) CommitAll(ctx context.Context, _ worktree.Worktree, _ Message, skipHooks bool) error {
+	if skipHooks {
+		return w.call(ctx, "commit without hooks", w.commits("new", 0))
+	}
+	return w.call(ctx, "commit", w.commits("new", 0))
+}
+
+func (w *world) FoldAll(ctx context.Context, _ worktree.Worktree, _ bool) error {
+	return w.call(ctx, "fold", w.commits("folded", 1))
+}
+
+func (w *world) Reword(ctx context.Context, _ worktree.Worktree, _ Message, _ bool) error {
+	return w.call(ctx, "reword", w.commits("reworded", 1))
+}
+
+func (w *world) Squash(ctx context.Context, _ worktree.Worktree, head, parent string, message Message) error {
+	w.change(func() { w.squashed = message })
+	return w.call(ctx, "squash "+head+" onto "+parent, func() { w.commits("squashed", len(w.snapshot.Commits))() })
+}
+
+func (w *world) ResetTo(ctx context.Context, _ worktree.Worktree, commit string) error {
+	return w.call(ctx, "reset to "+commit, func() { w.snapshot.Head = commit })
+}
+
+func (w *world) MessageOf(context.Context, worktree.Worktree, string) (Message, error) {
+	return w.hooked, nil
+}
+
+func (w *world) HeadOf(context.Context, worktree.Worktree) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.snapshot.Head, nil
+}
+
+func (w *world) Push(ctx context.Context, _ worktree.Worktree, origin string, force, _ bool) error {
+	name := "push over " + origin
+	if force {
+		name = "force " + name
+	}
+	return w.call(ctx, name, func() { w.snapshot.Origin, w.snapshot.AheadOfOrigin = w.snapshot.Head, nil })
+}
+
+func (w *world) Fetch(ctx context.Context, _ worktree.Worktree) error {
+	return w.call(ctx, "fetch", nil)
+}
+
+func (w *world) RebaseOntoOrigin(ctx context.Context, _ worktree.Worktree) error {
+	return w.call(ctx, "rebase", nil)
+}
+
+func (w *world) CherryPick(ctx context.Context, _ worktree.Worktree, commits []string) error {
+	return w.call(ctx, "pick "+commits[0], nil)
+}
+
+func (w *world) CleanUp(ctx context.Context, _ worktree.Worktree, step UnfinishedStep) error {
+	w.change(func() { w.cleaned = step })
+	return w.call(ctx, "clean up", nil)
+}
+
+func (w *world) steps(steps Steps) Steps {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	steps.Expected = Expected{Head: w.snapshot.Head, Origin: w.snapshot.Origin}
+	if steps.Message == (Message{}) {
+		steps.Message = Message{Subject: "x"}
+	}
+	return steps
+}
+
+func TestSquashAndForcePush(t *testing.T) {
+	w := newWorld(at(1, nil))
+	s := w.start(t)
+	state, err := s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeSquash, Push: PushForce}))
+	require.NoError(t, err)
+	// The changes are committed first, so that at no moment anything is only staged.
+	assert.Equal(t, []string{"commit", "squash new onto c0", "force push over c1"}, w.made())
+	assert.Nil(t, state.Problem)
+	assert.Equal(t, "squashed", state.Origin)
+	assert.Empty(t, state.Undoable, "it is pushed")
+	assert.Zero(t, w.stored.Step)
+	assert.Equal(t, Undo{What: "squash", Before: "c2", After: "squashed"}, w.stored.Undo)
+}
+
+func TestUndo(t *testing.T) {
+	w := newWorld(at(0, nil))
+	s := w.start(t)
+	state, err := s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeFold}))
+	require.NoError(t, err)
+	assert.Equal(t, "fold", state.Undoable)
+	_, err = s.Undo(t.Context(), "s1", Expected{Head: "other"})
+	require.ErrorIs(t, err, ErrBranchChanged)
+	state, err = s.Undo(t.Context(), "s1", w.steps(Steps{}).Expected)
+	require.NoError(t, err)
+	assert.Equal(t, "c2", state.Head)
+	assert.Empty(t, state.Undoable)
+	_, err = s.Undo(t.Context(), "s1", w.steps(Steps{}).Expected)
+	require.ErrorAs(t, err, new(*ImpossibleError))
+	assert.Equal(t, []string{"fold", "reset to c2"}, w.made())
+}
+
+func TestProblemStaysUntilSomethingChanges(t *testing.T) {
+	w := newWorld(at(1, nil))
+	w.fail["commit"] = &StoppedError{Problem: Problem{Kind: ProblemCommitHook, Output: "lint"}}
+	s := w.start(t)
+	steps := w.steps(Steps{Shape: ShapeCommit, Push: PushNormal})
+	state, err := s.Do(t.Context(), "s1", steps)
+	require.NoError(t, err)
+	assert.Equal(t, ProblemCommitHook, state.Problem.Kind)
+	assert.Equal(t, []string{"commit"}, w.made(), "nothing is pushed after a problem")
+	state, err = s.Get(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.NotNil(t, state.Problem)
+	assert.True(t, w.summaries[len(w.summaries)-1].Problem)
+
+	steps.SkipHooks = true
+	state, err = s.Do(t.Context(), "s1", steps)
+	require.NoError(t, err)
+	assert.Nil(t, state.Problem)
+	assert.Equal(t, []string{"commit", "commit without hooks", "push over c1"}, w.made())
+
+	for name, change := range map[string]func(){
+		"an edit":        func() { w.change(func() { w.snapshot.Files = []FileChange{{Path: "b"}} }) },
+		"the agent":      func() { require.True(t, w.turns.TakeForAgent("s1")); w.turns.EndForAgent("s1") },
+		"another commit": func() { w.change(func() { w.snapshot.Head = "elsewhere" }) },
+	} {
+		w.change(func() { w.snapshot = at(1, nil) })
+		state, err = s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeCommit}))
+		require.NoError(t, err)
+		require.NotNil(t, state.Problem, name)
+		change()
+		state, err = s.Get(t.Context(), "s1")
+		require.NoError(t, err)
+		assert.Nil(t, state.Problem, name)
+	}
+}
+
+func TestSomebodyElseHasPushed(t *testing.T) {
+	w := newWorld(at(1, func(s *Snapshot) { s.Files = nil }))
+	w.fail["push over c1"] = &StoppedError{OriginMoved: true, Problem: Problem{Kind: ProblemPush, Message: "moved"}}
+	s := w.start(t)
+	state, err := s.Do(t.Context(), "s1", w.steps(Steps{Push: PushNormal}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"push over c1", "fetch"}, w.made())
+	assert.Equal(t, "moved", state.Problem.Message, "nobody knows yet what it was")
+
+	w.change(func() {
+		w.snapshot.Origin, w.snapshot.NeverOurs = "t1", []string{"t1"}
+		w.snapshot.OnlyOnOrigin = []Commit{commitBy("Priya", "t1", "c1", "Theirs")}
+		w.fail["rebase"] = &StoppedError{Problem: Problem{Kind: ProblemConflict, Message: "`a.ts`"}}
+	})
+	state, err = s.BringIn(t.Context(), "s1", w.steps(Steps{}).Expected)
+	require.NoError(t, err)
+	assert.Equal(t, "The commit by Priya and yours change the same lines of `a.ts`. Nothing was changed. Put them together in a terminal.", state.Problem.Message)
+
+	// Ours replace something there, so theirs go on top, and count as ours from now on.
+	w.change(func() {
+		w.snapshot.OnlyOnOrigin = append(w.snapshot.OnlyOnOrigin, commitBy(me, "o1", "c1", "Before"))
+	})
+	_, err = s.BringIn(t.Context(), "s1", w.steps(Steps{}).Expected)
+	require.NoError(t, err)
+	assert.Equal(t, "pick t1", w.made()[len(w.made())-1])
+	assert.Equal(t, "t1", w.stored.BroughtIn)
+
+	w.change(func() { w.snapshot.Files = []FileChange{{Path: "a"}} })
+	_, err = s.BringIn(t.Context(), "s1", w.steps(Steps{}).Expected)
+	require.ErrorAs(t, err, new(*ImpossibleError))
+}
+
+func TestStepWaitsForNoAgentAndNoAgentForAWorktree(t *testing.T) {
+	w := newWorld(at(0, nil))
+	s := w.start(t)
+	require.True(t, w.turns.TakeForAgent("s1"))
+	_, err := s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeCommit}))
+	require.ErrorIs(t, err, worktree.ErrInUse)
+	state, err := s.Get(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.True(t, state.AgentWorks)
+	w.turns.EndForAgent("s1")
+
+	w.change(func() { w.condition = worktree.ConditionMissing })
+	_, err = s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeCommit}))
+	require.ErrorAs(t, err, new(*worktree.ConditionError))
+	assert.Empty(t, w.made())
+}
+
+// Or the person's next step could be refused because of the one that is done.
+func TestTurnEndsBeforeTheAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(at(0, nil))
+		s := w.start(t)
+		ended := false
+		w.turns.WhenEnded(func(string) {
+			time.Sleep(time.Second) // An answer that does not wait for the end would be first.
+			ended = true
+		}, s.AgentEnded)
+		_, err := s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeCommit}))
+		require.NoError(t, err)
+		assert.True(t, ended)
+	})
+}
+
+func TestStepOutlivesItsCallerButNotMinke(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(at(0, nil))
+		w.block = "push over "
+		s := w.start(t)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, err := s.Do(ctx, "s1", w.steps(Steps{Push: PushNormal}))
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		state, err := s.Get(t.Context(), "s1")
+		require.NoError(t, err)
+		assert.Equal(t, "Pushing", state.Busy)
+		assert.False(t, w.turns.TakeForAgent("s1"))
+		_, err = s.Do(t.Context(), "s1", w.steps(Steps{Push: PushNormal}))
+		require.ErrorIs(t, err, worktree.ErrInUse)
+
+		s.Close()
+		unfinished := UnfinishedStep{Kind: "push", Head: "c2", Began: time.Now().Add(-time.Second)}
+		assert.Equal(t, unfinished, w.stored.Step)
+		w.block = ""
+		s = w.start(t)
+		require.NoError(t, s.Repair(t.Context()))
+		synctest.Wait()
+		assert.Equal(t, []string{"push over ", "clean up", "fetch"}, w.made())
+		assert.Equal(t, unfinished, w.cleaned)
+		assert.Zero(t, w.stored.Step)
+	})
+}
+
+func TestStepThatHangsIsEnded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(at(0, nil))
+		w.block = "commit"
+		s := w.start(t)
+		state, err := s.Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeCommit}))
+		require.NoError(t, err)
+		assert.Contains(t, state.Problem.Message, "10 minutes")
+		assert.Equal(t, []string{"commit", "clean up"}, w.made())
+		assert.Zero(t, w.stored.Step)
+		assert.True(t, w.turns.TakeForAgent("s1"))
+	})
+}
+
+func TestUnforeseenErrorIsNoProblem(t *testing.T) {
+	w := newWorld(at(0, nil))
+	w.fail["commit"] = errors.New("the disk is gone")
+	_, err := w.start(t).Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeCommit}))
+	require.ErrorContains(t, err, "the disk is gone")
+	assert.Zero(t, w.stored.Step)
+	assert.True(t, w.turns.TakeForAgent("s1"))
+}
+
+func TestSquashKeepsWhatAHookAddedToTheMessage(t *testing.T) {
+	w := newWorld(at(0, nil))
+	w.hooked = Message{Subject: "All", Body: "Change-Id: I1"}
+	require.NotEmpty(t, w.snapshot.Files)
+	_, err := w.start(t).Do(t.Context(), "s1", w.steps(Steps{Shape: ShapeSquash, Message: Message{Subject: "All"}}))
+	require.NoError(t, err)
+	assert.Equal(t, w.hooked, w.squashed)
+}

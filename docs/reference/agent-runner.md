@@ -73,7 +73,7 @@ The CLI's transcript is the record of a conversation; Minke stores no copy. The 
 
 ## Claude Code
 
-`backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `manual`.
+`backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `manual`. A question outside every chat, such as for a [commit message](branches.md#messages-by-claude), gets a CLI of its own that ends with the answer.
 
 - The command is `claude` on the `PATH`, unless `--claude-command` or `MINKE_CLAUDE_COMMAND` names another. A packaged app started from Finder has a short `PATH`, and may not find it.
 - It uses the user's own configuration folder and sign-in.

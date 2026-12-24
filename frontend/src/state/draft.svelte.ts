@@ -14,7 +14,8 @@ export class Draft {
 /** A session being set up on the new-session screen. Its project is in the address. */
 export class NewSession {
   name = $state('')
-  base = $state('main')
+  /** The source branch. Empty until the project's branches are known. */
+  base = $state('')
   sandbox = $state<Sandbox>('Container')
   readonly draft: Draft
 

@@ -9,38 +9,46 @@
     canRewrite,
     footOf,
     isCommitting,
-    messageOf,
     rowFor,
     rowOf,
     squashLabel,
     type Action,
+    type BranchGit,
     type Ship,
-    type Step
-  } from '../../mock/git'
-  import { sum, type Row, type Writing } from '../../state/branch.svelte'
-  import type { Scope } from '../../state/sidebar.svelte'
+    type Step,
+    type Written
+  } from '../../state/branch-steps'
+  import { sum, type Branch, type Row, type Writing } from '../../state/branch.svelte'
+  import type { Scope, Sidebar } from '../../state/sidebar.svelte'
   import { feedback, many } from '../../state/status'
-  import type { Commit, CommitMessage, SampleSession } from '../../state/types'
-  import type { SampleWorkspace } from '../../mock/workspace.svelte'
+  import type { Commit, CommitMessage } from '../../state/types'
   import CommitRow from './CommitRow.svelte'
   import { BRANCH_FIELD, BRANCH_STEP, focusBranch, focusBranchStep, focusTab } from './focus'
   import MessageFields from './MessageFields.svelte'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { workspace, session }: { workspace: SampleWorkspace; session: SampleSession } = $props()
+  interface Props {
+    branch: Branch
+    sidebar: Sidebar
+    /** Does the steps. */
+    git: BranchGit
+  }
 
-  const git = $derived(workspace.git)
-  const sidebar = $derived(session.sidebar)
-  const branch = $derived(session.branch)
-  const locked = $derived(git.locked(session))
+  let { branch, sidebar, git }: Props = $props()
+
+  const locked = $derived(git.locked)
   /** Claude may still change files, so there is nothing to commit yet. */
   const working = $derived(locked && !branch.busy)
   const row = $derived(rowOf(branch))
   const foot = $derived(working ? undefined : footOf(branch))
   const newest = $derived(branch.commits.at(-1))
   const rewrites = $derived(canRewrite(branch) && !locked)
-  const theirs = $derived(branch.problem?.kind === 'moved' ? branch.problem.commit : undefined)
+  const theirs = $derived(branch.problem?.kind === 'moved' ? branch.problem.commits : [])
+  const isHooked = $derived(branch.problem?.kind === 'hook')
+  const hooked = $derived(
+    branch.problem?.kind === 'hook' && branch.problem.push ? 'push' : 'commit'
+  )
 
   // A new version of a commit renews those after it, so the line goes under the oldest one that
   // origin does not have.
@@ -60,8 +68,10 @@
     return `${pr.draft ? 'draft' : 'open'}, ${pr.checks === 'running' ? 'checks running' : 'waiting for review'}`
   })
 
-  /** What the person typed for the newest commit's message. */
+  /** What the person typed for the newest commit's message, until it is saved. */
   let edited = $state<Partial<CommitMessage>>({})
+  /** The commit that it is for. */
+  let editedFor = ''
 
   let page = $state<HTMLElement>()
   let dragged = $state<'files' | Commit>()
@@ -80,18 +90,18 @@
 
   function ship(steps: Ship) {
     const { shape, pr } = steps
-    const message = pr ?? (shape && messageOf(branch, shape === 'one' ? 'one' : 'add'))
+    const message = pr ?? (shape && branch.messageOf(shape === 'one' ? 'one' : 'add'))
     // An empty first line is never sent. The field is shown instead.
     if (message && shape !== 'into' && !message.subject.trim())
       return open(pr ? 'pr' : shape === 'one' ? 'squash' : 'files')
-    void act(git.ship(session, steps))
+    void act(git.ship(steps))
   }
 
   function go(step: Step) {
     if (locked) return
-    if (step === 'fix') workspace.askToFix(session)
-    else if (step === 'bring') void act(git.bringIn(session))
-    else if (step === 'skip') void act(git.skipHook(session))
+    if (step === 'fix') git.askToFix()
+    else if (step === 'bring') void act(git.bringIn())
+    else if (step === 'skip') void act(git.skipHook())
     else ship(step)
   }
 
@@ -110,18 +120,33 @@
     branch.typed[writing] = { ...branch.typed[writing], ...change }
   }
 
+  const writeFor = (what: Written) =>
+    git.writeMessage && ((signal: AbortSignal) => git.writeMessage!(what, signal))
+
   function edit() {
-    edited = {}
+    if (newest?.sha !== editedFor) edited = {}
+    editedFor = newest?.sha ?? ''
     open('edit')
   }
 
-  function save() {
+  async function save() {
     if (!newest) return
     const message = { subject: newest.subject, body: newest.body, ...edited }
     if (!message.subject.trim()) return void focusBranch()
-    git.reword(session, message)
-    if (branch.commits.at(-1) === newest) branch.open(newest.sha)
-    void focusBranchStep()
+    const before = newest.sha
+    const saving = git.reword(message)
+    await act(saving)
+    const isSame = branch.commits.at(-1)?.sha === before
+    if (await saving) {
+      edited = {}
+      // The message is as it was, so nothing has closed the form.
+      if (isSame) branch.open(before)
+    } else if (isSame && !isHooked) branch.open('edit') // A hook has its own way on.
+  }
+
+  function cancel() {
+    edited = {}
+    if (newest) branch.open(newest.sha)
   }
 
   function show(scope: Scope) {
@@ -150,11 +175,22 @@
   <MessageFields
     {id}
     {label}
-    message={messageOf(branch, writing)}
+    message={branch.messageOf(writing)}
     disabled={locked}
+    write={writing === 'pr' ? undefined : writeFor(writing)}
     oninput={(change) => type(writing, change)}
     onsubmit={() => go(step)}
   />
+{/snippet}
+
+{#snippet stopped(message: string, output = '')}
+  <div class="inside" role="alert">
+    <p class="label">{message}</p>
+    {#if output}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <pre tabindex="0" role="region" aria-label="What Git said">{output}</pre>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet squashing()}
@@ -168,12 +204,13 @@
       id={BRANCH_FIELD}
       label="Message of this commit"
       message={{ subject: newest.subject, body: newest.body, ...edited }}
+      write={locked ? undefined : writeFor('edit')}
       oninput={(change) => (edited = { ...edited, ...change })}
-      onsubmit={save}
+      onsubmit={() => void save()}
     />
     <div class="buttons">
-      <Button size="small" kind="plain" onclick={() => branch.open(newest.sha)}>Cancel</Button>
-      <Button size="small" onclick={save}>Save message</Button>
+      <Button size="small" kind="plain" onclick={cancel}>Cancel</Button>
+      <Button size="small" disabled={locked} onclick={() => void save()}>Save message</Button>
     </div>
   {/if}
 {/snippet}
@@ -190,12 +227,14 @@
     open={opened && !(working && its === 'squash')}
     ontoggle={() => branch.open(opened ? '' : its)}
     onshow={() => show(commit.sha)}
-    onedit={last && !commit.by && !locked && !branch.problem ? edit : undefined}
+    onedit={last && !commit.by && branch.rewordable && !locked && !isHooked && !theirs.length
+      ? edit
+      : undefined}
     action={last && rewrites && branch.commits.length > 1
       ? { label: squashLabel(branch), run: squash }
       : undefined}
-    undo={last && branch.undoable && !locked && !branch.problem
-      ? { what: branch.undoable, run: () => git.undo(session) }
+    undo={last && branch.undoable && !locked && !isHooked
+      ? { what: branch.undoable, run: () => void act(git.undo()) }
       : undefined}
     ondragstart={rewrites && branch.commits.length > 1 ? (event) => drag(event, commit) : undefined}
     ondragend={() => (dragged = undefined)}
@@ -229,6 +268,13 @@
 
 <WindowBody {sidebar} id="branch">
   <div class="page" bind:this={page}>
+    {#if branch.blocked}<p class="label blocked" role="status">{branch.blocked}</p>{/if}
+    {#if branch.problem?.kind === 'failed'}
+      {@render stopped(branch.problem.message, branch.problem.output)}
+    {:else if branch.problem?.kind === 'moved' && branch.problem.conflict}
+      {@render stopped(branch.problem.conflict)}
+    {/if}
+
     {#if branch.files.length}
       <!-- Dragging it is the same as its button. -->
       <div
@@ -259,13 +305,17 @@
     {#if branch.problem?.kind === 'hook'}
       <div class="inside">
         <div role="alert">
-          <p class="label">The lint hook stopped the commit. Your message is kept.</p>
+          <p class="label">
+            {hooked === 'push'
+              ? 'A hook stopped the push. Your commits are kept.'
+              : 'A hook stopped the commit. Your message is kept.'}
+          </p>
           <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <pre tabindex="0" role="region" aria-label="Hook output">{branch.problem.output}</pre>
         </div>
         <div class="buttons end">
           <Button size="small" kind="second" disabled={locked} onclick={() => go('skip')}>
-            Commit without the hook
+            {hooked === 'push' ? 'Push' : 'Commit'} without the hook
           </Button>
           <Button id={BRANCH_STEP} size="small" disabled={locked} onclick={() => go('fix')}>
             Ask Claude to fix
@@ -327,7 +377,7 @@
           {@render fields(
             'pr',
             'Pull request title',
-            { pr: { ...messageOf(branch, 'pr'), draft: branch.draft } },
+            { pr: { ...branch.messageOf('pr'), draft: branch.draft } },
             BRANCH_FIELD
           )}
           <label>
@@ -336,9 +386,9 @@
         </div>
       {/if}
       <ul aria-label="Commits on origin">
-        {#if theirs}
-          {@render origins(theirs, `Pushed by ${theirs.by}, not in your copy yet`, true)}
-        {/if}
+        {#each theirs.toReversed() as commit (commit.sha)}
+          {@render origins(commit, `Pushed by ${commit.by}, not in your copy yet`, true)}
+        {/each}
         {#each below as commit (commit.sha)}{@render ours(commit)}{/each}
         {#each branch.replaced.toReversed() as commit (commit.sha)}
           {@render origins(commit, 'On origin, replaced by the next push', false)}
@@ -364,9 +414,10 @@
           {foot.other.label}
         </Button>
       {/if}
-      <Button id={BRANCH_STEP} size="small" onclick={() => press(foot.main)}>
-        {foot.main.label}
-      </Button>
+      {#if foot.main}
+        {const main = $derived(foot.main)}
+        <Button id={BRANCH_STEP} size="small" onclick={() => press(main)}>{main.label}</Button>
+      {/if}
     </div>
   </div>
 {/if}

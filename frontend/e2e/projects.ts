@@ -12,25 +12,21 @@ export { expect }
 
 export const test = base.extend<{ repository: string }>({
   /** The folder of a Git repository called "app", with one commit and a folder "src". */
-  // eslint-disable-next-line no-empty-pattern -- Playwright insists on a pattern
-  repository: async ({}, use) => {
+  repository: async ({ page }, use) => {
     const parent = await realpath(await mkdtemp(join(tmpdir(), 'minke-repo-')))
     const folder = join(parent, 'app')
     await mkdir(join(folder, 'src'), { recursive: true })
     const git = (...args: string[]) => execFileSync('git', ['-C', folder, ...args])
-    git('init', '-q')
-    git(
-      ...[
-        '-c',
-        'user.name=Test',
-        '-c',
-        'user.email=test@example.com',
-        '-c',
-        'commit.gpgsign=false'
-      ],
-      ...['commit', '-q', '--allow-empty', '-m', 'first']
-    )
+    git('init', '-q', '-b', 'main')
+    // Minke commits in it too, not only this test.
+    git('config', 'user.name', 'Test')
+    git('config', 'user.email', 'test@example.com')
+    git('config', 'commit.gpgsign', 'false')
+    git('config', 'core.hooksPath', join(folder, '.git', 'hooks'))
+    git('commit', '-q', '--allow-empty', '-m', 'first')
     await use(folder)
+    // The page still reads branches. Without their repository, that would be an error.
+    await page.goto('about:blank')
     await rm(parent, { recursive: true, force: true })
   }
 })
@@ -60,7 +56,7 @@ export async function openProject(page: Page, shell: Shell, repository: string) 
 
 /** From the new-session screen, with a project chosen. */
 export async function startSession(page: Page, name: string, message: string) {
-  await page.getByRole('textbox', { name: 'Session name' }).fill(name)
+  await page.getByRole('textbox', { name: 'Worktree name' }).fill(name)
   await page.keyboard.press('Enter')
   await page.keyboard.type(message)
   await page.keyboard.press('Enter')

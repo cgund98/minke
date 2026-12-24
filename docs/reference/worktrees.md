@@ -1,0 +1,79 @@
+# Worktrees
+
+Where each session's Git worktree is, how it is made and removed, and what happens when it disappears. [Architecture](../concepts/architecture.md#a-worktree-for-every-session) says why every session has one. What is done with the branch is in [Branches](branches.md).
+
+## Where they are
+
+| Thing | Value | Changes later |
+| --- | --- | --- |
+| Worktree | `<project>/.minke/worktrees/<name>` | No. Claude Code finds its conversations by folder |
+| Branch | The session's name, as typed | Not by Minke. Renaming the session leaves it |
+| Source branch | A local branch, chosen on the new-session screen. Its commit is stored | No |
+
+- `.minke/.gitignore` holds `*`, so Git in the project sees nothing of all this. Minke writes it again when it is missing.
+- A session is refused when `.minke` or `.minke/worktrees` is a link or a file, or when the repository tracks something in `.minke`.
+- Minke does not fetch before it starts a session. The branch suggested as the source is the default branch of `origin`, or else the one that the project has checked out.
+- The worktree is locked. `git worktree prune`, `git gc`, and `git worktree remove --force` leave it alone, and Git does not delete its branch.
+- **`git clean -ffdx` in the project deletes all worktrees,** with everything that is not committed. `git clean -fdx` does not.
+
+## Creation
+
+`PUT /api/v1/sessions/{sessionId}` checks the names and stores the session. A job then runs `git worktree add`, without hooks, for up to 10 minutes. The first message waits for it.
+
+A job that failed or was cut off is done over: by **Try again**, or by the next start. It clears only a worktree that Git lists for this repository at this path. A branch with commits, or a folder with files that Git does not know, is never touched; the job then fails and says so.
+
+## Conditions
+
+Git is asked before the sandbox starts and before each Git step. In between, Minke looks at every worktree each 5 seconds without Git. What seems wrong has to be so for 2 more seconds. The first match counts:
+
+| Condition | When | Way out |
+| --- | --- | --- |
+| `creating` | The job runs | |
+| `create_failed` | The job failed | Try again |
+| `project_missing` | The repository is not at its path | Put it back, then Check again |
+| `missing` | There is no folder, or an empty one | Restore worktree |
+| `disconnected` | The files are there without their `.git` file, and Git still knows the worktree | Restore worktree |
+| `unrecognized` | Something else is there | Move it away, then Check again |
+| `ready` | Git names this folder as the top of this worktree | |
+
+It is not enough that Git answers. Without its `.git` file, Git finds the project around the worktree, and `git add -A` would stage files there. So Minke and the sandbox set `GIT_CEILING_DIRECTORIES`, which keeps Git from looking above the worktree. That does not help where the path of the project has a colon in it.
+
+**When a worktree is gone, its sandbox is stopped.** A folder moved to the Trash takes running programs along: the agent would go on writing there. Up to 7 seconds of work can end up in the Trash. For `project_missing` nothing is stopped.
+
+When the folder comes back by itself, the condition is `ready` again.
+
+## Restore
+
+`POST /api/v1/sessions/{sessionId}/worktree/restore` never overwrites a file, so it asks for no confirmation. It does what fits:
+
+| Found | Does |
+| --- | --- |
+| Git still knows the worktree | Writes the `.git` file, and if the folder was gone, the files from the index. Staged changes come back too |
+| Only the branch is left | `git worktree add` with that branch |
+| Neither is left | Refuses. The chat can still be read |
+| The branch is checked out elsewhere, or the worktree was moved with Git | Refuses, and names the place |
+
+Commits are always safe. **Changes that were neither committed nor staged are lost,** and so are ignored files such as `.env.local`. The next message tells the agent that the worktree was restored.
+
+## Deletion
+
+`DELETE /api/v1/sessions/{sessionId}` removes the worktree, and keeps the branch and its commits.
+
+| `worktree=` | Does |
+| --- | --- |
+| `remove`, the default | Refuses with [worktree-has-changes](problems.md#worktree-has-changes) if something would be lost |
+| `discard` | Removes it with its changes |
+| `keep` | Leaves the folder. The only way for `unrecognized` and `project_missing` |
+
+The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. Ignored files do not count, but are deleted. If Git refuses in the last moment, such as for a new file, the folder stays, and only the log says so. The folder is removed in the background; the next start goes on with what was cut off.
+
+Archiving a session leaves its worktree as it is.
+
+## Verification
+
+- `backend/internal/domain/worktree/` has tests for the conditions, what Restore does, the jobs, and removals that were cut off.
+- `backend/internal/adapters/git/worktrees_test.go` covers the same with a real Git, among it a `kill -9` during the checkout.
+- `backend/tests/api/worktrees_test.go` covers the real API: deleted, restored, refused, and removed worktrees.
+- `frontend/e2e/worktrees.spec.ts` covers the screens.
+- Tried by hand with Claude Code: a conversation goes on after its worktree was moved away and restored.
+- Not covered: submodules except in a deletion, Git LFS, the Trash of the Finder itself, and a project that is moved for good.

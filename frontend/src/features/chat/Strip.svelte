@@ -5,7 +5,10 @@
   import type { Schemas } from '../../api/events'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
+  import { hasNews } from '../../state/branch-steps'
+  import type { WindowId } from '../../state/sidebar.svelte'
   import Approval from './Approval.svelte'
+  import BranchStrip from './BranchStrip.svelte'
   import Elapsed from './Elapsed.svelte'
   import Questions from './Questions.svelte'
   import StripFrame from './StripFrame.svelte'
@@ -15,12 +18,22 @@
     session: LiveSession
     /** The person has done what was asked. */
     ondone: () => void
+    /** Opens a window in the sidebar. */
+    onwindow: (id: WindowId) => void
   }
 
-  let { workspace, session, ondone }: Props = $props()
+  let { workspace, session, ondone, onwindow }: Props = $props()
 
   const head = $derived(session.head)
   const request = $derived(head?.requests?.[0])
+
+  const branch = $derived(session.branch)
+  /** Without a worktree, the chat says what is wrong. */
+  const news = $derived(session.worktree.condition === 'ready' && branch.known && hasNews(branch))
+  /** Claude rests because the person said so, and there is nothing to press about it. */
+  const isJustStopped = $derived(
+    head?.hold === 'stopped' && !head.canContinue && !session.held && !session.error
+  )
 
   /** Why nothing goes on, although nothing is wrong. */
   const HOLDS: Record<string, string | undefined> = {
@@ -90,12 +103,14 @@
       <Icon name="stop" size={12} />Stop
     </Button>
   </StripFrame>
-{:else if head && (head.hold || head.canContinue || session.held || session.error)}
+{:else if head && !(news && isJustStopped) && (head.hold || head.canContinue || session.held || session.error)}
   <StripFrame>
     <p>{HOLDS[head.hold ?? ''] ?? 'Stopped'}</p>
     {#if session.error}<!-- Its button is in the chat. -->
     {:else if head.canContinue}{@render next('Continue', () => session.goOn())}
     {:else if session.held}{@render next('Send again', () => session.release())}{/if}
   </StripFrame>
+{:else if news}
+  <BranchStrip {branch} git={branch} sidebar={session.sidebar} {onwindow} {ondone} />
 {/if}
-<!-- When Claude is idle there is nothing to say, and so no strip. -->
+<!-- When Claude is idle and the branch needs nothing, there is no strip. -->

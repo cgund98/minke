@@ -14,7 +14,7 @@ export interface SessionError {
   /** Claude tries again by itself, so nothing is asked of the person. */
   retry?: { at: number; attempt: number; maxAttempts: number }
   /** The one button. */
-  button?: { label: string; does: 'continue' | 'release' }
+  button?: { label: string; does: 'continue' | 'release' | 'restore' }
   /** It is about the messages that wait, and so comes after them. */
   afterWaiting?: boolean
 }
@@ -153,6 +153,76 @@ export function errorOf(
       afterWaiting: true
     }
   )
+}
+
+type Condition = Schemas['WorktreeStatus']['condition']
+
+/** What the navbar says about a worktree that cannot be used. */
+const WORKTREES: Partial<Record<Condition, string>> = {
+  missing: 'Worktree deleted',
+  disconnected: 'Worktree needs repair',
+  unrecognized: 'Worktree replaced',
+  project_missing: 'Repository not found',
+  create_failed: 'Setup failed'
+}
+
+export const shortWorktreeError = (worktree?: Schemas['WorktreeStatus']): string | undefined =>
+  worktree && WORKTREES[worktree.condition]
+
+/** Why the worktree of a session cannot be used, or nothing. Until that is solved, nothing goes on. */
+export function worktreeError({
+  folder,
+  branch,
+  worktree
+}: Schemas['Session']): SessionError | undefined {
+  const again = (label: string) => ({ label, does: 'restore' as const })
+  // The path inside the project is enough, and the same one that Git shows.
+  const inside = folder.indexOf('/.minke/')
+  const place = `\`${inside < 0 ? folder : folder.slice(inside + 1)}\``
+  // What came of the last try. Its first line says why, and the rest is Git's own output.
+  const [reason, ...output] = (worktree?.failure ?? '').split('\n')
+  switch (worktree?.condition) {
+    case 'missing':
+      if (worktree.nothingLeft)
+        return {
+          title: 'The worktree and its branch were deleted',
+          text: 'This session cannot go on. You can still read it.'
+        }
+      return {
+        title: 'The worktree was deleted',
+        text:
+          reason ||
+          `${place} is gone. Your commits are safe on the branch ${branch}. Changes that were not committed are lost, unless the folder is in the Trash: then put it back first.`,
+        output: output.join('\n') || undefined,
+        button: again(reason ? 'Try again' : 'Restore worktree')
+      }
+    case 'disconnected':
+      return {
+        title: 'The worktree lost its connection to Git',
+        text: reason || 'All files are still there.',
+        button: again('Restore worktree')
+      }
+    case 'unrecognized':
+      return {
+        title: 'Another folder is in the worktree’s place',
+        text: `Move ${place} away, then check again. Minke does not touch it.`,
+        button: again('Check again')
+      }
+    case 'project_missing':
+      return {
+        title: 'The repository was not found',
+        text: `It is not at \`${inside < 0 ? folder : folder.slice(0, inside)}\`. Put it back, or connect its disk.`,
+        button: again('Check again')
+      }
+    case 'create_failed':
+      return {
+        title: 'The worktree could not be created',
+        text: reason,
+        output: output.join('\n') || undefined,
+        button: again('Try again')
+      }
+  }
+  return undefined
 }
 
 /** The gray line for an error in the past. */

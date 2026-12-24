@@ -211,6 +211,7 @@
       draft={session.draft}
       models={workspace.models}
       choice={session.choice}
+      usage={session.usage}
       onchoice={(choice) => void session.choose(choice)}
       onsend={() => {
         conversation?.toEnd()

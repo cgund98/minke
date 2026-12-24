@@ -162,6 +162,9 @@ export class LiveSession implements Session {
     effort: this.head?.effort ?? ''
   }))
 
+  /** What fills the context, as Claude said last. */
+  readonly usage = $derived(this.head?.contextUsage)
+
   /** Gets the newest part of the chat. From then on, apply keeps it up to date. */
   async load(): Promise<void> {
     const load = ++this.#loads

@@ -80,11 +80,3 @@ func (s *Supervisor) ModelAndEffort() ModelAndEffort { return s.requested.Model 
 
 // SetModelAndEffort applies from the next message on. The caller has stored it.
 func (s *Supervisor) SetModelAndEffort(chosen ModelAndEffort) { s.requested.Model = chosen }
-
-// IdleAgent returns the agent, or ErrAgentNotIdle when none runs or it is busy.
-func (s *Supervisor) IdleAgent() (RunningAgent, error) {
-	if s.agent == nil || s.observed.TurnRunning {
-		return nil, ErrAgentNotIdle
-	}
-	return s.agent, nil
-}

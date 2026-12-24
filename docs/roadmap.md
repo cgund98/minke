@@ -9,7 +9,7 @@ Each step ends in something that runs. Write its spec in `scratch/` first. When 
 | Step | Contents |
 | --- | --- |
 | 3. Terminal | A shell in the sidebar |
-| 4. Agent pane | What the chat view still lacks: context usage, the output of a command while it runs |
+| 4. Agent pane | What the chat view still lacks: the output of a command while it runs |
 | 7. Settings, errors, release | Popups, signing, updates |
 
 [Projects and sessions](reference/projects.md) work: open a repository, start a session in it, and talk to Claude Code. Every session has a [worktree](reference/worktrees.md) of its own, and the sidebar shows its changes and [its branch](reference/branches.md): commit, push, change commits, rebase, and resolve conflicts. A [code review](reference/code-reviews.md) can be opened and followed, and its feedback sent to Claude. The sidebar shows the worktree's [files](reference/files.md) too, and paths in the chat open them. Sessions work [in a container](reference/sandbox.md#containers) unless the user or the project [chooses](reference/sandbox-config.md) this computer, where nothing restricts them. The sidebar's [Environment window](reference/sandbox.md#the-environment-window) shows, stops, and rebuilds either.

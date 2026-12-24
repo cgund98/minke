@@ -11,9 +11,11 @@ type Repository interface {
 	// GetBySessionID returns ErrNoSession when there is no such session.
 	GetBySessionID(ctx context.Context, sessionID string) (StoredSession, error)
 
+	// UpdateConversationID also forgets the ContextUsage of another conversation.
 	UpdateConversationID(ctx context.Context, sessionID string, id ConversationID) error
 	UpdateRunID(ctx context.Context, sessionID, runID string) error
 	UpdateHoldReason(ctx context.Context, sessionID string, r HoldReason) error
+	UpdateContextUsage(ctx context.Context, sessionID string, usage ContextUsage) error
 	// AddAllowedCall changes nothing when the call is allowed already.
 	AddAllowedCall(ctx context.Context, sessionID, callHash string) error
 

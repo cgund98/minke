@@ -112,9 +112,18 @@ func runFakeClaude() {
 			if c.deaf {
 				continue
 			}
+			response := fields{}
+			if line.Request.Subtype == "get_context_usage" {
+				response = fields{"maxTokens": 200_000, "categories": []fields{
+					{"id": "system_prompt", "name": "System prompt", "tokens": 4_000, "kind": "used"},
+					{"id": "system_tools_deferred", "name": "System tools (deferred)", "tokens": 25_000, "kind": "deferred"},
+					{"id": "messages", "name": "Messages", "tokens": 94_000, "kind": "used"},
+					{"id": "free_space", "name": "Free space", "tokens": 102_000, "kind": "free"},
+				}}
+			}
 			c.say(fields{"type": "control_response", "response": fields{
 				"subtype": "success", "request_id": line.RequestID,
-				"response": fields{},
+				"response": response,
 			}})
 			if line.Request.Subtype == "interrupt" {
 				c.settle("user", fields{"content": "[Request interrupted by user]"})

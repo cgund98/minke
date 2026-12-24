@@ -33,9 +33,11 @@ type running struct {
 	mu     sync.Mutex // Guards what follows, and the order of the events.
 	ended  bool
 	inTurn bool
-	open   *agent.Request     // What it waits for.
-	writes *agent.PartialText // What it is writing.
-	output string
+	// messages counts what it was sent.
+	messages int
+	open     *agent.Request     // What it waits for.
+	writes   *agent.PartialText // What it is writing.
+	output   string
 }
 
 func (a *running) ConversationID() agent.ConversationID { return a.id }
@@ -58,6 +60,7 @@ func (a *running) SendMessage(ctx context.Context, m agent.Message) error {
 		return errInTurn
 	}
 	a.inTurn = true
+	a.messages++
 	a.events <- agent.Event{TurnBegan: true}
 	if err := a.add(agent.Entry{ID: string(m.ID), Kind: agent.EntryUser, Message: &m}); err != nil {
 		return err
@@ -191,8 +194,19 @@ func (a *running) AnswerRequest(_ context.Context, id string, answer agent.Answe
 
 func (a *running) SetModelAndEffort(context.Context, agent.ModelAndEffort) error { return nil }
 
-func (a *running) ContextUsage(context.Context) ([]agent.ContextUsagePart, error) {
-	return []agent.ContextUsagePart{{ID: "messages", Name: "Messages", Tokens: 5, Kind: "used"}}, nil
+// ContextUsage grows with each message that this agent got.
+func (a *running) ContextUsage(context.Context) (agent.ContextUsage, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.ended {
+		return agent.ContextUsage{}, errEnded
+	}
+	return agent.ContextUsage{Limit: 200_000, Parts: []agent.ContextUsagePart{
+		{Name: "Messages", Tokens: 60_000 * a.messages},
+		{Name: "Tools", Tokens: 17_000},
+		{Name: "System prompt", Tokens: 2_600},
+		{Name: "Memory files", Tokens: 400},
+	}}, nil
 }
 
 // Stop interrupts the turn, as a CLI that may save does.

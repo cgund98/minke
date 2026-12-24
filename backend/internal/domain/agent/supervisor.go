@@ -20,6 +20,11 @@ const (
 	slowPublishBytes = 32 << 10
 	retryDelay       = 2 * time.Second // After an action failed for no reason of the session.
 	maxClockCheck    = 30 * time.Second
+	// contextUsageInterval is how often a turn may ask what fills the context.
+	contextUsageInterval = 5 * time.Second
+	contextUsageTimeout  = 5 * time.Second
+	// maxContextFailures is how often in a row an agent may fail to answer in a turn, or after it.
+	maxContextFailures = 3
 )
 
 // errSupervisorEnded means that the caller has to find the session's new one.
@@ -40,15 +45,16 @@ type supervisorDependencies struct {
 // Supervisor owns one session's agent. Its loop owns every field below "state" and
 // takes one request, event, or result at a time, so nothing there needs a lock.
 //
-// The loop does no slow work. Beside it run at most one action and one history
-// read, and each sends its result back. So Stop is heard while a sandbox starts.
+// The loop does no slow work. Beside it run at most one action, one history read, and
+// one question about the context, and each sends its result back. So Stop is heard
+// while a sandbox starts.
 type Supervisor struct {
 	supervisorDependencies
 	id   string
 	list *RevisionedList[ChatRow]
 
 	requests chan func()   // Unbuffered: received means that it will run.
-	results  chan func()   // Holds two, one per goroutine beside the loop.
+	results  chan func()   // Holds three, one per goroutine beside the loop.
 	wake     chan struct{} // Holds one: "look again".
 	loaded   chan struct{} // Closed when the chat was read for the first time, or could not be.
 	ended    chan struct{} // Closed when the loop has returned and s is forgotten.
@@ -88,6 +94,13 @@ type Supervisor struct {
 	agentStartedAt  int64  // The last position in the history when the agent started.
 	sentMessages    map[MessageID]bool
 
+	contextUsage   *ContextUsage // Replaced, never changed.
+	askingContext  bool
+	askContextAt   time.Time // When to ask next. Zero: not needed.
+	contextAskedAt time.Time
+	// contextFailures counts the questions without an answer since the last answer or turn.
+	contextFailures int
+
 	publishedAt  time.Time
 	publishAfter time.Time // Text that is being written waits until then.
 	readOnce     bool      // Whatever came of it.
@@ -102,12 +115,13 @@ func newSupervisor(dependencies supervisorDependencies, id string, stored Stored
 	dependencies.logger = dependencies.logger.With("session", id)
 	return &Supervisor{
 		supervisorDependencies: dependencies, id: id, list: NewRevisionedList[ChatRow](),
-		requests: make(chan func()), results: make(chan func(), 2),
+		requests: make(chan func()), results: make(chan func(), 3),
 		wake: make(chan struct{}, 1), ended: make(chan struct{}), loaded: make(chan struct{}),
 		requested: restoreRequested(stored), observed: restoreObserved(stored),
 		history: dependencies.runtime.NewHistory(id, stored.ConversationID), conversationID: stored.ConversationID,
 		answers: map[string]Answer{}, allowed: allowed, sentMessages: map[MessageID]bool{}, recovering: stored.RunID != "",
-		status: StatusStopped, since: stored.LastActiveAt, quietSince: wallClock(),
+		contextUsage: stored.ContextUsage,
+		status:       StatusStopped, since: stored.LastActiveAt, quietSince: wallClock(),
 	}
 }
 
@@ -197,6 +211,14 @@ func (s *Supervisor) step(ctx context.Context) (next time.Duration, finished boo
 		s.startReading(ctx)
 	}
 
+	if !s.askContextAt.IsZero() && s.agent != nil && !s.askingContext && !s.requested.Closing {
+		if now.Before(s.askContextAt) {
+			again(s.askContextAt)
+		} else {
+			s.askContextUsage(ctx, now)
+		}
+	}
+
 	if s.doing == "" && now.Before(s.retryAt) {
 		again(s.retryAt)
 	} else if s.doing == "" {
@@ -220,7 +242,7 @@ func (s *Supervisor) step(ctx context.Context) (next time.Duration, finished boo
 	} else {
 		s.publish(now)
 	}
-	if s.doing == "" && !s.reading && s.agent == nil {
+	if s.doing == "" && !s.reading && !s.askingContext && s.agent == nil {
 		if s.requested.Closing {
 			return 0, true
 		}
@@ -295,6 +317,9 @@ func (s *Supervisor) apply(event Event) {
 		live.Settled = append(live.Settled, entry)
 		live.Retry = nil
 		s.readSoon(now)
+		if s.askContextAt.IsZero() && s.contextFailures < maxContextFailures {
+			s.askContextAt = s.contextAskedAt.Add(contextUsageInterval)
+		}
 	case event.Partial != nil:
 		live.Partial, live.Retry = event.Partial, nil
 		// Text comes in many small pieces, and each is sent whole.
@@ -305,6 +330,7 @@ func (s *Supervisor) apply(event Event) {
 		s.publishAfter = s.publishedAt.Add(interval)
 	case event.TurnBegan:
 		s.observed.TurnRunning, live.TurnRunning = true, true
+		s.contextFailures = 0
 		s.problem = nil
 	case event.TurnEnded != nil:
 		s.turnEnded(now, *event.TurnEnded)
@@ -324,6 +350,7 @@ func (s *Supervisor) turnEnded(now time.Time, end TurnEnd) {
 	s.observed.TurnRunning, s.live.TurnRunning = false, false
 	s.observed.QuietSince, s.observed.InterruptedAt = now, time.Time{}
 	s.requested.StopRequested = false
+	s.askContextAt, s.contextFailures = now, 0
 	s.live.Partial, s.live.Requests, s.live.Retry = nil, nil, nil
 	s.problem = end.Problem
 	switch {
@@ -356,10 +383,56 @@ func (s *Supervisor) agentEnded() {
 	s.observed.HistoryRead, s.observed.TurnRunning, s.observed.BackgroundTasks = false, false, 0
 	s.observed.QuietSince, s.observed.InterruptedAt = now, time.Time{}
 	s.observed.Model = ModelAndEffort{}
+	s.askContextAt = time.Time{}
 	s.live.TurnRunning, s.live.BackgroundTasks = false, 0
 	s.live.Partial, s.live.Requests, s.live.Retry = nil, nil, nil
 	clear(s.answers)
 	s.quietSince, s.agentRan = now, true
+}
+
+// askContextUsage asks the agent what fills its context, and stores the answer. So it is
+// known while no agent runs, and none has to start for it.
+func (s *Supervisor) askContextUsage(ctx context.Context, now time.Time) {
+	s.askingContext, s.askContextAt, s.contextAskedAt = true, time.Time{}, now
+	id, runningAgent, history := s.id, s.agent, s.history
+	go func() { // Ends with the timeout or the agent, and always sends: results has room.
+		askCtx, cancel := context.WithTimeout(ctx, contextUsageTimeout)
+		usage, err := runningAgent.ContextUsage(askCtx)
+		cancel()
+		if err == nil {
+			if storeErr := s.repository.UpdateContextUsage(ctx, id, usage); storeErr != nil {
+				s.logger.Warn("could not store what fills the context", "error", storeErr)
+			}
+		}
+		s.results <- func() {
+			s.askingContext = false
+			if err != nil {
+				s.contextNotSaid(err)
+				return
+			}
+			s.contextFailures = 0
+			if history == s.history { // Not of a conversation that was replaced meanwhile.
+				s.contextUsage = &usage
+			}
+		}
+	}()
+}
+
+// contextNotSaid asks again later, but not forever: a turn asks anew.
+func (s *Supervisor) contextNotSaid(err error) {
+	if s.agent == nil {
+		return // It has ended, which is no failure.
+	}
+	s.contextFailures++
+	if s.contextFailures == 1 { // One line for all of them.
+		s.logger.Info("the agent did not say what fills its context", "error", err)
+	}
+	switch {
+	case s.contextFailures >= maxContextFailures:
+		s.askContextAt = time.Time{} // Also what an entry has asked for meanwhile.
+	case s.askContextAt.IsZero():
+		s.askContextAt = wallClock().Add(contextUsageInterval)
+	}
 }
 
 // readSoon asks for a read when the CLI has probably saved what it said.
@@ -486,7 +559,7 @@ func (s *Supervisor) publish(now time.Time) {
 		Status: status, Since: s.since, Activity: describeProgress(status, s.doing, items, s.sandbox.Status(s.id).Stage),
 		Requests: unansweredRequests(s.live.Requests, s.answers), Retry: s.live.Retry,
 		Hold: s.requested.Hold, Problem: s.problem, CanContinue: canContinue(s.observed, s.page, s.problem),
-		ModelAndEffort: s.requested.Model, Older: s.page.Older(),
+		ModelAndEffort: s.requested.Model, ContextUsage: s.contextUsage, Older: s.page.Older(),
 	}
 	if change, changed := s.list.ReplaceRows(buildChatRows(items, head)); changed {
 		s.chats.PublishChatChange(s.id, change)

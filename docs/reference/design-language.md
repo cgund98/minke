@@ -118,6 +118,7 @@ Anything that opens, closes, or takes the arrow keys is built on [Bits UI](https
 | A menu of actions or settings | Bits UI's `DropdownMenu` |
 | Something on or off that changes at once | Bits UI's `Switch`, with the class `switch` |
 | A small panel | Bits UI's `Popover` |
+| How full the context is | `ContextUsage`, in `features/composer/`: a ring that stays neutral however full it is, and opens what fills it. A new session has none |
 | A dialog | Bits UI's `Dialog`, or `AlertDialog` before something is destroyed |
 | Search over the window | Bits UI's `Command` in a `Dialog` |
 | A section that folds | Bits UI's `Collapsible` |

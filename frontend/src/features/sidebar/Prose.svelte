@@ -1,7 +1,11 @@
 <script lang="ts">
   import { fileOfCode, fileOfLink, type FilePlace } from '../../state/file-links'
+  import LazyPicture from '../../components/ui/LazyPicture.svelte'
+  import type { PictureAnswer } from '../../components/ui/picture-loading'
   import Highlighted from './Highlighted.svelte'
   import { parse, type Block, type Span } from './markdown'
+  import { withPictures } from './pictures'
+  import { base } from './windows'
 
   interface Props {
     text: string
@@ -14,15 +18,22 @@
     chatIn?: string
     /** Opens a file of the worktree. */
     onfile?: (place: FilePlace) => void
+    /** Draws pictures of the worktree, instead of links to them. */
+    picture?: (path: string) => Promise<PictureAnswer>
+    /** Claude is still at work, and may make a picture that is missing. */
+    waits?: boolean
+    /** Claude is at work somewhere, and may change a picture. */
+    changing?: boolean
   }
 
-  let { text, path, chatIn, onfile }: Props = $props()
+  let { text, path, chatIn, onfile, picture, waits = false, changing = false }: Props = $props()
 
   // A chat makes new messages for every piece that Claude writes. Most have the same text, and
   // then this stops them from being parsed again.
   const same = $derived(text)
-  const blocks = $derived(parse(same))
+  const parsed = $derived(parse(same))
   const source = $derived({ path, folder: chatIn })
+  const blocks = $derived(picture ? withPictures(parsed, source) : parsed)
   const linked = (to: string) => (onfile ? fileOfLink(to, source) : undefined)
   const named = (code: string) =>
     onfile && chatIn !== undefined ? fileOfCode(code, source) : undefined
@@ -112,6 +123,25 @@
       </div>
     {:else if block.kind === 'quote'}
       <blockquote data-line={block.line}>{@render list(block.blocks, false)}</blockquote>
+    {:else if block.kind === 'pictures'}
+      <div class={['pictures', { pairs: block.pictures.length > 1 }]} data-line={block.line}>
+        {#each block.pictures as { path, label }, index (index)}
+          <figure>
+            <LazyPicture
+              id={path}
+              name={path}
+              label={label || base(path)}
+              load={picture!}
+              height={440}
+              named
+              {waits}
+              {changing}
+              onopen={onfile && (() => onfile({ path }))}
+            />
+            <figcaption>{base(path)}</figcaption>
+          </figure>
+        {/each}
+      </div>
     {:else if block.kind === 'rule'}
       <hr data-line={block.line} />
     {:else if tight}
@@ -138,7 +168,7 @@
     line-height: 1.65;
   }
 
-  :is(.page, .prose) :global(:is(p, ul, ol, pre, blockquote, hr, .table)) {
+  :is(.page, .prose) :global(:is(p, ul, ol, pre, blockquote, hr, .table, .pictures)) {
     margin: 0 0 12px;
   }
 
@@ -225,6 +255,30 @@
   code {
     color: var(--code);
     font-size: 12.5px;
+  }
+
+  .pictures {
+    display: grid;
+    gap: 8px;
+  }
+
+  .pairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  figure {
+    min-width: 0;
+    margin: 0;
+  }
+
+  figcaption {
+    margin-top: 6px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.4;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   button {

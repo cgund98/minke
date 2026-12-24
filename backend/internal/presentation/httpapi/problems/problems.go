@@ -11,6 +11,7 @@ import (
 
 	apiv1 "github.com/cgund98/minke/backend/api/v1/problems"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/codereview"
@@ -19,6 +20,7 @@ import (
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
+	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 	"github.com/cgund98/minke/backend/internal/observability"
 )
 
@@ -48,6 +50,9 @@ var known = []struct {
 	{project.ErrFolder, http.StatusUnprocessableEntity, apiv1.TypeFolderUnusable, "Folder cannot be used"},
 	{agent.ErrMessageNotWaiting, http.StatusConflict, apiv1.TypeMessageNotWaiting, "Message is not waiting"},
 	{chat.ErrMessageTooLarge, http.StatusRequestEntityTooLarge, apiv1.TypeMessageTooLarge, "Message is too large"},
+	{attachment.ErrNotFound, http.StatusNotFound, apiv1.TypeAttachmentNotFound, "Attachment not found"},
+	{worktreefiles.ErrNoPicture, http.StatusNotFound, apiv1.TypePictureNotFound, "Picture not found"},
+	{attachment.ErrTooLarge, http.StatusRequestEntityTooLarge, apiv1.TypeAttachmentTooLarge, "Attachment is too large"},
 	{agent.ErrOutboxFull, http.StatusTooManyRequests, apiv1.TypeOutboxFull, "Too many messages wait"},
 	{agent.ErrRequestGone, http.StatusGone, apiv1.TypeRequestGone, "Request is gone"},
 	{agent.ErrNotInstalled, http.StatusBadGateway, apiv1.TypeAgentGaveNoAnswer, "Agent gave no answer"},
@@ -165,6 +170,9 @@ func From(ctx context.Context, err error) error {
 	}
 	if errors.Is(err, session.ErrInvalidID) {
 		return huma.Error422UnprocessableEntity(err.Error())
+	}
+	if errors.Is(err, attachment.ErrCutOff) {
+		return huma.Error400BadRequest(attachment.ErrCutOff.Error())
 	}
 	if ctx.Err() != nil {
 		return huma.Error503ServiceUnavailable("the request was given up")

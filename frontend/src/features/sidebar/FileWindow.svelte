@@ -2,12 +2,12 @@
   import { DropdownMenu, ToggleGroup } from 'bits-ui'
   import { tick, untrack, type Snippet } from 'svelte'
   import Counts from '../../components/ui/Counts.svelte'
-  import IconButton from '../../components/ui/IconButton.svelte'
   import type { Branch } from '../../state/branch.svelte'
   import type { FilePlace } from '../../state/file-links'
-  import type { Sidebar } from '../../state/sidebar.svelte'
+  import { isFile, type Sidebar, type WindowId } from '../../state/sidebar.svelte'
   import type { FileText } from '../../state/types'
   import Blank from './Blank.svelte'
+  import FileMenu from './FileMenu.svelte'
   import { focusTab } from './focus'
   import Prose from './Prose.svelte'
   import Source from './Source.svelte'
@@ -18,8 +18,16 @@
 
   interface Props {
     sidebar: Sidebar
-    branch: Branch
+    /** The window that this is, if it is not that of the path. */
+    id?: WindowId
+    /** For a file of the worktree. */
+    branch?: Branch
     path: string
+    /** What Copy path copies, if it is not the path. */
+    copied?: string
+    /** Where the file is on this computer, if it is there. */
+    inFinder?: string
+    onproblem?: (problem: string) => void
     file?: FileText
     /** Said in place of the file, such as that it is missing. */
     instead?: string
@@ -29,9 +37,23 @@
     actions?: Snippet
   }
 
-  let { sidebar, branch, path, file, instead, refresh, actions }: Props = $props()
+  let {
+    sidebar,
+    id: other,
+    branch,
+    path,
+    copied = path,
+    inFinder,
+    onproblem,
+    file,
+    instead,
+    refresh,
+    actions
+  }: Props = $props()
 
-  const change = $derived(branch.all.find((each) => each.path === path))
+  const id = $derived<WindowId>(other ?? `file:${path}`)
+
+  const change = $derived(branch?.all.find((each) => each.path === path))
   const markdown = $derived(languageOf(path) === 'md' && !!file && !file.excerpt)
   const view = $derived(markdown && !sidebar.sources.has(path) ? 'rendered' : 'source')
   const wrap = $derived(!sidebar.toggled.has('wrap'))
@@ -113,34 +135,21 @@
         <Counts added={change.added} removed={change.removed} />
       </button>
     {/if}
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger>
-        {#snippet child({ props })}
-          <IconButton {...props} icon="more" label="File actions" />
-        {/snippet}
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content class="popover" style="width: 210px" align="end" sideOffset={4}>
-          {@render actions?.()}
-          <DropdownMenu.Item class="item" onSelect={() => navigator.clipboard.writeText(path)}>
-            Copy path
-          </DropdownMenu.Item>
-          {#if view === 'source'}
-            <DropdownMenu.Item class="item" onSelect={() => sidebar.toggle('wrap')}>
-              {wrap ? 'Do not wrap long lines' : 'Wrap long lines'}
-            </DropdownMenu.Item>
-          {/if}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <FileMenu path={copied} {inFinder} {onproblem} {actions}>
+      {#if view === 'source'}
+        <DropdownMenu.Item class="item" onSelect={() => sidebar.toggle('wrap')}>
+          {wrap ? 'Do not wrap long lines' : 'Wrap long lines'}
+        </DropdownMenu.Item>
+      {/if}
+    </FileMenu>
   {/snippet}
 </WindowBar>
 
-<WindowBody {sidebar} id="file:{path}" label={file ? base(path) : undefined} bind:element={body}>
+<WindowBody {sidebar} {id} label={file ? base(path) : undefined} bind:element={body}>
   {#if !file}
     <Blank>{instead}</Blank>
   {:else if view === 'rendered'}
-    <Prose text={file.lines.join('\n')} {path} onfile={open} />
+    <Prose text={file.lines.join('\n')} {path} onfile={isFile(id) ? open : undefined} />
   {:else}
     <Source lines={file.lines} first={file.first} {path} edits={file.edits} {wrap} />
     {#if file.excerpt}<p>An excerpt. The rest of the file is not in the sample data.</p>{/if}

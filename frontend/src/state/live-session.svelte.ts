@@ -1,11 +1,11 @@
 import { untrack } from 'svelte'
 import type { ApiClient } from '../api/client'
 import type { Schemas } from '../api/events'
-import { answerOf } from '../api/request'
+import { answerOf, type Answer } from '../api/request'
 import { Activity, type SubagentWork } from './activity.svelte'
 import { callFrom, type Call, type CallDetail } from './calls'
 import { callGroupsIn, messagesFrom } from './chat-messages'
-import { Draft } from './draft.svelte'
+import { Draft, type DraftFile } from './draft.svelte'
 import { LiveBranch } from './live-branch.svelte'
 import { LiveEnvironment } from './live-environment.svelte'
 import { LiveFile } from './live-file.svelte'
@@ -13,7 +13,7 @@ import { LiveFiles } from './live-files.svelte'
 import { errorOf, worktreeError } from './session-error'
 import { Sidebar } from './sidebar.svelte'
 import { applyChange, mergeRows, type LiveList } from './live-list'
-import type { Model, ModelChoice, Session } from './types'
+import type { ModelChoice, Session } from './types'
 
 interface Chat extends LiveList<Schemas['ChatRow']> {
   /** Where the page before the first row ends. */
@@ -30,7 +30,15 @@ interface Host {
 /** A session of the API, with its chat while a screen shows it. */
 export class LiveSession implements Session {
   readonly id: string
-  readonly draft = new Draft()
+  readonly draft = new Draft(undefined, {
+    copy: (file, signal) => this.#copy(file, signal),
+    forget: ({ id }) =>
+      void answerOf(
+        this.#host.client.DELETE('/api/v1/sessions/{sessionId}/attachments/{attachmentId}', {
+          params: { path: { sessionId: this.id, attachmentId: id } }
+        })
+      )
+  })
   readonly sidebar = new Sidebar()
   readonly branch: LiveBranch
   readonly environment: LiveEnvironment
@@ -58,7 +66,7 @@ export class LiveSession implements Session {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each file is reactive itself
   readonly #openFiles = new Map<string, LiveFile>()
   /** A message that may have arrived although sending it failed. */
-  #unsure?: { id: string; text: string }
+  #unsure?: { id: string; content: string }
   readonly #host: Host
 
   constructor(info: Schemas['Session'], host: Host) {
@@ -148,9 +156,6 @@ export class LiveSession implements Session {
   readonly hasOlder = $derived(!!this.#chat?.older)
   /** Some messages do not get to Claude by themselves. */
   readonly held = $derived(this.#waitingRows.some(({ item }) => item?.delivery === 'held'))
-  readonly models = $derived.by((): Model[] =>
-    (this.head?.models ?? []).map(({ id, name, efforts }) => ({ id, name, efforts: efforts ?? [] }))
-  )
   readonly choice = $derived.by((): ModelChoice => ({
     model: this.head?.model ?? '',
     effort: this.head?.effort ?? ''
@@ -255,24 +260,88 @@ export class LiveSession implements Session {
     return data?.calls.map(({ key }) => key)
   }
 
-  /** Sends what is in the message box. When that fails, the text is back in the box. */
+  /** Sends what is in the message box. When that fails, it is back in the box. */
   async send(): Promise<void> {
+    const { files, blocked } = this.draft
     const text = this.draft.text.trim()
-    if (!text) return
+    if ((!text && !files.length) || blocked) return
     this.draft.text = ''
-    const id = this.#unsure?.text === text ? this.#unsure.id : crypto.randomUUID()
+    this.draft.files = []
+    const attachments = files.map((file) => file.id)
+    const content = JSON.stringify([text, attachments])
+    const id = this.#unsure?.content === content ? this.#unsure.id : crypto.randomUUID()
     this.#unsure = undefined
-    if (await this.say(text, id)) return
-    this.#unsure = { id, text }
+    const { problem = '', kind } = await this.#put(id, text, attachments)
+    this.problem = problem
+    if (!problem) return
+    this.#unsure = { id, content }
     this.draft.text = [text, this.draft.text].filter(Boolean).join('\n')
+    this.draft.files = [...files, ...this.draft.files]
+    if (kind !== 'attachment-not-found') return
+    // Copies that wait for long are deleted. The files are still here.
+    for (const file of files) {
+      file.state = 'failed'
+      file.problem = problem
+    }
   }
 
   /** Sends a text, whatever is in the message box. */
-  say(text: string, id: string = crypto.randomUUID()): Promise<boolean> {
-    return this.#do(
+  async say(text: string): Promise<boolean> {
+    const { problem = '' } = await this.#put(crypto.randomUUID(), text)
+    this.problem = problem
+    return !problem
+  }
+
+  #put(messageId: string, text: string, attachments?: string[]) {
+    this.problem = ''
+    return answerOf(
       this.#host.client.PUT('/api/v1/sessions/{sessionId}/messages/{messageId}', {
-        params: { path: { sessionId: this.id, messageId: id } },
-        body: { text }
+        params: { path: { sessionId: this.id, messageId } },
+        body: { text, attachments }
+      })
+    )
+  }
+
+  async #copy({ id, name, content }: DraftFile, signal: AbortSignal): Promise<string> {
+    const { problem = '' } = await answerOf(
+      this.#host.client.PUT('/api/v1/sessions/{sessionId}/attachments/{attachmentId}', {
+        params: { path: { sessionId: this.id, attachmentId: id }, query: { name } },
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: content as unknown as string, // OpenAPI has no type for a file.
+        bodySerializer: (body) => body,
+        signal
+      })
+    )
+    return problem
+  }
+
+  /** Returns a picture that was sent, or why there is none, or nothing when that is unclear. */
+  async picture(id: string): Promise<Blob | string | undefined> {
+    const { data, kind } = await answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/attachments/{attachmentId}/picture', {
+        params: { path: { sessionId: this.id, attachmentId: id } },
+        parseAs: 'blob'
+      })
+    )
+    return data ?? (kind === 'attachment-not-found' ? 'No longer there' : undefined)
+  }
+
+  /** The same for a picture as it is in the worktree now. */
+  async worktreePicture(path: string): Promise<Blob | string | undefined> {
+    const { data, kind } = await answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/files/picture', {
+        params: { ...this.#params(), query: { path } },
+        parseAs: 'blob'
+      })
+    )
+    return data ?? (kind === 'picture-not-found' ? 'No longer there' : undefined)
+  }
+
+  /** Reads a file that was sent. */
+  attachment(id: string): Promise<Answer<Schemas['AttachmentContent']>> {
+    return answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/attachments/{attachmentId}', {
+        params: { path: { sessionId: this.id, attachmentId: id } }
       })
     )
   }

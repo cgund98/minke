@@ -4,8 +4,9 @@
   import IconButton from '../../components/ui/IconButton.svelte'
   import type { Draft } from '../../state/draft.svelte'
   import type { Model, ModelChoice } from '../../state/types'
-  import { attach } from './attachments'
   import ContextUsage from './ContextUsage.svelte'
+  import { handedFiles } from './handed-files'
+  import DraftFiles from './DraftFiles.svelte'
   import ModelMenu from './ModelMenu.svelte'
 
   interface Props {
@@ -16,8 +17,6 @@
     /** Without it, the choice is the draft's. */
     choice?: ModelChoice
     onchoice?: (choice: ModelChoice) => void
-    /** Whether files can be sent. */
-    attachments?: boolean
     /** What the send button does. */
     action?: string
     /** Starts with room for several lines. */
@@ -36,7 +35,6 @@
     models,
     choice = draft.choice,
     onchoice = (next) => (draft.choice = next),
-    attachments = true,
     action = 'Send message',
     tall = false,
     tokens,
@@ -61,15 +59,9 @@
     if (box.scrollHeight > box.clientHeight) box.style.height = `${box.scrollHeight}px`
   })
 
-  async function add(files: Iterable<File>) {
-    // The draft of now: the person may be in another session once the files are read.
-    const target = draft
-    target.files.push(...(await attach(files)))
-  }
-
   function submit(event: SubmitEvent) {
     event.preventDefault()
-    if (!empty) onsend()
+    if (!empty && !draft.blocked) onsend()
   }
 </script>
 
@@ -89,33 +81,27 @@
         event.currentTarget.form?.requestSubmit()
       }}
       onpaste={(event) => {
-        const files = event.clipboardData?.files
-        if (!files?.length || !attachments) return
+        const data = event.clipboardData
+        // Office apps add a picture of the text that was copied.
+        const isText = data?.types.includes('text/html') && data.getData('text/plain').trim()
+        if (!data || isText) return
+        const { files, folders } = handedFiles(data)
+        if (!files.length && !folders.length) return
         event.preventDefault()
-        void add(files)
+        draft.paste(files, folders)
       }}></textarea>
-    <button type="submit" class="send" aria-label={action} title={action} disabled={empty}>
+    <button
+      type="submit"
+      class="send"
+      aria-label={action}
+      title={draft.blocked ? 'Not every file is copied' : action}
+      disabled={empty || draft.blocked}
+    >
       <Icon name="send" />
     </button>
   </form>
 
-  {#if draft.files.length}
-    <ul aria-label="Files to send">
-      {#each draft.files as file (file.id)}
-        <li>
-          {#if file.image}<img src={file.image} alt="" />{:else}<Icon name="file" size={14} />{/if}
-          <span title={file.name}>{file.name}</span>
-          <button
-            type="button"
-            aria-label="Remove {file.name}"
-            onclick={() => (draft.files = draft.files.filter(({ id }) => id !== file.id))}
-          >
-            <Icon name="close" size={12} />
-          </button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  {#if draft.files.length}<DraftFiles {draft} onfocus={focus} />{/if}
 
   <div class="row">
     <input
@@ -123,15 +109,13 @@
       multiple
       hidden
       bind:this={picker}
-      onchange={async (event) => {
-        const input = event.currentTarget
-        await add(input.files ?? [])
-        input.value = '' // So that the same file can be picked again.
+      onchange={({ currentTarget }) => {
+        draft.attach([...(currentTarget.files ?? [])])
+        currentTarget.value = '' // So that the same file can be picked again.
+        focus()
       }}
     />
-    {#if attachments}
-      <IconButton icon="attach" label="Attach files" onclick={() => picker?.click()} />
-    {/if}
+    <IconButton icon="attach" label="Attach files" onclick={() => picker?.click()} />
     <div class="right">
       {#if models.length}<ModelMenu {models} {choice} onchange={onchoice} />{/if}
       {#if tokens !== undefined}<ContextUsage messages={tokens} />{/if}
@@ -205,58 +189,6 @@
     background: none;
     color: var(--faint);
     cursor: default;
-  }
-
-  ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    max-height: 96px;
-    margin: 8px 0 0;
-    padding: 0 10px;
-    overflow-y: auto;
-    font-size: 12.5px;
-    list-style: none;
-  }
-
-  li {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 28px;
-    padding: 0 4px 0 8px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    color: var(--soft);
-  }
-
-  li span {
-    max-width: 180px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  li img {
-    width: 28px;
-    height: 20px;
-    margin-left: -4px;
-    border-radius: 4px;
-    object-fit: cover;
-  }
-
-  li button {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: 5px;
-    color: var(--muted);
-  }
-
-  li button:hover {
-    background: var(--selected);
-    color: var(--text);
   }
 
   .row,

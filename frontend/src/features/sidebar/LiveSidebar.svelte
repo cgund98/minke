@@ -3,13 +3,20 @@
   import { sum } from '../../state/branch.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
-  import { isFile, pathOf, type SidebarSize } from '../../state/sidebar.svelte'
+  import {
+    attachmentOf,
+    isAttachment,
+    isFile,
+    pathOf,
+    type SidebarSize
+  } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
   import ActivityWindow from './ActivityWindow.svelte'
   import Blank from './Blank.svelte'
   import Branch from './Branch.svelte'
   import CodeReview from './CodeReview.svelte'
   import { openInBrowser } from '../../infra/shell'
+  import LiveAttachmentWindow from './LiveAttachmentWindow.svelte'
   import LiveChanges from './LiveChanges.svelte'
   import LiveEnvironment from './LiveEnvironment.svelte'
   import LiveFiles from './LiveFiles.svelte'
@@ -64,6 +71,7 @@
         folder={session.info.folder}
         onfile={(place) => session.sidebar.showFile(place)}
       />
+    {:else if isAttachment(id)}<LiveAttachmentWindow {session} {...attachmentOf(id)} />
     {:else if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
     {:else if isGone}<Blank>The worktree cannot be used. The chat says why.</Blank>
     {:else if isFile(id)}<LiveFileWindow {session} path={pathOf(id)} />

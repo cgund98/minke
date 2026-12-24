@@ -35,7 +35,7 @@ Every session belongs to one project, and stays in it. The client makes the ID a
 | After `PATCH` | Any text |
 | Both | Up to 80 characters, and once per project, whatever the capitals. Archived sessions count |
 
-`PATCH` also moves a session to the archive and back. That changes nothing else about it. `DELETE` stops the agent, [removes the worktree](worktrees.md#deletion), and forgets the session. The branch and the CLI's record of the conversation stay. The database notes the deletion before anything is stopped, so one that was cut off is finished at the next start. It also goes on when the client closes the connection.
+`PATCH` also moves a session to the archive and back. That changes nothing else about it. `DELETE` stops the agent, [removes the worktree](worktrees.md#deletion), and forgets the session. The branch and the CLI's record of the conversation stay, and [attached files](attachments.md) go. The database notes the deletion before anything is stopped, so one that was cut off is finished at the next start. It also goes on when the client closes the connection.
 
 ## In the navbar
 

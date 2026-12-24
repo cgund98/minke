@@ -127,6 +127,18 @@ A type is an identifier. It does not change, also when this page moves.
 
 413. Send less text, or name a file instead.
 
+### attachment-not-found
+
+404. A message names an attachment that was never copied, or was removed. `detail` holds its ID. Copy the file again.
+
+### picture-not-found
+
+404. A path in the worktree has no picture that Minke can [show](files.md#pictures).
+
+### attachment-too-large
+
+413. The file has more than 100 MB. Nothing was kept.
+
 ### outbox-full
 
 429. Too many messages wait in this session.

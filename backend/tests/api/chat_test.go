@@ -167,7 +167,6 @@ func TestChat(t *testing.T) {
 	require.Equal(t, http.StatusAccepted, res.status, "again changes nothing")
 	w.untilStatus("idle")
 	assert.Equal(t, []string{"> say Hello there", "Hello there"}, w.texts())
-	assert.Equal(t, "Opus", w.rows["head"].Head.Models[0].Name)
 	overview := decode[chat.Overview](t, s.do(t, http.MethodGet, "/api/v1/overview", nil, nil), http.StatusOK)
 	require.Len(t, overview.Rows, 1)
 	assert.Equal(t, "idle", overview.Rows[0].Session.Status)
@@ -481,4 +480,11 @@ func TestRefusesWhatCannotWork(t *testing.T) {
 		requireProblem(t, res, test.status, test.problem)
 	}
 	assert.Equal(t, http.StatusNoContent, s.do(t, http.MethodPatch, session+"/agent", chat.AgentChoice{Model: new("opus")}, nil).status)
+
+	// They are there before any agent has run.
+	models := decode[chat.Models](t, s.do(t, http.MethodGet, "/api/v1/models", nil, nil), http.StatusOK).Models
+	assert.Equal(t, chat.ChatModel{Name: "Default model", Efforts: models[0].Efforts}, models[0])
+	assert.Equal(t, "claude-opus-5-6", models[1].ID)
+	assert.False(t, models[1].Older)
+	assert.True(t, models[len(models)-1].Older)
 }

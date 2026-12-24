@@ -40,6 +40,17 @@ describe('the summary of a group', () => {
     )
   })
 
+  test('counts what was attached apart from files of the worktree', () => {
+    const read = { attachment: 'a.png', title: '/x/1/a.png' }
+    const calls = [
+      call('read', read),
+      call('read', read),
+      call('read', { ...read, title: '/x/2/a.png' }),
+      call('read', { path: 'a.ts' })
+    ]
+    expect(summaryOf(calls)).toBe('Read 2 attachments, read 1 file')
+  })
+
   test('leaves out what still runs, unless that is all', () => {
     const running = call('command', { state: 'running' })
     expect(summaryOf([call('read'), running])).toBe('Read 1 file')

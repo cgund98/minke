@@ -25,6 +25,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite/repo"
 	"github.com/cgund98/minke/backend/internal/config"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
 	"github.com/cgund98/minke/backend/internal/domain/codereview"
@@ -65,7 +66,8 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
-	agentFiles := claude.NewSandboxFiles(cfg.AppPath, userSettings,
+	attachedFiles := folders.NewAttachments(cfg.AppPath)
+	agentFiles := claude.NewSandboxFiles(cfg.AppPath, attachedFiles.SentFolder, userSettings,
 		claude.TokenFile{Path: cfg.ClaudeTokenFile, MayBeMissing: cfg.ClaudeTokenIsDefault}, projectRepository, logger)
 	configFiles := sandboxfile.New(logger)
 	configs := sandboxconfig.NewFactory(
@@ -88,7 +90,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Events:    bus,
 		Logger:    logger,
 	})
-	agentRuntime, err := newAgentRuntime(cfg, engine, agentFiles, logger)
+	agentRuntime, err := newAgentRuntime(cfg, engine, agentFiles, attachedFiles, logger)
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
@@ -110,10 +112,16 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Agent: agentRuntime, Sandboxes: sandboxes,
 	})
 	turns.WhenEnded(supervisors.Look, branches.AgentEnded)
+	sessions := session.NewService(session.Options{
+		Repository: sessionRepository, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
+		Worktrees: worktrees, Attachments: attachedFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
+	})
+	attachments := attachment.NewService(sessions, attachedFiles, logger)
 	chats := chat.NewService(chat.Options{
 		Supervisors:  supervisors,
 		Runtime:      agentRuntime,
 		Repository:   agentRepository,
+		Attachments:  attachments,
 		Transactions: sqlite.TransactionManager{Database: database},
 		Logger:       logger,
 	})
@@ -127,11 +135,9 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	app := &App{
 		Services: Services{
 			Chats: chats, Overview: overview, Events: bus,
-			Projects: project.NewService(projectRepository, folders.Checker{}, git.Inspector{}),
-			Sessions: session.NewService(session.Options{
-				Repository: sessionRepository, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
-				Worktrees: worktrees, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
-			}),
+			Projects:       project.NewService(projectRepository, folders.Checker{}, git.Inspector{}),
+			Sessions:       sessions,
+			Attachments:    attachments,
 			Branches:       branches,
 			Reviews:        reviews,
 			SandboxConfigs: sandboxconfig.NewService(configs, projectRepository),
@@ -143,6 +149,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	if err := errors.Join(engine.Start(ctx), app.Sessions.Repair(ctx), branches.Repair(ctx), supervisors.Start(ctx), reviews.Start(ctx)); err != nil {
 		return nil, errors.Join(fmt.Errorf("start: %w", err), app.Close(ctx))
 	}
+	attachments.Repair()
 	branches.ReadAll(worktreeRepository)
 	return app, nil
 }

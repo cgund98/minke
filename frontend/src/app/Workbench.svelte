@@ -203,6 +203,7 @@
   }
 
   .page {
+    position: relative;
     display: grid;
     grid-template-rows: 48px minmax(0, 1fr);
     min-width: 0;

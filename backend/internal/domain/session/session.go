@@ -82,6 +82,11 @@ type Agents interface {
 	PrepareSandboxStop(ctx context.Context, id string) error
 }
 
+// Attachments are the copies of files that people attached to messages.
+type Attachments interface {
+	DeleteAll(sessionID string) error
+}
+
 const (
 	// stopTimeout is for the end of the agent and of everything in the sandbox.
 	stopTimeout = 30 * time.Second
@@ -93,15 +98,16 @@ var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Service adds, changes, and deletes sessions, and stops their sandboxes.
 type Service struct {
-	repository Repository
-	projects   Projects
-	folders    project.FolderChecker
-	configs    SandboxConfigs
-	worktrees  Worktrees
-	turns      *worktree.Turns
-	sandboxes  Sandboxes
-	agents     Agents
-	logger     *slog.Logger
+	repository  Repository
+	projects    Projects
+	folders     project.FolderChecker
+	configs     SandboxConfigs
+	worktrees   Worktrees
+	attachments Attachments
+	turns       *worktree.Turns
+	sandboxes   Sandboxes
+	agents      Agents
+	logger      *slog.Logger
 
 	// changing lets one session be added or deleted at a time. Both are rare and
 	// short.
@@ -114,22 +120,23 @@ type Service struct {
 
 // Options is what a Service needs.
 type Options struct {
-	Repository Repository
-	Projects   Projects
-	Folders    project.FolderChecker
-	Configs    SandboxConfigs
-	Worktrees  Worktrees
-	Turns      *worktree.Turns
-	Sandboxes  Sandboxes
-	Agents     Agents
-	Logger     *slog.Logger
+	Repository  Repository
+	Projects    Projects
+	Folders     project.FolderChecker
+	Configs     SandboxConfigs
+	Worktrees   Worktrees
+	Attachments Attachments
+	Turns       *worktree.Turns
+	Sandboxes   Sandboxes
+	Agents      Agents
+	Logger      *slog.Logger
 }
 
 // NewService returns a Service.
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, turns: opts.Turns,
+		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, attachments: opts.Attachments, turns: opts.Turns,
 		sandboxes: opts.Sandboxes, agents: opts.Agents, logger: opts.Logger, ctx: ctx, cancel: cancel,
 	}
 }
@@ -309,6 +316,12 @@ func (s *Service) get(ctx context.Context, id string) (Session, error) {
 	return session, err
 }
 
+// CheckExists returns ErrNotFound also for a session that is being deleted.
+func (s *Service) CheckExists(ctx context.Context, id string) error {
+	_, err := s.get(ctx, id)
+	return err
+}
+
 // Change renames a session, or moves it to or from the archive.
 func (s *Service) Change(ctx context.Context, id string, changes Changes) (Session, error) {
 	if changes.Name != nil {
@@ -352,7 +365,8 @@ func (s *Service) RestoreWorktree(ctx context.Context, id string) (Listed, error
 	return s.Describe(session), nil
 }
 
-// Delete forgets a session. The branch and the CLI's transcripts stay. With
+// Delete forgets a session, with its attachments. The branch and the CLI's transcripts
+// stay. With
 // worktree.RemovalRemove, it returns a *worktree.LossesError and changes nothing when
 // something would be lost.
 //
@@ -433,6 +447,9 @@ func (s *Service) deleteEverything(ctx context.Context, session Session) error {
 		err = nil
 	}
 	if err != nil {
+		return err
+	}
+	if err := s.attachments.DeleteAll(session.ID); err != nil {
 		return err
 	}
 	return s.repository.Delete(ctx, session.ID)

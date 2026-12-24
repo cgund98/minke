@@ -4,10 +4,20 @@ import type { FilePlace } from './file-links'
 export type ToolId =
   'changes' | 'files' | 'branch' | 'activity' | 'terminal' | 'review' | 'environment'
 /** A window in the sidebar. Each open file is one of its own. */
-export type WindowId = ToolId | `file:${string}`
+export type WindowId = ToolId | `file:${string}` | AttachmentWindow
+/** The ID of a file that was sent, and its name, so that its tab has one before it is read. */
+type AttachmentWindow = `attachment:${string}/${string}`
 
 export const isFile = (id: WindowId): id is `file:${string}` => id.startsWith('file:')
 export const pathOf = (id: `file:${string}`): string => id.slice('file:'.length)
+
+export const isAttachment = (id: WindowId): id is AttachmentWindow => id.startsWith('attachment:')
+export const attachmentWindow = ({ id, name }: { id: string; name: string }): AttachmentWindow =>
+  `attachment:${id}/${name}`
+export function attachmentOf(id: AttachmentWindow): { id: string; name: string } {
+  const at = id.indexOf('/')
+  return { id: id.slice('attachment:'.length, at), name: id.slice(at + 1) }
+}
 
 /** The name in `toggled` of a folder in Files. */
 export const folderKey = (path: string): string => `dir:${path}`
@@ -32,6 +42,12 @@ export class Pane {
     if (at < 0) return
     this.tabs = this.tabs.filter((tab) => tab !== id)
     if (this.active === id) this.active = this.tabs[at] ?? this.tabs[at - 1]
+  }
+
+  /** Puts another tab in the place of one. */
+  replace(id: WindowId, by: WindowId): void {
+    this.tabs = this.tabs.map((tab) => (tab === id ? by : tab))
+    if (this.active === id) this.active = by
   }
 
   /** Moves a tab one place left or right. */
@@ -62,6 +78,8 @@ export class Sidebar {
   toggled = new SvelteSet<string>()
   /** Markdown files that show their source. */
   sources = new SvelteSet<string>()
+  /** Which arrow has just brought a picture, 0 for the previous one. Nothing on screen reads it. */
+  stepped?: 0 | 1
   /** How far each window is scrolled. Nothing on screen reads it. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
   readonly scrolled = new Map<string, number>()
@@ -99,6 +117,14 @@ export class Sidebar {
 
   close(id: WindowId): void {
     this.paneOf(id)?.drop(id)
+    this.#settle()
+  }
+
+  /** Shows a window in the place of another. If it is open elsewhere, it moves. */
+  replace(id: WindowId, by: WindowId): void {
+    if (id === by) return
+    this.paneOf(by)?.drop(by)
+    this.paneOf(id)?.replace(id, by)
     this.#settle()
   }
 

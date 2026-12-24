@@ -172,3 +172,26 @@ func TestRequests(t *testing.T) {
 		assert.ErrorIs(t, b.Answer(t.Context(), "s1", "r3", agent.Answer{}), agent.ErrRequestGone)
 	})
 }
+
+func TestAnEffortThatTheModelDoesNotKnowIsLeftToIt(t *testing.T) {
+	agenttest.InBench(t, func(b *agenttest.Bench) {
+		t := b.T
+		b.CLI.KnownModels = []agent.Model{{ID: "large", Efforts: []string{"low", "max"}}, {ID: "old"}}
+		for _, test := range []struct{ model, effort, want string }{
+			{"large", "max", "max"},
+			{"old", "max", ""},
+			{"large", "medium", ""},
+			{"unlisted", "medium", "medium"},
+		} {
+			require.NoError(t, b.SetModelAndEffort(t.Context(), "s1", &test.model, &test.effort))
+			assert.Equal(t, agent.ModelAndEffort{Model: test.model, Effort: test.want}, b.Repository.Stored(t).ModelAndEffort)
+		}
+		_, head := b.ReadChat()
+		assert.Equal(t, "medium", head.ModelAndEffort.Effort)
+
+		// Also when only the model changes.
+		require.NoError(t, b.SetModelAndEffort(t.Context(), "s1", new("old"), nil))
+		_, head = b.ReadChat()
+		assert.Equal(t, agent.ModelAndEffort{Model: "old"}, head.ModelAndEffort)
+	})
+}

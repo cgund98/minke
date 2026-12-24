@@ -53,6 +53,27 @@ test('what Claude says and does without a break is one message', () => {
   expect(messages[2]).toMatchObject({ note: 'Waiting for Claude' })
 })
 
+test('names the files of a message, and tells reading them from other reading', () => {
+  const id = '0f8b6c1e-1111-4111-8111-111111111111'
+  const sent = { id, name: 'a b.png', kind: 'image' as const, width: 4, height: 3, path: '/x' }
+  const feedback = [{ kind: 'comment' as const, from: 'ada', text: 'No' }]
+  const messages = messagesFrom(
+    rows(
+      { kind: 'user', message: { attachments: [sent] } },
+      tool('read', `/data/sessions/s1/attachments/${id}/a b.png`),
+      tool('read', '/work/attachments/b.ts'),
+      { kind: 'user', message: { text: 'Fix', feedback, attachments: [sent] } }
+    ),
+    '/work'
+  )
+  const files = [{ id, name: 'a b.png', isImage: true, width: 4, height: 3 }]
+  expect(messages[0]).toMatchObject({ kind: 'user', text: '', files })
+  expect(messages[1]).toMatchObject({
+    parts: [{ calls: [{ attachment: 'a b.png' }, { path: 'attachments/b.ts' }] }]
+  })
+  expect(messages[2]).toMatchObject({ kind: 'feedback', files })
+})
+
 test('calls after a text are another group', () => {
   const [message] = messagesFrom(
     rows(

@@ -12,6 +12,7 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
@@ -208,7 +209,7 @@ func TestAgents(t *testing.T) {
 	lastActive := created.Add(time.Hour)
 	require.NoError(t, repository.UpdateLastActiveAt(ctx, "s1", lastActive))
 
-	first := agent.Message{ID: "m1", Text: "private words", Files: []string{"/a"}, Feedback: []agent.Feedback{{Text: "x", Line: 2}}}
+	first := agent.Message{ID: "m1", Text: "private words", Attachments: []attachment.Attachment{{ID: "f1", Name: "a", Kind: "image", Width: 2, Height: 1, Path: "/a"}}, Feedback: []agent.Feedback{{Text: "x", Line: 2}}}
 	second := agent.Message{ID: "m2", Continue: true}
 	require.NoError(t, repository.UpdateHoldReason(ctx, "s1", agent.HoldStopped))
 	require.NoError(t, repository.UpdateConversationID(ctx, "s1", "c"))

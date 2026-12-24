@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/cgund98/minke/backend/internal/domain/filecontent"
+	"github.com/cgund98/minke/backend/internal/domain/picture"
 	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 )
 
@@ -23,13 +25,13 @@ type WorktreeFiles struct{}
 var _ worktreefiles.Disk = WorktreeFiles{}
 
 // ReadFile returns what is at a path in a worktree.
-func (WorktreeFiles) ReadFile(worktreeFolder, path string) (worktreefiles.File, error) {
+func (WorktreeFiles) ReadFile(worktreeFolder, path string) (filecontent.Content, error) {
 	file, err := open(worktreeFolder, path)
 	switch {
 	case errors.Is(err, worktreefiles.ErrNoWorktree):
-		return worktreefiles.File{}, err
+		return filecontent.Content{}, err
 	case isMissing(err):
-		return worktreefiles.File{Kind: worktreefiles.KindMissing}, nil
+		return filecontent.Content{Kind: filecontent.KindMissing}, nil
 	case errors.Is(err, fs.ErrPermission):
 		return unreadable("Minke has no permission to read this file."), nil
 	case err != nil:
@@ -37,25 +39,73 @@ func (WorktreeFiles) ReadFile(worktreeFolder, path string) (worktreefiles.File, 
 		return unreadable("This path can't be opened inside the worktree."), nil
 	}
 	defer func() { _ = file.Close() }()
+	return contentOf(file)
+}
+
+// ReadPicture returns the bytes of a picture in a worktree.
+func (WorktreeFiles) ReadPicture(worktreeFolder, path string) ([]byte, error) {
+	file, err := open(worktreeFolder, path)
+	if errors.Is(err, worktreefiles.ErrNoWorktree) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", worktreefiles.ErrNoPicture, err)
+	}
+	defer func() { _ = file.Close() }()
+	content, ok, err := pictureIn(file)
+	if err == nil && !ok {
+		err = worktreefiles.ErrNoPicture
+	}
+	return content, err
+}
+
+// pictureIn returns all of a file if it is a picture that can be shown. It judges what it
+// has read, because an agent could change the file meanwhile.
+func pictureIn(file *os.File) (_ []byte, ok bool, _ error) {
+	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() || info.Size() > picture.MaxBytes {
+		return nil, false, err
+	}
+	content, err := io.ReadAll(io.LimitReader(file, picture.MaxBytes+1))
+	if err != nil || len(content) > picture.MaxBytes {
+		return nil, false, err
+	}
+	_, ok = picture.ReadSize(bytes.NewReader(content))
+	if !ok {
+		return nil, false, nil
+	}
+	return content, true, nil
+}
+
+// contentOf says what a file holds. The caller closes it.
+func contentOf(file *os.File) (filecontent.Content, error) {
 	info, err := file.Stat()
 	switch {
 	case err != nil:
-		return worktreefiles.File{}, err
+		return filecontent.Content{}, err
 	case info.IsDir():
 		return unreadable("This is a folder."), nil
 	case !info.Mode().IsRegular():
 		return unreadable("This is not a regular file."), nil
 	}
-	content, err := io.ReadAll(io.LimitReader(file, worktreefiles.MaxTextBytes+1))
+	if info.Size() <= picture.MaxBytes {
+		if size, ok := picture.ReadSize(file); ok {
+			stamp := fmt.Sprint(info.Size(), info.ModTime().UnixNano())
+			return filecontent.Content{Kind: filecontent.KindImage, Size: size, Stamp: stamp}, nil
+		}
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return unreadable("This file can't be read."), nil
+		}
+	}
+	content, err := io.ReadAll(io.LimitReader(file, filecontent.MaxTextBytes+1))
 	switch {
 	case err != nil:
 		return unreadable("This file can't be read."), nil
 	case bytes.IndexByte(content[:min(len(content), binaryCheckBytes)], 0) >= 0:
-		return worktreefiles.File{Kind: worktreefiles.KindBinary}, nil
-	case len(content) > worktreefiles.MaxTextBytes:
-		return worktreefiles.File{Kind: worktreefiles.KindTooLarge}, nil
+		return filecontent.Content{Kind: filecontent.KindBinary}, nil
+	case len(content) > filecontent.MaxTextBytes:
+		return filecontent.Content{Kind: filecontent.KindTooLarge}, nil
 	}
-	return worktreefiles.File{Kind: worktreefiles.KindText, Text: strings.ToValidUTF8(string(content), "\uFFFD")}, nil
+	return filecontent.Content{Kind: filecontent.KindText, Text: strings.ToValidUTF8(string(content), "\uFFFD")}, nil
 }
 
 // ReadFolder returns what is in a folder of a worktree, in no order.
@@ -94,6 +144,6 @@ func isMissing(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
-func unreadable(reason string) worktreefiles.File {
-	return worktreefiles.File{Kind: worktreefiles.KindUnreadable, Reason: reason}
+func unreadable(reason string) filecontent.Content {
+	return filecontent.Content{Kind: filecontent.KindUnreadable, Reason: reason}
 }

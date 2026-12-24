@@ -9,6 +9,8 @@ import (
 // Runtime is one kind of agent CLI. One value serves every session.
 type Runtime interface {
 	Name() string
+	// Models returns what people can choose from. They are the same for every session.
+	Models() []Model
 	// NewHistory returns a reader of the session's conversation. With an empty id it is
 	// empty.
 	NewHistory(sessionID string, id ConversationID) ConversationHistory

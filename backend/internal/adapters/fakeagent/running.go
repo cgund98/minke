@@ -67,6 +67,8 @@ func (a *running) SendMessage(ctx context.Context, m agent.Message) error {
 	}
 	word, rest, _ := strings.Cut(m.Text, " ")
 	switch word {
+	case "":
+		return a.answer(fmt.Sprintf("Got %d files", len(m.Attachments)))
 	case "say":
 		return a.answer(rest)
 	case "write":

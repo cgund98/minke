@@ -145,7 +145,7 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 | --- | --- |
 | Changes | The diff of the whole branch, of what is not committed, or of one commit |
 | Activity | Every [tool call](#tool-calls) in the session, one in full at a time |
-| Files | The worktree as a tree. A [file](files.md) opens in a window of its own and follows the disk. In the sample data, marks show where it changed |
+| Files | The worktree as a tree. A [file](files.md) opens in a window of its own and follows the disk. In the sample data, marks show where it changed. Pictures have Fit and Full size, and arrows to the others in the chat. Attached files have windows too |
 | Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
 | Terminal | A shell in the sandbox |
 | Code review | Checks, reviews, and comments to pick and send to Claude. The host's page is one button away |

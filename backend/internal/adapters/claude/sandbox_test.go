@@ -18,12 +18,16 @@ type someProjects []project.Project
 
 func (p someProjects) List(context.Context) ([]project.Project, error) { return p, nil }
 
+func attachedIn(folder string) func(string) string {
+	return func(sessionID string) string { return filepath.Join(folder, sessionID) }
+}
+
 func TestSandboxFiles(t *testing.T) {
 	data, user := t.TempDir(), t.TempDir()
 	require.NoError(t, os.Mkdir(filepath.Join(user, "skills"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(user, "CLAUDE.md"), []byte("be kind"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(user, "settings.json"), []byte("{}"), 0o600))
-	files := NewSandboxFiles(data, user, TokenFile{}, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(data, attachedIn(data), user, TokenFile{}, someProjects{}, slog.New(slog.DiscardHandler))
 
 	needs, err := files.Prepare(t.Context(), "s1", "p1")
 	require.NoError(t, err)
@@ -31,6 +35,7 @@ func TestSandboxFiles(t *testing.T) {
 	assert.Equal(t, []sandbox.Mount{
 		{Purpose: "Claude's settings", Source: settings, Target: "/minke/claude"},
 		{Purpose: "Conversations", Source: files.Transcripts("s1"), Target: "/minke/claude/projects"},
+		{Purpose: "Attached files", Source: filepath.Join(data, "s1"), Target: filepath.Join(data, "s1"), ReadOnly: true},
 		{Purpose: "Your skills", Source: filepath.Join(user, "skills"), Target: "/minke/claude/skills", ReadOnly: true},
 	}, needs.Mounts)
 	copied, err := os.ReadFile(filepath.Join(settings, "CLAUDE.md")) //nolint:gosec // The test's own.
@@ -60,7 +65,7 @@ func TestSandboxFiles(t *testing.T) {
 func TestADamagedFolderIsRepaired(t *testing.T) {
 	data, user := t.TempDir(), t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(user, "CLAUDE.md"), []byte("be kind"), 0o600))
-	files := NewSandboxFiles(data, user, TokenFile{}, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(data, attachedIn(data), user, TokenFile{}, someProjects{}, slog.New(slog.DiscardHandler))
 	settings := filepath.Join(data, "projects/p1/claude")
 	instructions := filepath.Join(settings, "CLAUDE.md")
 	require.NoError(t, os.MkdirAll(filepath.Join(instructions, "inside", "deeper"), 0o700))
@@ -87,7 +92,7 @@ func TestADamagedFolderIsRepaired(t *testing.T) {
 func TestAReplacedTokenFileIsNoticed(t *testing.T) {
 	folder := t.TempDir()
 	token := filepath.Join(folder, "token")
-	files := NewSandboxFiles(t.TempDir(), t.TempDir(), TokenFile{Path: token}, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: token}, someProjects{}, slog.New(slog.DiscardHandler))
 	prepare := func() []sandbox.Mount {
 		needs, err := files.Prepare(t.Context(), "s1", "p1")
 		require.NoError(t, err)
@@ -104,7 +109,7 @@ func TestAReplacedTokenFileIsNoticed(t *testing.T) {
 
 func TestTheUsualTokenFileMayComeLater(t *testing.T) {
 	usual := TokenFile{Path: filepath.Join(t.TempDir(), "secrets", "claude-token"), MayBeMissing: true}
-	files := NewSandboxFiles(t.TempDir(), t.TempDir(), usual, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), usual, someProjects{}, slog.New(slog.DiscardHandler))
 	without, err := files.Prepare(t.Context(), "s1", "p1")
 	require.NoError(t, err)
 	require.NoError(t, os.Mkdir(filepath.Dir(usual.Path), 0o700))
@@ -131,7 +136,7 @@ func TestTokenFile(t *testing.T) {
 	for path, refused := range map[string]bool{
 		token: false, link: false, committed: true, hidden: true, outside: true, filepath.Join(outside, "none"): true,
 	} {
-		files := NewSandboxFiles(t.TempDir(), t.TempDir(), TokenFile{Path: path}, someProjects{{ID: "p", Folder: inside}}, slog.New(slog.DiscardHandler))
+		files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: path}, someProjects{{ID: "p", Folder: inside}}, slog.New(slog.DiscardHandler))
 		needs, err := files.Prepare(t.Context(), "s1", "p1")
 		if refused {
 			require.Error(t, err, path)

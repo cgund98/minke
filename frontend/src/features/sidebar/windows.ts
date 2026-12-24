@@ -1,6 +1,14 @@
 import type { IconName } from '../../components/ui/Icon.svelte'
-import { isFile, pathOf, type ToolId, type WindowId } from '../../state/sidebar.svelte'
-import type { Changes } from '../../state/types'
+import type { Schemas } from '../../api/events'
+import {
+  attachmentOf,
+  isAttachment,
+  isFile,
+  pathOf,
+  type ToolId,
+  type WindowId
+} from '../../state/sidebar.svelte'
+import type { Changes, FileText } from '../../state/types'
 
 interface Tool {
   title: string
@@ -28,5 +36,33 @@ export const MISSING =
 
 export const base = (path: string): string => path.split('/').pop()!
 export const folder = (path: string): string => path.split('/').slice(0, -1).join('/')
-export const titleOf = (id: WindowId): string => (isFile(id) ? base(pathOf(id)) : TOOLS[id].title)
-export const iconOf = (id: WindowId): IconName => (isFile(id) ? 'file' : TOOLS[id].icon)
+export function titleOf(id: WindowId): string {
+  if (isAttachment(id)) return attachmentOf(id).name
+  return isFile(id) ? base(pathOf(id)) : TOOLS[id].title
+}
+export const iconOf = (id: WindowId): IconName =>
+  isFile(id) || isAttachment(id) ? 'file' : TOOLS[id].icon
+
+/** The lines of a text, or nothing when it is something else. */
+export function textOf(content?: Schemas['FileContent']): FileText | undefined {
+  if (content?.kind !== 'text') return undefined
+  const lines = (content.text ?? '').split(/\r?\n/)
+  if (lines.length > 1 && !lines.at(-1)) lines.pop() // It ends in a line break.
+  return { lines, first: 1, edits: [], excerpt: false }
+}
+
+/** What to say in place of a file that has no text. */
+export function insteadOf(content?: Schemas['FileContent']): string {
+  switch (content?.kind) {
+    case 'missing':
+      return MISSING
+    case 'binary':
+      return 'Minke cannot show this kind of file.'
+    case 'too_large':
+      return 'This file is too large to show here.'
+    case 'unreadable':
+      return content.reason ?? ''
+    default:
+      return ''
+  }
+}

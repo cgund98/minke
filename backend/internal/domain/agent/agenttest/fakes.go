@@ -224,6 +224,8 @@ type CLI struct {
 	Messages   []agent.MessageID // What it was sent.
 	NotesSent  []string          // The note of each, or "".
 	Unfinished bool              // The conversation ends inside a turn.
+	// KnownModels is what people can choose.
+	KnownModels []agent.Model
 }
 
 // Agent is one that the CLI has started.
@@ -268,6 +270,9 @@ func (c *CLI) Start(_ context.Context, _ agent.StartOptions) (agent.RunningAgent
 	c.agents = append(c.agents, a)
 	return a, nil
 }
+
+// Models are not for the runner.
+func (c *CLI) Models() []agent.Model { return c.KnownModels }
 
 // Ask is not for the runner.
 func (c *CLI) Ask(context.Context, agent.OneOffQuestion) (string, error) { return "", nil }

@@ -14,17 +14,32 @@
   const model = $derived(models.find(({ id }) => id === choice.model))
   const name = $derived(model?.name ?? (choice.model || 'Default model'))
   const efforts = $derived((model ?? models[0])?.efforts ?? [])
-  const effort = $derived(named(choice.effort))
+  /** The API leaves it to the model when the model does not know it. */
+  const chosen = $derived(efforts.includes(choice.effort) ? choice.effort : '')
+  const effort = $derived(named(chosen))
+  const newest = $derived(models.filter(({ older }) => !older))
+  const older = $derived(models.filter(({ older }) => older))
 
   /** The CLI's own words for an effort are in lower case. */
   function named(effort: string): string {
+    if (effort === 'xhigh') return 'Extra high'
     return effort.charAt(0).toUpperCase() + effort.slice(1)
   }
+
+  const choose = (id: string) => onchange({ ...choice, model: id })
 </script>
 
 {#snippet option(value: string, checked: boolean)}
   <span>{value}</span>
   {#if checked}<Icon name="check" size={14} />{/if}
+{/snippet}
+
+{#snippet choices(models: Model[])}
+  {#each models as { id, name } (id)}
+    <DropdownMenu.RadioItem class="item" value={id}>
+      {@render option(name, id === choice.model)}
+    </DropdownMenu.RadioItem>
+  {/each}
 {/snippet}
 
 <DropdownMenu.Root>
@@ -46,33 +61,42 @@
       sideOffset={4}
       collisionPadding={8}
     >
-      <DropdownMenu.RadioGroup
-        value={choice.model}
-        onValueChange={(model) => onchange({ ...choice, model })}
-      >
+      <DropdownMenu.RadioGroup value={choice.model} onValueChange={choose}>
         <DropdownMenu.GroupHeading class="group">Model</DropdownMenu.GroupHeading>
-        {#each models as { id, name } (id)}
-          <DropdownMenu.RadioItem class="item" value={id}>
-            {@render option(name, id === choice.model)}
-          </DropdownMenu.RadioItem>
-        {/each}
+        {@render choices(newest)}
       </DropdownMenu.RadioGroup>
       {#if efforts.length}
         <DropdownMenu.Separator class="separator" />
         <DropdownMenu.Sub>
           <DropdownMenu.SubTrigger class="item">
-            <span>Effort</span><small>{effort}</small><Icon name="right" size={12} />
+            <span>Effort</span><small>{effort || 'Default'}</small><Icon name="right" size={12} />
           </DropdownMenu.SubTrigger>
           <DropdownMenu.SubContent class="popover" style="width: 150px" collisionPadding={8}>
             <DropdownMenu.RadioGroup
               value={choice.effort}
               onValueChange={(effort) => onchange({ ...choice, effort })}
             >
-              {#each efforts as effort (effort)}
+              <!-- Leaves it to the model. -->
+              {#each ['', ...efforts] as effort (effort)}
                 <DropdownMenu.RadioItem class="item" value={effort}>
-                  {@render option(named(effort), effort === choice.effort)}
+                  {@render option(named(effort) || 'Default', effort === choice.effort)}
                 </DropdownMenu.RadioItem>
               {/each}
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.SubContent>
+        </DropdownMenu.Sub>
+      {/if}
+      {#if older.length}
+        <DropdownMenu.Separator class="separator" />
+        <DropdownMenu.Sub>
+          <DropdownMenu.SubTrigger class="item">
+            <span>More models</span>
+            {#if model?.older}<small>{model.name}</small>{/if}
+            <Icon name="right" size={12} />
+          </DropdownMenu.SubTrigger>
+          <DropdownMenu.SubContent class="popover" style="width: 150px" collisionPadding={8}>
+            <DropdownMenu.RadioGroup value={choice.model} onValueChange={choose}>
+              {@render choices(older)}
             </DropdownMenu.RadioGroup>
           </DropdownMenu.SubContent>
         </DropdownMenu.Sub>

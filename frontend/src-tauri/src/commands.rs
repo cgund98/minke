@@ -68,6 +68,20 @@ pub async fn open_folder(path: String, app: FolderApp) -> Result<(), String> {
     open(&arguments, problem)
 }
 
+/// Shows a file in Finder. It does not open the file: an agent may have made it, and opening could
+/// run it.
+#[tauri::command]
+pub async fn show_in_finder(path: String) -> Result<(), String> {
+    open(&finder_arguments(&path)?, "Finder could not show the file.")
+}
+
+fn finder_arguments(path: &str) -> Result<[&str; 2], String> {
+    if !Path::new(path).is_absolute() || !Path::new(path).is_file() {
+        return Err("The file is not there.".to_owned());
+    }
+    Ok(["-R", path])
+}
+
 /// Opens a port of this computer in the person's browser.
 #[tauri::command]
 pub async fn open_server(port: u16) -> Result<(), String> {
@@ -132,6 +146,16 @@ mod tests {
                 folder_arguments(wrong, FolderApp::VsCode).is_err(),
                 "{wrong}"
             );
+        }
+    }
+
+    #[test]
+    fn only_files_that_are_there_are_shown() {
+        let program = std::env::current_exe().unwrap();
+        let program = program.to_str().unwrap();
+        assert_eq!(finder_arguments(program).unwrap(), ["-R", program]);
+        for wrong in ["-a", "/", "/minke-test/none", "https://example.com"] {
+            assert!(finder_arguments(wrong).is_err(), "{wrong}");
         }
     }
 

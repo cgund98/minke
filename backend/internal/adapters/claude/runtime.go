@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -34,6 +35,9 @@ var _ agent.Runtime = (*Runtime)(nil)
 type Installation struct {
 	Command     []string // The CLI, and what comes before its arguments.
 	Transcripts string   // The CLI's folder of transcripts, as this program sees it.
+	// Attachments is the folder with what the user attached to messages, which the CLI
+	// may read without asking.
+	Attachments string
 	// Isolated means that it runs where it cannot harm the computer. Then it asks nobody
 	// before it uses a tool.
 	Isolated bool
@@ -83,19 +87,33 @@ func hasTranscript(folder string, id agent.ConversationID) bool {
 	return true
 }
 
+// aboutMinke is added to the system prompt of the CLI, which takes a terminal for granted.
+const aboutMinke = `You are talking to the user in Minke, a desktop app, not in a terminal. Minke shows pictures in the conversation. ` +
+	`To show the user one, save it as PNG, JPEG, GIF, or WebP in the working directory, and write it as a Markdown image with its relative path, on a line of its own: ` +
+	`![Dark theme](shots/dark.png). Minke does not load pictures from the web, so download one before you show it. Use a new file name for each version.`
+
 func (r *Runtime) start(ctx context.Context, options agent.StartOptions, id agent.ConversationID, flag string) (agent.RunningAgent, error) {
 	installed := r.installed(options.SessionID)
 	command, permissions := installed.Command, "manual"
 	if installed.Isolated {
 		permissions = "bypassPermissions"
 	}
+	args := append(slices.Clip(command),
+		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--include-partial-messages", "--replay-user-messages",
+		// Questions of the agent come this way too, in both modes.
+		"--permission-prompt-tool", "stdio", "--permission-mode", permissions,
+		"--append-system-prompt", aboutMinke,
+	)
+	if !installed.Isolated {
+		// It has to be there when the CLI starts. In a sandbox, it is.
+		if err := os.MkdirAll(installed.Attachments, 0o700); err != nil {
+			return nil, err
+		}
+		args = append(args, "--add-dir", installed.Attachments)
+	}
 	process, err := r.processes.Start(ctx, options.SessionID, options.RunID, agentprocess.Command{
-		Args: append(slices.Clip(command),
-			"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-			"--include-partial-messages", "--replay-user-messages",
-			// Questions of the agent come this way too, in both modes.
-			"--permission-prompt-tool", "stdio", "--permission-mode", permissions, flag, string(id),
-		),
+		Args: append(args, flag, string(id)),
 		// Undocumented: a message is saved at once. Without it, 100 ms later.
 		Env: []string{"CLAUDE_CODE_EAGER_FLUSH=1"},
 	})
@@ -107,15 +125,7 @@ func (r *Runtime) start(ctx context.Context, options agent.StartOptions, id agen
 	}
 	a := newRunning(id, process, r.logger.With("session", options.SessionID))
 	go a.read()
-	var info struct {
-		Models []struct {
-			Value       string   `json:"value"`
-			DisplayName string   `json:"displayName"`
-			Description string   `json:"description"`
-			Efforts     []string `json:"supportedEffortLevels"`
-		} `json:"models"`
-	}
-	if err := a.control(ctx, map[string]any{"subtype": "initialize"}, &info); err != nil {
+	if err := a.control(ctx, map[string]any{"subtype": "initialize"}, nil); err != nil {
 		// The caller never gets this agent, so its events end here.
 		stopErr := process.Kill(context.WithoutCancel(ctx))
 		for range a.events { //nolint:revive // Read to the end.
@@ -131,10 +141,5 @@ func (r *Runtime) start(ctx context.Context, options agent.StartOptions, id agen
 		}
 		return nil, fmt.Errorf("the CLI did not answer: %w", err)
 	}
-	models := make([]agent.Model, len(info.Models))
-	for i, m := range info.Models {
-		models[i] = agent.Model{ID: m.Value, Name: m.DisplayName, Description: m.Description, Efforts: m.Efforts}
-	}
-	a.firstEvent <- agent.Event{Models: models}
 	return a, nil
 }

@@ -4,12 +4,13 @@
   import type { Call } from '../../state/calls'
   import type { FilePlace } from '../../state/file-links'
   import type { LiveSession } from '../../state/live-session.svelte'
-  import type { WindowId } from '../../state/sidebar.svelte'
+  import { attachmentWindow, type WindowId } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
   import { issueWords, stoppedBy } from '../../state/session-error'
   import IconButton from '../../components/ui/IconButton.svelte'
   import Composer from '../composer/Composer.svelte'
+  import DropTarget from '../composer/DropTarget.svelte'
   import Conversation from './Conversation.svelte'
   import ErrorEntry from './ErrorEntry.svelte'
   import MessageView from './MessageView.svelte'
@@ -73,6 +74,9 @@
   function oncall({ key }: Call, line: HTMLElement) {
     void conversation?.keepInPlace(line, () => session.activity.show(key))
   }
+
+  const picture = (id: string) => session.picture(id)
+  const worktreePicture = (path: string) => session.worktreePicture(path)
 
   function openFile(place: FilePlace) {
     session.sidebar.showFile(place)
@@ -164,6 +168,11 @@
       {message}
       activity={session.activity}
       {oncall}
+      {picture}
+      onattachment={(file) => onwindow(attachmentWindow(file))}
+      {worktreePicture}
+      working={session.working && message === session.messages.at(-1)}
+      changing={session.working}
       {linkTo}
       folder={session.info.folder}
       onfile={openFile}
@@ -175,6 +184,8 @@
       {message}
       activity={session.activity}
       {oncall}
+      {picture}
+      onattachment={(file) => onwindow(attachmentWindow(file))}
       {linkTo}
       folder={session.info.folder}
       onfile={openFile}
@@ -186,10 +197,9 @@
     <Composer
       bind:covered
       draft={session.draft}
-      models={session.models}
+      models={workspace.models}
       choice={session.choice}
       onchoice={(choice) => void session.choose(choice)}
-      attachments={false}
       onsend={() => {
         conversation?.toEnd()
         void workspace.send(session)
@@ -202,6 +212,13 @@
     </Composer>
   {/snippet}
 </Conversation>
+
+<DropTarget
+  ondrop={(files, folders) => {
+    session.draft.attach(files, folders)
+    composer?.focus()
+  }}
+/>
 
 <style>
   b {

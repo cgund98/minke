@@ -6,6 +6,8 @@ package agent
 import (
 	"errors"
 	"time"
+
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 )
 
 type (
@@ -17,10 +19,11 @@ type (
 
 // Message is what a person sends.
 type Message struct {
-	ID       MessageID  `json:"-"`
-	Text     string     `json:"text,omitempty"`
-	Files    []string   `json:"files,omitempty"` // Paths the agent can read.
-	Feedback []Feedback `json:"feedback,omitempty"`
+	ID   MessageID `json:"-"`
+	Text string    `json:"text,omitempty"`
+	// Attachments are files that the agent can read.
+	Attachments []attachment.Attachment `json:"attachments,omitempty"`
+	Feedback    []Feedback              `json:"feedback,omitempty"`
 	// Continue asks the agent to go on after a turn was cut. It is drawn as a
 	// record and not as the person's words.
 	Continue bool `json:"continue,omitempty"`
@@ -261,12 +264,13 @@ func (m ModelAndEffort) With(model, effort *string) ModelAndEffort {
 	return m
 }
 
-// Model is one the CLI offers.
+// Model is one that people can choose. An empty ID leaves the choice to the CLI.
 type Model struct {
 	ID          string
 	Name        string
 	Description string
 	Efforts     []string
+	Older       bool // There is a newer one of its kind.
 }
 
 // ContextUsagePart is one category of what fills the model's context.
@@ -293,7 +297,6 @@ type Event struct {
 	RequestWithdrawn string // The request's ID.
 	Retry            *Retry
 	BackgroundTasks  *int
-	Models           []Model
 }
 
 // HoldReason is why waiting messages are not sent.

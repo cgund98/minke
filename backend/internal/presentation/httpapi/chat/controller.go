@@ -41,6 +41,7 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 	}
 	huma.Register(api, operation("get-overview", http.MethodGet, "/overview",
 		"Get the state of all sessions. The event stream tells what changes"), c.Overview)
+	huma.Register(api, operation("get-models", http.MethodGet, "/models", "List the models that a session can have"), c.Models)
 	huma.Register(api, operation("get-chat-page", http.MethodGet, "/sessions/{sessionId}/chat", "Get a part of a chat. The event stream tells what changes in the newest one"), c.Page)
 	huma.Register(api, operation("get-chat-row", http.MethodGet, "/sessions/{sessionId}/chat/{key}", "Get one row with all of its output"), c.Row)
 	huma.Register(api, operation("get-subagent-calls", http.MethodGet, "/sessions/{sessionId}/chat/{key}/calls",
@@ -79,6 +80,15 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 func (c *Controller) Overview(_ context.Context, _ *struct{}) (*apiv1.OverviewOutput, error) {
 	all := c.overview.Overview()
 	return &apiv1.OverviewOutput{Body: apiv1.Overview{ListID: all.ListID, Revision: all.Revision, Rows: toOverviewRows(all.Rows)}}, nil
+}
+
+// Models handles GET /api/v1/models.
+func (c *Controller) Models(context.Context, *struct{}) (*apiv1.ModelsOutput, error) {
+	models := []apiv1.ChatModel{}
+	for _, m := range c.chats.Models() {
+		models = append(models, apiv1.ChatModel(m))
+	}
+	return &apiv1.ModelsOutput{Body: apiv1.Models{Models: models}}, nil
 }
 
 // Page handles GET /api/v1/sessions/{sessionId}/chat.
@@ -145,7 +155,7 @@ func (c *Controller) FindCalls(ctx context.Context, in *apiv1.FindCallsInput) (*
 // Send handles PUT /api/v1/sessions/{sessionId}/messages/{messageId}.
 func (c *Controller) Send(ctx context.Context, in *apiv1.SendInput) (*struct{}, error) {
 	m := fromDraft(in.MessageID, in.Body)
-	if strings.TrimSpace(m.Text) == "" && len(m.Files) == 0 && len(m.Feedback) == 0 {
+	if strings.TrimSpace(m.Text) == "" && len(m.Attachments) == 0 && len(m.Feedback) == 0 {
 		return nil, huma.Error422UnprocessableEntity("the message is empty")
 	}
 	return nil, problems.From(ctx, c.chats.Send(ctx, in.SessionID, m))

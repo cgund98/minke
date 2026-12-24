@@ -9,16 +9,31 @@ How Minke shows the files of a session's worktree, and which texts in a chat ope
 | `kind` | When |
 | --- | --- |
 | `text` | A file of up to 256 KiB. Bytes that are not UTF-8 are replaced |
+| `image` | A PNG, JPEG, GIF, or WebP, by the same [rules](attachments.md#images) as an attached one. It comes with its size in pixels |
 | `binary` | One of the first 8000 bytes is zero, as in Git |
 | `too_large` | More than 256 KiB. A file of that size takes the window almost half a second to show |
 | `missing` | Nothing is there |
 | `unreadable` | A folder, a pipe, no permission, or a path that leads out of the worktree. `reason` says which |
 
-- **`version` changes only when the answer does.** A client sends it back as `unless`, and gets a 204 without a body while nothing is new. A file that was touched, or saved without changes, keeps its version.
+- **`version` changes only when the answer does.** A client sends it back as `unless`, and gets a 204 without a body while nothing is new. A file that was touched, or saved without changes, keeps its version. For an image, the version comes from the size and time of the file, so that following it does not read all of it.
 - Reading waits for nobody. A file that is being written can show half of its text for a moment.
 - Files that Git ignores can be read too.
 - When the [worktree](worktrees.md#conditions) cannot be used, the answer is [worktree-not-ready](problems.md#worktree-not-ready).
 - Paths are in the query, because the log leaves queries out. A GET answered with 204 is not logged at all.
+
+## Pictures
+
+`GET /api/v1/sessions/{sessionId}/files/picture` returns the bytes of an image. For everything else the answer is [picture-not-found](problems.md#picture-not-found).
+
+**In a chat, a Markdown image whose path is in the worktree is drawn where Claude writes it.** Those that follow each other stand in pairs.
+
+- Claude knows this from a [few sentences](agent-runner.md#claude-code) that Minke adds to its system prompt. Otherwise it takes Minke for a terminal, and offers links.
+- The picture shows what the file is now: when a turn ends, it is fetched again. Claude is asked for a new name for each version, so that both can be seen.
+- It is fetched when it is nearly in sight. One that is missing is looked for again when the turn ends, and then "No longer there" stands in its place. One that could not be loaded, such as while the API restarts, is tried again every 3 seconds.
+- **Minke never loads a picture from the web.** Its address could carry something out of the worktree. Such an image is a link, as are those outside the worktree and those of another type, such as SVG.
+- In a Markdown file, every picture is a link to its file.
+
+A picture opens in a window, fit to it or in full size. The arrows there go through all pictures of the messages that are loaded, those that were attached too, and keep the tab.
 
 ## Following a file
 
@@ -49,9 +64,13 @@ In what Claude writes, these open a file:
 
 In a Markdown file, links start in the folder of that file, or at the top with a leading slash. Code there is only code.
 
+## Actions
+
+The menu of a file's window copies its path. In the desktop app it also shows the file in Finder. Minke does not open files in other apps: an agent may have made one, and opening could run it.
+
 ## Markdown
 
-Files that end in `.md` or `.markdown` are rendered, with a switch to their source. Files and chats use the same parser, for Markdown as GitHub writes it. HTML shows as text, comments are left out, and a picture is a link to its file. In a link, everything belongs to that link.
+Files that end in `.md` or `.markdown` are rendered, with a switch to their source. Files and chats use the same parser, for Markdown as GitHub writes it. HTML shows as text, comments are left out, and a picture is a link to its file, except for those that a chat [draws](#pictures). In a link, everything belongs to that link.
 
 Markdown that would freeze or crash the window shows as plain text: more than about 30 lists in each other, or thousands of `*`, `_`, and `[` in one paragraph.
 
@@ -60,6 +79,6 @@ Markdown that would freeze or crash the window shows as plain text: more than ab
 - `backend/internal/domain/worktreefiles/` has tests for versions, folders, and worktrees that are gone.
 - `backend/internal/adapters/folders/worktree_files_test.go` covers every kind on a real disk, and paths and links that lead outside. `backend/internal/adapters/git/ignored_test.go` covers ignore rules with a real Git.
 - `backend/tests/api/files_test.go` covers the real API and its log.
-- `frontend/src/state/file-links.test.ts` covers which text leads where, `frontend/src/state/live-file.test.ts` the polling, and `frontend/src/features/sidebar/markdown.test.ts` the parser.
-- `frontend/e2e/files.spec.ts` covers the screens with files that change.
+- `frontend/src/state/file-links.test.ts` covers which text leads where, `frontend/src/state/live-file.test.ts` the polling, and `markdown.test.ts` and `pictures.test.ts` in `frontend/src/features/sidebar/` the parser and which pictures are drawn. `frontend/src/components/ui/LazyPicture.test.ts` covers when one is fetched.
+- `frontend/e2e/files.spec.ts` covers the screens with files that change, and `frontend/e2e/attachments.spec.ts` pictures and their windows.
 - Not covered: whether the real window reports itself hidden when it is minimized or covered. If it does not, the reading goes on.

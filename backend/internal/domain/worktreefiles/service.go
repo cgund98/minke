@@ -5,51 +5,22 @@ package worktreefiles
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/cgund98/minke/backend/internal/domain/filecontent"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
-const (
-	// MaxTextBytes is the size of the largest file that is shown. A window needs almost
-	// half a second for one, because every line is an element.
-	MaxTextBytes = 256 << 10
-	maxEntries   = 5000
-)
+const maxEntries = 5000
 
 // ErrNoWorktree means that the folder of the worktree cannot be opened.
 var ErrNoWorktree = errors.New("the worktree's folder cannot be opened")
 
-// Kind is what was found at a path.
-type Kind string
-
-// The kinds.
-const (
-	KindText       Kind = "text"
-	KindBinary     Kind = "binary"
-	KindTooLarge   Kind = "too_large"
-	KindMissing    Kind = "missing"
-	KindUnreadable Kind = "unreadable" // Such as a folder. Reason says why.
-)
-
-// File is what is at a path now.
-type File struct {
-	Kind   Kind
-	Text   string // Only for KindText.
-	Reason string // Only for KindUnreadable. A sentence for people.
-}
-
-// Version is another one whenever anything in the file is. A file that was only touched
-// keeps it.
-func (f File) Version() string {
-	sum := sha256.Sum256([]byte(string(f.Kind) + "\x00" + f.Reason + "\x00" + f.Text))
-	return hex.EncodeToString(sum[:])
-}
+// ErrNoPicture means that a path has no picture that Minke can show.
+var ErrNoPicture = errors.New("there is no picture at this path")
 
 // Entry is a file or a folder in a folder.
 type Entry struct {
@@ -66,8 +37,9 @@ type Folder struct {
 // Disk reads below a worktree's folder, and never outside of it, also not through a link.
 // It returns ErrNoWorktree when that folder is gone.
 type Disk interface {
-	// ReadFile reads up to MaxTextBytes.
-	ReadFile(worktreeFolder, path string) (File, error)
+	ReadFile(worktreeFolder, path string) (filecontent.Content, error)
+	// ReadPicture returns ErrNoPicture for everything else.
+	ReadPicture(worktreeFolder, path string) ([]byte, error)
 	// ReadFolder returns nothing for a folder that is gone or cannot be read.
 	ReadFolder(worktreeFolder, path string) ([]Entry, error)
 }
@@ -98,13 +70,23 @@ func NewService(worktrees Worktrees, disk Disk, git IgnoreChecker) *Service {
 
 // ReadFile returns what is at a path. A window asks every few seconds, so this starts Git
 // only when the worktree is gone.
-func (s *Service) ReadFile(ctx context.Context, sessionID, path string) (File, error) {
+func (s *Service) ReadFile(ctx context.Context, sessionID, path string) (filecontent.Content, error) {
 	w, err := ready(s.worktrees.LastKnown(ctx, sessionID))
 	if err != nil {
-		return File{}, err
+		return filecontent.Content{}, err
 	}
 	file, err := s.disk.ReadFile(w.Folder, path)
 	return file, s.explain(ctx, sessionID, err)
+}
+
+// ReadPicture returns the bytes of a PNG, JPEG, GIF, or WebP.
+func (s *Service) ReadPicture(ctx context.Context, sessionID, path string) ([]byte, error) {
+	w, err := ready(s.worktrees.LastKnown(ctx, sessionID))
+	if err != nil {
+		return nil, err
+	}
+	content, err := s.disk.ReadPicture(w.Folder, path)
+	return content, s.explain(ctx, sessionID, err)
 }
 
 // ReadFolder returns what is in one folder, without what Git ignores. An empty path is

@@ -9,8 +9,16 @@ import { gfm } from 'micromark-extension-gfm'
 export type Span =
   | { kind: 'text' | 'code'; text: string }
   | { kind: 'strong' | 'emphasis' | 'deleted'; spans: Span[] }
-  | { kind: 'link'; to: string; spans: Span[] }
+  /** With `isPicture`, the spans say what it shows. */
+  | { kind: 'link'; to: string; spans: Span[]; isPicture?: true }
   | { kind: 'break' }
+
+/** A picture in the worktree. */
+export interface Picture {
+  path: string
+  /** What it shows, if the text says so. */
+  label?: string
+}
 
 export interface Item {
   line: number
@@ -22,6 +30,8 @@ export interface Item {
 export type Block = { line: number } & (
   | { kind: 'heading'; level: number; spans: Span[] }
   | { kind: 'text'; spans: Span[] }
+  /** Never from `parse`, but from `withPictures`. */
+  | { kind: 'pictures'; pictures: Picture[] }
   | { kind: 'quote'; blocks: Block[] }
   | { kind: 'code'; language: string; lines: string[] }
   /** The paragraphs of a loose list have room between them. */
@@ -178,7 +188,7 @@ function spanOf(node: PhrasingContent, definitions: Definitions): Span[] {
       const to = definitions.get(node.identifier)?.url
       return to === undefined ? spans : [{ kind: 'link', to, spans }]
     }
-    // A picture is a link to it, named by what it shows.
+    // A picture is a link to it, named by what it shows. A chat draws some of them.
     case 'image':
       return pictureOf(node.url, node.alt)
     case 'imageReference':
@@ -193,7 +203,7 @@ function spanOf(node: PhrasingContent, definitions: Definitions): Span[] {
 }
 
 const pictureOf = (to: string, alt?: string | null): Span[] => [
-  { kind: 'link', to, spans: [{ kind: 'text', text: alt || to }] }
+  { kind: 'link', to, spans: [{ kind: 'text', text: alt || to }], isPicture: true }
 ]
 
 /** Not one regular expression: that would be slow for many comments that never end. */

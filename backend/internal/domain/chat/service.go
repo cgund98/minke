@@ -5,15 +5,22 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/attachment"
 	"github.com/cgund98/minke/backend/internal/domain/db"
 	"github.com/cgund98/minke/backend/internal/domain/keyedlocks"
 )
 
 // contextUsageTimeout is how long an agent may take to say what fills its context.
 const contextUsageTimeout = 5 * time.Second
+
+// Attachments is the attachment.Service.
+type Attachments interface {
+	Send(sessionID string, ids []string) ([]attachment.Attachment, error)
+}
 
 // Service is what a person can do in a session's chat: read it, write to the
 // agent, and answer it. What follows from a change is the business of the
@@ -22,6 +29,7 @@ type Service struct {
 	supervisors  *agent.SupervisorService
 	runtime      agent.Runtime
 	repository   Repository
+	attachments  Attachments
 	transactions db.TransactionManager
 	logger       *slog.Logger
 
@@ -35,6 +43,7 @@ type Options struct {
 	Supervisors  *agent.SupervisorService
 	Runtime      agent.Runtime
 	Repository   Repository
+	Attachments  Attachments
 	Transactions db.TransactionManager
 	Logger       *slog.Logger
 }
@@ -42,7 +51,7 @@ type Options struct {
 // NewService returns a Service. It is usable once its Supervisors started.
 func NewService(opts Options) *Service {
 	return &Service{
-		supervisors: opts.Supervisors, runtime: opts.Runtime, repository: opts.Repository,
+		supervisors: opts.Supervisors, runtime: opts.Runtime, repository: opts.Repository, attachments: opts.Attachments,
 		transactions: opts.Transactions, logger: opts.Logger,
 		withdrawn: func(context.Context, string, agent.MessageID) {},
 	}
@@ -52,6 +61,9 @@ func NewService(opts Options) *Service {
 func (s *Service) WhenWithdrawn(f func(ctx context.Context, sessionID string, message agent.MessageID)) {
 	s.withdrawn = f
 }
+
+// Models returns what a person can choose from, in any session.
+func (s *Service) Models() []agent.Model { return s.runtime.Models() }
 
 // Chat returns the newest part of a session's chat. An event tells each change.
 func (s *Service) Chat(ctx context.Context, id string) (agent.ListSnapshot[agent.ChatRow], error) {
@@ -121,7 +133,7 @@ func (s *Service) Search(ctx context.Context, words []string, limit int) ([]Sear
 }
 
 // Send accepts a message once it is stored. The same ID again changes nothing. A
-// running turn is interrupted for it.
+// running turn is interrupted for it. Of the attachments, only the IDs count.
 func (s *Service) Send(ctx context.Context, id string, m agent.Message) error {
 	if err := checkMessageSize(m); err != nil {
 		return err
@@ -134,6 +146,15 @@ func (s *Service) Send(ctx context.Context, id string, m agent.Message) error {
 	})
 	if err != nil || known {
 		return err
+	}
+	if len(m.Attachments) > 0 {
+		ids := make([]string, len(m.Attachments))
+		for i, a := range m.Attachments {
+			ids[i] = a.ID
+		}
+		if m.Attachments, err = s.attachments.Send(id, ids); err != nil {
+			return err
+		}
 	}
 	if err := storeMessage(ctx, s.transactions, s.repository, id, m, time.Now()); err != nil {
 		return err
@@ -198,7 +219,8 @@ func (s *Service) Answer(ctx context.Context, id, requestID string, answer agent
 	})
 }
 
-// SetModelAndEffort applies from the next message on. A nil field stays as it is.
+// SetModelAndEffort applies from the next message on. A nil field stays as it is. An effort
+// that the model does not know is left to the model.
 func (s *Service) SetModelAndEffort(ctx context.Context, id string, model, effort *string) error {
 	defer s.sending.Lock(id)()
 	var chosen agent.ModelAndEffort
@@ -208,6 +230,11 @@ func (s *Service) SetModelAndEffort(ctx context.Context, id string, model, effor
 	})
 	if err != nil {
 		return err
+	}
+	for _, model := range s.Models() {
+		if model.ID == chosen.Model && !slices.Contains(model.Efforts, chosen.Effort) {
+			chosen.Effort = ""
+		}
 	}
 	if err := s.repository.UpdateModelAndEffort(ctx, id, chosen); err != nil {
 		return err

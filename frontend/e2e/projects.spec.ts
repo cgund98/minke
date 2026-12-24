@@ -298,3 +298,41 @@ test('asks before it runs a sandbox that the repository brings', async ({
   await without.getByRole('button', { name: 'Approve' }).click()
   await expect(page.getByText('Claude works on this computer, without a sandbox.')).toBeVisible()
 })
+
+test('the first session of all can choose its model', async ({ page, shell, repository }) => {
+  await page.goto('/')
+  await openProject(page, shell, repository)
+  const model = (name: string) => page.getByRole('button', { name: `Model: ${name}`, exact: true })
+  await model('Default model').click()
+  await page.getByRole('menuitemradio', { name: 'Large' }).click()
+  await model('Large').click()
+  await page.getByRole('menuitem', { name: /^Effort/ }).click()
+  await page.getByRole('menuitemradio', { name: 'Extra high' }).click()
+  await startSession(page, 'first', 'say Hello')
+  await expectIdle(page, 'first')
+  await page.reload()
+
+  await model('Large, effort: Extra high').click()
+  await page.getByRole('menuitemradio', { name: 'Default model' }).click()
+  await expect(model('Default model, effort: Extra high')).toBeVisible()
+
+  // The effort can be left to the model again.
+  await model('Default model, effort: Extra high').click()
+  await page.getByRole('menuitem', { name: 'Effort Extra high' }).click()
+  await page.getByRole('menuitemradio', { name: 'Default', exact: true }).click()
+  await model('Default model').click()
+  await page.getByRole('menuitem', { name: 'Effort Default' }).click()
+  await page.getByRole('menuitemradio', { name: 'Extra high' }).click()
+
+  // Older ones are a menu further. This one knows no effort.
+  await model('Default model, effort: Extra high').click()
+  await expect(page.getByRole('menuitemradio', { name: 'Old' })).toBeHidden()
+  await page.getByRole('menuitem', { name: 'More models' }).hover()
+  await page.getByRole('menuitemradio', { name: 'Old' }).click()
+  await model('Old').click()
+  await expect(page.getByRole('menuitem', { name: /^Effort/ })).toBeHidden()
+  await expect(page.getByRole('menuitem', { name: 'More models Old' })).toBeVisible()
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('menuitemradio', { name: 'Old' })).toBeFocused()
+})

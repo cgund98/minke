@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApiClient } from '../api/client'
 import type { Schemas } from '../api/events'
 import { FakeApi } from '../api/fake-api'
+import { NewSession } from './draft.svelte'
 import { LiveWorkspace } from './live-workspace.svelte'
 
 const AT = '2026-01-02T03:04:05Z'
@@ -215,4 +216,57 @@ test('a subagent in the background goes on while Claude waits for an answer', as
   workspace.show(workspace.find('s1')!)
   await vi.waitUntil(() => activity.all.length)
   expect(activity.goesOn(activity.all[0]!)).toBe(true)
+})
+
+/** Starts a session with three files, of which only the first can be copied before `go`. */
+async function startWithFiles() {
+  let go = () => {}
+  const mayGo = new Promise<void>((done) => (go = done))
+  let copies = 0
+  const sent: { text: string; attachments: string[] }[] = []
+  api.before = async (request) => {
+    if (/^PUT .*attachments/.test(request) && ++copies === 2) await mayGo
+  }
+  api.answer = (request) => {
+    if (request.url.includes('/messages/')) {
+      void request.json().then((body) => sent.push(body))
+      return new Response(null, { status: 202 })
+    }
+    if (request.url.includes('/attachments/'))
+      return request.method === 'PUT' ? Response.json({}) : new Response(null, { status: 204 })
+    return request.method === 'PUT' ? Response.json(session('new')) : undefined
+  }
+  const starting = new NewSession()
+  Object.assign(starting, { name: 'new', base: 'main' })
+  starting.draft.text = 'Look'
+  starting.draft.attach(['one', 'two', 'three'].map((name) => new File(['x'], name)))
+  const started = await workspace.start('app', starting)
+  if (typeof started === 'string') throw new Error(started)
+  const { draft } = started
+  await vi.waitUntil(() => draft.files[0]!.state === 'copied' && copies === 2)
+  return { draft, sent, go }
+}
+
+test('a file can be taken out while the first message waits for its files', async () => {
+  const { draft, sent, go } = await startWithFiles()
+  const [one, two, three] = draft.files
+  expect(sent).toEqual([])
+  draft.remove(one!)
+  draft.remove(three!)
+  go()
+  await vi.waitUntil(() => sent.length)
+  expect(sent).toEqual([{ text: 'Look', attachments: [two!.id] }])
+  expect(api.requests).toContain(`DELETE /sessions/new/attachments/${one!.id}`)
+  expect(draft.files).toEqual([])
+})
+
+test('a first message that is being changed does not go by itself', async () => {
+  const { draft, sent, go } = await startWithFiles()
+  draft.text = 'Look at'
+  go()
+  await draft.settled()
+  await new Promise((done) => setTimeout(done))
+  expect(sent).toEqual([])
+  expect(draft.text).toBe('Look at')
+  expect(draft.blocked).toBe(false)
 })

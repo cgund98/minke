@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the models that a session can have */
+        get: operations["get-models"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/overview": {
         parameters: {
             query?: never;
@@ -231,6 +248,42 @@ export interface paths {
         head?: never;
         /** Choose the model and effort from the next message on */
         patch: operations["choose-model"];
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read an attachment, as a file of a worktree */
+        get: operations["get-attachment"];
+        /** Copy a file, so that a message can name it. The same ID again returns the first copy */
+        put: operations["copy-attachment"];
+        post?: never;
+        /** Delete a copy that was not sent. One that was stays */
+        delete: operations["remove-attachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/attachments/{attachmentId}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an attachment that is an image */
+        get: operations["get-attachment-picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/sessions/{sessionId}/branch": {
@@ -574,6 +627,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/files/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a PNG, JPEG, GIF, or WebP of a worktree */
+        get: operations["get-file-picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{sessionId}/messages/release": {
         parameters: {
             query?: never;
@@ -741,6 +811,33 @@ export interface components {
             problem: components["schemas"]["ChatProblem"];
             /** Format: date-time */
             since: string;
+        };
+        Attachment: {
+            /**
+             * Format: int64
+             * @description Of an image, in pixels
+             */
+            height?: number;
+            /** @description Made by the client. A message names it */
+            id: string;
+            /**
+             * @description An image is a PNG, JPEG, GIF, or WebP that a window can show
+             * @enum {string}
+             */
+            kind: "image" | "file";
+            /** @description The name of the copy, which can differ a little from the file's own */
+            name: string;
+            /** @description Where the agent finds it */
+            path: string;
+            /**
+             * Format: int64
+             * @description Of an image, in pixels
+             */
+            width?: number;
+        };
+        AttachmentContent: {
+            attachment: components["schemas"]["Attachment"];
+            content: components["schemas"]["FileContent"];
         };
         BranchCommit: {
             /** @description Origin does not have it */
@@ -930,8 +1027,6 @@ export interface components {
             hold?: "stopped" | "turn_failed" | "sandbox_stopped" | "setup_failed" | "start_failed" | "minke_quit" | "open_elsewhere";
             /** @description Missing: the agent's own choice */
             model?: string;
-            /** @description Missing until an agent has started */
-            models?: components["schemas"]["ChatModel"][] | null;
             /** @description Where the page before the first row ends */
             olderCursor?: string;
             problem?: components["schemas"]["ChatProblem"];
@@ -967,7 +1062,7 @@ export interface components {
             /** @enum {string} */
             kind: "user" | "text" | "tool" | "error" | "interrupted" | "continued" | "compacted";
             /** @description Of a user's message */
-            message?: components["schemas"]["MessageDraft"];
+            message?: components["schemas"]["ChatMessage"];
             /** @description The text is being written, or the tool runs */
             open?: boolean;
             problem?: components["schemas"]["ChatProblem"];
@@ -976,11 +1071,21 @@ export interface components {
             text?: string;
             tool?: components["schemas"]["ChatTool"];
         };
+        ChatMessage: {
+            attachments?: components["schemas"]["Attachment"][] | null;
+            /** @description Remarks and failed checks of a code review */
+            feedback?: components["schemas"]["FeedbackDraft"][] | null;
+            text?: string;
+        };
         ChatModel: {
             description?: string;
+            /** @description Without any, the model knows no effort. Any other is left to the model */
             efforts?: string[] | null;
+            /** @description Empty: the agent's own choice */
             id: string;
             name: string;
+            /** @description There is a newer one of its kind */
+            older?: boolean;
         };
         ChatPage: {
             /** @description Of the newest page: what the events refer to */
@@ -1493,6 +1598,26 @@ export interface components {
              */
             messageId: string;
         };
+        FileContent: {
+            /**
+             * Format: int64
+             * @description Only for an image, in pixels
+             */
+            height?: number;
+            /** @enum {string} */
+            kind: "text" | "image" | "binary" | "too_large" | "missing" | "unreadable";
+            /** @description Only for unreadable. A sentence for people */
+            reason?: string;
+            /** @description Only for text. Bytes that are not UTF-8 are replaced */
+            text?: string;
+            /** @description Changes when anything else in here does. Send it as unless */
+            version: string;
+            /**
+             * Format: int64
+             * @description Only for an image, in pixels
+             */
+            width?: number;
+        };
         FolderContent: {
             /** @description Folders first, then by name */
             entries: components["schemas"]["FolderEntry"][];
@@ -1520,10 +1645,10 @@ export interface components {
             version: string;
         };
         MessageDraft: {
+            /** @description The IDs of files that were copied before */
+            attachments?: string[] | null;
             /** @description Remarks and failed checks of a code review */
             feedback?: components["schemas"]["FeedbackDraft"][] | null;
-            /** @description Paths that the agent can read */
-            files?: string[] | null;
             text?: string;
         };
         MessageRequest: {
@@ -1532,6 +1657,9 @@ export interface components {
              * @enum {string}
              */
             shape: "commit" | "squash" | "reword" | "code_review";
+        };
+        Models: {
+            models: components["schemas"]["ChatModel"][];
         };
         NewCodeReview: {
             body: string;
@@ -1948,16 +2076,6 @@ export interface components {
             /** @description Missing until the branch was read */
             summary?: components["schemas"]["BranchSummary"];
         };
-        WorktreeFile: {
-            /** @enum {string} */
-            kind: "text" | "binary" | "too_large" | "missing" | "unreadable";
-            /** @description Only for unreadable. A sentence for people */
-            reason?: string;
-            /** @description Only for text. Bytes that are not UTF-8 are replaced */
-            text?: string;
-            /** @description Changes when anything else in here does. Send it as unless */
-            version: string;
-        };
         WorktreeStatus: {
             /** @enum {string} */
             condition: "creating" | "create_failed" | "project_missing" | "missing" | "disconnected" | "unrecognized" | "ready";
@@ -2129,6 +2247,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Models"];
+                };
             };
             /** @description Error */
             default: {
@@ -2617,6 +2764,160 @@ export interface operations {
             };
             /** @description Error */
             default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttachmentContent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "copy-attachment": {
+        parameters: {
+            query: {
+                /** @description What the file is called, without a folder */
+                name: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        /** @description The file */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "remove-attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-attachment-picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sessionId: string;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3337,7 +3638,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorktreeFile"];
+                    "application/json": components["schemas"]["FileContent"];
                 };
             };
             /** @description The client has this version */
@@ -3346,6 +3647,69 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-file-picture": {
+        parameters: {
+            query: {
+                /** @description From the top of the worktree */
+                path: string;
+            };
+            header?: never;
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    "X-Content-Type-Options"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
             };
             /** @description Not Found */
             404: {

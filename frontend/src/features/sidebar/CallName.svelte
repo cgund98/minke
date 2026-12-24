@@ -15,6 +15,8 @@
   <i>{many(lines.length, 'line')}, {lines[0]}</i>
 {:else if call.path}
   <b>{base(call.path)}</b> <i>{folder(call.path)}</i>
+{:else if call.attachment}
+  <b>{call.attachment}</b> <i>attached</i>
 {:else if call.kind === 'agent' || call.kind === 'question'}
   <b class="plain">{call.title}</b>
 {:else}

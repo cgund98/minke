@@ -33,12 +33,11 @@ var errEnded = errors.New("the CLI has ended")
 // One goroutine reads its output, and only that one touches the fields under
 // "reader". It ends when the process does, and then closes events.
 type running struct {
-	id         agent.ConversationID
-	process    agentprocess.Process
-	logger     *slog.Logger
-	events     chan agent.Event
-	firstEvent chan agent.Event // Passed on by the reader. Holds one.
-	turnEnded  chan struct{}    // Holds one. Tells Stop that a turn has ended.
+	id        agent.ConversationID
+	process   agentprocess.Process
+	logger    *slog.Logger
+	events    chan agent.Event
+	turnEnded chan struct{} // Holds one. Tells Stop that a turn has ended.
 
 	writing sync.Mutex // One line at a time.
 
@@ -110,7 +109,7 @@ type streamLine struct {
 func newRunning(id agent.ConversationID, process agentprocess.Process, logger *slog.Logger) *running {
 	return &running{
 		id: id, process: process, logger: logger,
-		events: make(chan agent.Event, eventBuffer), firstEvent: make(chan agent.Event, 1), turnEnded: make(chan struct{}, 1),
+		events: make(chan agent.Event, eventBuffer), turnEnded: make(chan struct{}, 1),
 		waiting: map[string]chan controlResponse{}, requests: map[string]permissionRequest{},
 	}
 }
@@ -139,15 +138,8 @@ func (a *running) read() {
 			}
 		}
 	}()
-	for open := true; open; {
-		select {
-		case event := <-a.firstEvent:
-			a.events <- event
-		case raw, more := <-lines:
-			if open = more; more {
-				a.handle(raw)
-			}
-		}
+	for raw := range lines {
+		a.handle(raw)
 	}
 	<-a.process.Done()
 	// What it has started goes with it, or it would work on without anybody.

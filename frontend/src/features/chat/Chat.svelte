@@ -120,7 +120,7 @@
 >
   {#snippet places()}
     {#if session.worktree.condition === 'ready'}
-      <OpenInItems apps={installedApps.ids} onopen={(app) => void session.openIn(app)} />
+      <OpenInItems apps={installedApps.shown} onopen={(app) => void session.openIn(app)} />
     {/if}
     <DropdownMenu.Item
       class="item"

@@ -26,7 +26,7 @@
       : undefined
   )
   /** The menu has Finder already. */
-  const editors = $derived(installedApps.ids.filter((app) => app !== 'finder'))
+  const editors = $derived(installedApps.shown.filter((app) => app !== 'finder'))
 </script>
 
 {#snippet actions()}

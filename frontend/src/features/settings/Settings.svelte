@@ -7,6 +7,7 @@
   import { PALETTES, theme } from '../../state/theme.svelte'
   import type { Workspace } from '../../state/workspace.svelte'
   import { GIT, PROJECT_SECTIONS, SECTIONS, type Section } from './placeholders'
+  import OpenInSettings from './OpenInSettings.svelte'
   import { SandboxForm } from './sandbox-form.svelte'
   import SandboxSettings from './SandboxSettings.svelte'
 
@@ -59,6 +60,13 @@
               bind:value={() => theme.palette, (palette) => theme.use(palette)}
             />
           </dd>
+        </div>
+        <div class="row">
+          <dt>
+            Open files in
+            <small>The apps that the menus of sessions and files offer.</small>
+          </dt>
+          <dd><OpenInSettings /></dd>
         </div>
       {/if}
       {#each rows as { label, hint, value } (label)}

@@ -78,6 +78,7 @@ Archiving a session leaves its worktree as it is.
 | VS Code, VS Code Insiders, Cursor, Zed | The app in `/Applications` or `~/Applications` |
 | Finder | Always there. It shows the worktree in the folder around it |
 
+- Settings, under General, has a switch for each app that is installed. The menus leave out those that are off. All are on at first, also one that is installed later. This is remembered on this computer. "Show in Finder" in the menu of a file always stays.
 - The menus list only what is installed. Minke looks when a session is shown and when its window gets the focus.
 - An editor is started through the program inside its app, such as `code`, so its shell command does not have to be installed.
 - Minke does not ask Spotlight for apps elsewhere. It would also find an app in a repository that only pretends to be an editor, and Minke would run it outside of the sandbox.

@@ -78,3 +78,33 @@ test('opens a picture from its menu', async ({ page, shell, repository }) => {
   await choose(page, 'File actions', 'Zed')
   await expect.poll(() => shell.opened).toEqual([{ app: 'zed', folder, file: 'docs/dot.png' }])
 })
+
+test('settings turn off apps for the menus', async ({ page, shell, repository }) => {
+  shell.apps = ['vscode', 'zed', 'finder']
+  await startedWith(page, shell, repository, 'say hi')
+  await expectIdle(page, 'first')
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const apps = page.getByRole('group', { name: 'Open in' }).getByRole('menuitem')
+
+  await page.getByRole('button', { name: 'Settings' }).click()
+  for (const app of ['VS Code', 'Zed', 'Finder'])
+    await expect(settings.getByRole('switch', { name: app })).toBeChecked()
+  await settings.getByRole('switch', { name: 'VS Code' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Session actions' }).click()
+  await expect(apps).toHaveText(['Zed', 'Finder'])
+
+  await page.reload()
+  await page.getByRole('button', { name: 'Session actions' }).click()
+  await expect(apps).toHaveText(['Zed', 'Finder'])
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(settings.getByRole('switch', { name: 'VS Code' })).not.toBeChecked()
+  await settings.getByRole('switch', { name: 'Zed' }).click()
+  await settings.getByRole('switch', { name: 'Finder' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Session actions' }).click()
+  await expect(page.getByRole('menuitem', { name: 'Copy worktree path' })).toBeVisible()
+  await expect(apps).toHaveCount(0)
+})

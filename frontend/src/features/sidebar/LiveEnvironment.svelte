@@ -198,7 +198,7 @@
         sandbox.elsewhere ? 'rebuild' : phase === 'unavailable' ? 'start' : 'retry'
       )}
     onact={act}
-    apps={session.worktree.condition === 'ready' ? installedApps.ids : []}
+    apps={session.worktree.condition === 'ready' ? installedApps.shown : []}
     onopen={(app) => void open(openIn(app, session.info.folder))}
     onport={canOpenApps() ? (port) => void open(openServer(port)) : undefined}
   >

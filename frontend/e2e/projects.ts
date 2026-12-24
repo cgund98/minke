@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { makeRepository } from './repository'
 import type { Shell } from './shell'
 import { expect, test as base } from './test'
 
@@ -15,15 +15,7 @@ export const test = base.extend<{ repository: string }>({
   repository: async ({ page }, use) => {
     const parent = await realpath(await mkdtemp(join(tmpdir(), 'minke-repo-')))
     const folder = join(parent, 'app')
-    await mkdir(join(folder, 'src'), { recursive: true })
-    const git = (...args: string[]) => execFileSync('git', ['-C', folder, ...args])
-    git('init', '-q', '-b', 'main')
-    // Minke commits in it too, not only this test.
-    git('config', 'user.name', 'Test')
-    git('config', 'user.email', 'test@example.com')
-    git('config', 'commit.gpgsign', 'false')
-    git('config', 'core.hooksPath', join(folder, '.git', 'hooks'))
-    git('commit', '-q', '--allow-empty', '-m', 'first')
+    await makeRepository(folder)
     await use(folder)
     // The page still reads branches. Without their repository, that would be an error.
     await page.goto('about:blank')

@@ -33,6 +33,7 @@ nav = [
       "reference/codebase/repository.md",
       "reference/codebase/design-language.md",
       "reference/codebase/environment.md",
+      "reference/codebase/app-cli.md",
     ] },
     { "API and storage" = [
       "reference/api/local-api.md",

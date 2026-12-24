@@ -2,12 +2,12 @@ import type { Page } from '@playwright/test'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { API_BINARY } from './build-api'
+import { API_BINARY } from './build-api.ts'
 
 const FAKE_GH = fileURLToPath(new URL('fake-gh.mjs', import.meta.url))
 
@@ -16,8 +16,18 @@ interface Connection {
   token: string
 }
 
+interface ShellOptions {
+  /** The folder for everything of the API. It is deleted at the end. Without one, a temporary folder. */
+  dir?: string
+  /** The API to run. */
+  program?: string
+  /** Gets each line of the API's log. */
+  onLogLine?: (line: string) => void
+}
+
 /**
- * Stands in for the Tauri shell, which Playwright cannot drive. It runs the real
+ * Stands in for the Tauri shell, which Playwright cannot drive. The app CLI in app-cli/ uses it too,
+ * and loads it with plain Node, which cannot compile syntax that only TypeScript has. It runs the real
  * minke-api with the real handshake and token, and answers the page's Tauri
  * calls. It has to behave like src-tauri/src/sidecar.rs and quitting.rs: change them together.
  */
@@ -47,25 +57,45 @@ export class Shell {
   #connection: Promise<Connection> = Promise.reject(new Error('not started'))
   #failNextStart = false
 
-  private constructor(
-    private readonly page: Page,
-    private readonly origin: string,
-    private readonly dir: string
-  ) {
+  readonly #origin: string
+  readonly #program: string
+  readonly #onLogLine?: (line: string) => void
+  /** The folder for everything of the API. */
+  readonly dir: string
+  #page!: Page
+
+  private constructor(origin: string, dir: string, options: ShellOptions) {
+    this.#origin = origin
+    this.dir = dir
+    this.#program = options.program ?? API_BINARY
+    this.#onLogLine = options.onLogLine
     this.#connection.catch(() => {})
     this.sandboxDefaults = join(dir, 'sandbox.toml')
     this.claudeToken = join(dir, 'claude-token')
   }
 
-  static async open(page: Page, origin: string): Promise<Shell> {
-    const shell = new Shell(page, origin, await mkdtemp(join(tmpdir(), 'minke-e2e-')))
+  static async open(page: Page, origin: string, options: ShellOptions = {}): Promise<Shell> {
+    if (options.dir) await mkdir(options.dir, { recursive: true })
+    const dir = options.dir ?? (await mkdtemp(join(tmpdir(), 'minke-e2e-')))
+    const shell = new Shell(origin, dir, options)
     await writeFile(shell.sandboxDefaults, 'runtime = "host"\n')
     await writeFile(shell.claudeToken, 'made-up')
+    await shell.usePage(page)
+    return shell
+  }
+
+  /** Makes a page, which has not loaded anything yet, the window of the shell. */
+  async usePage(page: Page): Promise<void> {
+    this.#page = page
     await page.exposeFunction('__minkeShell', (command: string, args: unknown) =>
-      shell.#invoke(command, args)
+      this.#invoke(command, args)
     )
     await page.addInitScript(installTauri)
-    return shell
+  }
+
+  /** Where the API is, once it is ready, and what it asks for. */
+  connection(): Promise<Connection> {
+    return this.#connection
   }
 
   /** What the fake GitHub has. Without the file, nobody is signed in. See github.ts. */
@@ -81,6 +111,16 @@ export class Shell {
     await this.#stop()
     this.#failNextStart = true
     this.start()
+  }
+
+  /** Starts the API over with the same files, after a change that is made while it is stopped. */
+  async restart(change: () => Promise<void>): Promise<void> {
+    try {
+      await this.#stop()
+      await change()
+    } finally {
+      this.start()
+    }
   }
 
   /** Ends the API the way a crash does. */
@@ -136,8 +176,8 @@ export class Shell {
     this.#failNextStart = false
 
     const child = spawn(
-      API_BINARY,
-      ['--allow-origin', this.origin, '--log-file', log, '--app-path', this.dir],
+      this.#program,
+      ['--allow-origin', this.#origin, '--log-file', log, '--app-path', this.dir],
       {
         env: {
           ...process.env,
@@ -158,6 +198,7 @@ export class Shell {
     createInterface(child.stderr).on('line', (line) => {
       this.log += `${line}\n`
       lastLine = line
+      this.#onLogLine?.(line)
     })
     // A process that fails at once closes stdin before it has read the token.
     child.stdin.on('error', () => {})
@@ -223,7 +264,7 @@ export class Shell {
   }
 
   async #emit(event: string, payload: unknown): Promise<void> {
-    await this.page
+    await this.#page
       .evaluate(([name, value]) => window.__minkeEmit?.(name as string, value), [event, payload])
       .catch(() => {}) // The page has closed or is loading.
   }

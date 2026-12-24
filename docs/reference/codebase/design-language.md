@@ -23,6 +23,8 @@ There are six palettes, picked in Settings under General and remembered on this 
 | Fog | Light and cool, with a blue button |
 | Countershade | A near-white page beside a slate navbar |
 
+![The same session in each of the six palettes](../../images/palettes.png)
+
 Use the names, never a value, and look at a change in Fog and Countershade too: in a light palette `--strong` is black, and Countershade gives the navbar colors of its own through its `rail` class. A new color needs a token in every palette, and a reason. To add a palette, add it to `palettes.css` and to the list in `frontend/src/state/theme.svelte.ts`.
 
 | For | Tokens |

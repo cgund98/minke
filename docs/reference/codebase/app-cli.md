@@ -82,7 +82,7 @@ export default async function ({ page, shell, chapter, repository, expect }: App
 - Node runs it without compiling, so it cannot use what only TypeScript has, such as `enum`. The file is read again on every run, but files that it imports are not.
 - After 5 minutes, it fails and its page is closed.
 
-Keep scripts in `scratch/`. One worth keeping is an end-to-end test.
+Keep scripts in `scratch/`. One worth keeping is an end-to-end test. The exception is `frontend/app-cli/screenshots.ts`, which takes the [pictures of the book](../../guides/documentation.md#pictures).
 
 ## Recordings
 
@@ -113,4 +113,4 @@ One process per worktree holds the copy, with Vite inside of it, and the browser
 
 - `frontend/app-cli/` has unit tests beside the code: the command line, refs, waiting for problems, the order of commands, idling, and which addresses are allowed.
 - `frontend/e2e/app-cli.spec.ts` runs the real commands: a session from start to end, old refs, a restart, a recorded script, and that no process is left after `down` or `kill -9`.
-- Not automated: `--attach`, `--headed`, ending by force, the limit of 5 minutes, and how a recording looks.
+- Not automated: `frontend/app-cli/screenshots.ts`, `--attach`, `--headed`, ending by force, the limit of 5 minutes, and how a recording looks.

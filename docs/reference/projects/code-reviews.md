@@ -4,6 +4,8 @@ How Minke opens a code review for a session's branch, follows it, and sends its 
 
 **Minke does not merge.** It leads to the host's page, and notices what happened there.
 
+![The Code review window beside a conversation, with the checks, two new comments that are ticked, and the button "Send 2 to Claude"](../../images/code-review.png)
+
 ## The host
 
 GitHub is the only host. `backend/internal/adapters/github/` knows it; the domain, the API, and the UI only know "the host" and its name.

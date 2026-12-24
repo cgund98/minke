@@ -104,6 +104,10 @@ It shows only `README.md`. Claude works in a copy for this session, a Git worktr
 1. Above the message box, click **Commit**. The Branch window opens, with a message filled in.
 2. Click **Commit** there.
 
+Before that click, the window looks like this, here with sample data and a larger change:
+
+![The Branch window on the right, with the number of changed files, a commit message, and the Commit button](../images/commit.png)
+
 The session now says "Committed, not pushed". The commit is on the branch `first-session`, also outside of Minke:
 
 ```bash

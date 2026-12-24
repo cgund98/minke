@@ -53,7 +53,11 @@ for (const page of pages) {
 
     // Zensical checks the links between the site's pages.
     const links = onSite ? '' : line
-    for (const [, link] of links.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)\)/g)) {
+    // A picture that follows the reader's theme needs HTML.
+    for (const [, inMarkdown, inHtml] of links
+      .replace(/`[^`]*`/g, '')
+      .matchAll(/\]\(([^)\s]+)\)|\b(?:src|srcset|href)="([^"\s]+)"/g)) {
+      const link = inMarkdown ?? inHtml
       const [path] = link.split('#')
       if (!path || /^[a-z]+:/.test(path)) continue
       if (!existsSync(resolve(dirname(page), path))) report(page, index, `broken link: ${link}`)

@@ -63,6 +63,22 @@ Pick the group by what the page is about, not by which code it describes.
 
 Add a group only when at least two pages need it. Groups have no groups inside.
 
+## Pictures
+
+Pictures of the app are in `docs/images/`. One script takes them all, from the sample data:
+
+```bash
+scripts/app up
+scripts/app run frontend/app-cli/screenshots.ts
+scripts/app down
+```
+
+- Take them again when a screen that they show has changed, and look at each before you commit it.
+- Add a picture to the script, not by hand, so that the next person can take it again.
+- **Show only what the real app does.** The sample data also has screens that are ahead of the API, or differ from it. The Environment window is one.
+- Never show real projects, paths, or names. The site is public.
+- Describe the picture in its alt text. Agents read that, and not the picture, so the page has to be complete without it.
+
 ## From spec to page
 
 The book describes what is built. A spec for work in progress goes in `scratch/specs/`, and is never committed.
@@ -95,7 +111,7 @@ Keep pages readable as plain Markdown, because agents read the files and not the
 
 `make lint-docs` runs in `make lint` and CI. It builds the site with [Zensical](https://zensical.org) and fails when:
 
-- a link names a page or heading that does not exist
+- a link names a page or heading that does not exist, or a picture that does not
 - a page is outside the four modules, or missing from `nav`. The roadmap may be both
 - a reference page is not directly in a [group](#the-groups-of-the-reference)
 - a reference page has no Verification section

@@ -2,6 +2,13 @@
 
 A desktop workbench for agent CLIs. Minke prepares an isolated place for an agent such as Claude Code to work, runs it there, and takes the result through git to a code review.
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/session-light.png">
+  <img src="docs/images/session-dark.png" alt="A session in Minke. On the left are the sessions of each project, in the middle the conversation with Claude, and on the right the branch, ready to commit, above a terminal in the container">
+</picture>
+
+The pictures here and in the docs show sample data.
+
 ## Why
 
 Harnesses and models such as Claude are extremely powerful, and a pleasure to use. Running them directly on your own computer is less comfortable, and so is letting them manage your Git flow. Minke has three goals:

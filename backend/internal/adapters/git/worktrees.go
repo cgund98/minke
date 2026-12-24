@@ -96,10 +96,20 @@ func (Worktrees) ResolveBranch(ctx context.Context, repository, branch string) (
 }
 
 // commitOf returns the commit of a full ref, or "" when there is none.
-func commitOf(ctx context.Context, folder, ref string) (string, error) {
+func commitOf(ctx context.Context, repository, ref string) (string, error) {
+	return call{folder: repository}.commitOf(ctx, ref)
+}
+
+// commitIn is commitOf in a worktree, which has a HEAD of its own.
+func commitIn(ctx context.Context, w worktree.Worktree, ref string) (string, error) {
+	return callIn(w).commitOf(ctx, ref)
+}
+
+func (c call) commitOf(ctx context.Context, ref string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out, err := run(ctx, folder, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	c.args = []string{"rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}"}
+	out, err := c.run(ctx)
 	if isRefusal(err) {
 		return "", nil
 	}
@@ -233,6 +243,7 @@ func (g Worktrees) add(ctx context.Context, w worktree.Worktree, args []string) 
 	if _, err := run(ctx, w.Repository, args...); err != nil {
 		return "", refused(err)
 	}
+	// Git has just made the folder, and no agent was in it yet.
 	registration, err := run(ctx, w.Folder, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return "", refused(err)
@@ -256,6 +267,9 @@ func (g Worktrees) clearLeftover(ctx context.Context, w worktree.Worktree) error
 			continue
 		}
 		g.dropEmpty(w.Folder)
+		if _, err := g.UnlockGitFile(w); err != nil {
+			return err
+		}
 		if _, err := run(ctx, w.Repository, "worktree", "remove", "--force", "--force", entry.folder); err != nil {
 			return refused(err)
 		}
@@ -380,10 +394,9 @@ func registeredPlace(registration string) string {
 	return filepath.Dir(place)
 }
 
-// connected compares what Git answers. It answers also when it finds the project around
-// the worktree instead.
+// connected says whether the folder is still this worktree, and Git can use it.
 func (Worktrees) connected(ctx context.Context, w worktree.Worktree) (bool, error) {
-	out, err := run(ctx, w.Folder, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir")
+	out, err := runIn(ctx, w, "rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir")
 	if isRefusal(err) {
 		return false, nil
 	}
@@ -410,8 +423,37 @@ func writeGitFile(folder, registration string) error {
 	if err != nil {
 		return err
 	}
-	_, err = file.WriteString("gitdir: " + registration + "\n")
+	_, err = file.WriteString(gitFilePrefix + registration + "\n")
 	return errors.Join(err, file.Close())
+}
+
+const gitFilePrefix = "gitdir: "
+
+// pointsTo says whether the .git file of a folder names the registration. It reads the file
+// itself: Git would follow it, and an agent may have changed it.
+func pointsTo(folder, registration string) bool {
+	same, err := sameFolder(gitFileTarget(folder), registration)
+	return err == nil && same
+}
+
+// gitFileTarget returns the folder that a .git file names, or "" when there is no such file.
+func gitFileTarget(folder string) string {
+	path := filepath.Join(folder, ".git")
+	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
+		return ""
+	}
+	content, err := os.ReadFile(path) //nolint:gosec // Its size is known, and only a path is taken from it.
+	if err != nil {
+		return ""
+	}
+	target, ok := strings.CutPrefix(strings.TrimSpace(string(content)), gitFilePrefix)
+	if !ok {
+		return ""
+	}
+	if !filepath.IsAbs(target) { // With worktree.useRelativePaths.
+		target = filepath.Join(folder, target)
+	}
+	return target
 }
 
 // RestoreFromIndex makes the folder beside its place and then moves it there, so that
@@ -462,12 +504,16 @@ func (g Worktrees) Remove(ctx context.Context, w worktree.Worktree, force bool) 
 			continue
 		}
 		g.dropEmpty(w.Folder)
+		wasLocked, err := g.UnlockGitFile(w) // Or Git deletes all files but this one.
+		if err != nil {
+			return err
+		}
 		_, _ = run(ctx, w.Repository, "worktree", "unlock", entry.folder) // It may not be locked.
 		args := []string{"worktree", "remove", entry.folder}
 		if force {
 			args = []string{"worktree", "remove", "--force", entry.folder}
 		}
-		_, err := run(ctx, w.Repository, args...)
+		_, err = run(ctx, w.Repository, args...)
 		var command *commandError
 		if !force && errors.As(err, &command) && strings.Contains(command.message, "containing submodules") {
 			// Git refuses every one of these, also when nothing would be lost.
@@ -477,7 +523,11 @@ func (g Worktrees) Remove(ctx context.Context, w worktree.Worktree, force bool) 
 		}
 		if err != nil {
 			_, _ = run(context.WithoutCancel(ctx), w.Repository, "worktree", "lock", "--reason", "Used by Minke", entry.folder)
-			return refused(err)
+			err = refused(err)
+			if wasLocked {
+				err = errors.Join(err, g.LockGitFile(w))
+			}
+			return err
 		}
 	}
 	refs, err := setAsideIn(ctx, w)

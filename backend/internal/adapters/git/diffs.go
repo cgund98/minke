@@ -37,14 +37,14 @@ func (Branches) Diff(ctx context.Context, w worktree.Worktree, scope branch.Scop
 			return nil, err
 		}
 		// With several, it is as if they were merged.
-		if from, err = optional(run(ctx, w.Folder, append([]string{"merge-base", "HEAD"}, bases...)...)); err != nil {
+		if from, err = optional(runIn(ctx, w, append([]string{"merge-base", "HEAD"}, bases...)...)); err != nil {
 			return nil, err
 		}
 		if from == "" {
 			from = w.BaseCommit
 		}
 	case branch.ScopePush:
-		origin, err := commitOf(ctx, w.Folder, originRefs+w.Branch)
+		origin, err := commitIn(ctx, w, originRefs+w.Branch)
 		if err != nil {
 			return nil, err
 		}
@@ -56,14 +56,14 @@ func (Branches) Diff(ctx context.Context, w worktree.Worktree, scope branch.Scop
 		if !hash.MatchString(string(scope)) {
 			return nil, branch.ErrNoCommit
 		}
-		commit, err := commitOf(ctx, w.Folder, string(scope))
+		commit, err := commitIn(ctx, w, string(scope))
 		if err != nil {
 			return nil, err
 		}
 		if commit == "" {
 			return nil, branch.ErrNoCommit
 		}
-		out, err := run(ctx, w.Folder, append(append([]string{"show", "--format=", "--diff-merges=first-parent", "--no-show-signature"}, options...), commit, "--")...)
+		out, err := runIn(ctx, w, append(append([]string{"show", "--format=", "--diff-merges=first-parent", "--no-show-signature"}, options...), commit, "--")...)
 		return parseDiff(out), refused(err)
 	}
 	index, err := stageInCopy(ctx, w)

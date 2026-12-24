@@ -33,25 +33,25 @@ func (Branches) Read(ctx context.Context, w worktree.Worktree, stored branch.Sto
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	s.Operation = operationIn(w)
-	if s.Head, err = commitOf(ctx, w.Folder, "HEAD"); err != nil {
+	if s.Head, err = commitIn(ctx, w, "HEAD"); err != nil {
 		return s, err
 	}
 	if s.Head == "" {
 		return s, &worktree.RefusedError{Reason: "The worktree has no commit."}
 	}
-	head, err := optional(run(ctx, w.Folder, "symbolic-ref", "--quiet", "HEAD"))
+	head, err := optional(runIn(ctx, w, "symbolic-ref", "--quiet", "HEAD"))
 	if err != nil {
 		return s, err
 	}
 	s.CheckedOut = strings.TrimPrefix(head, headRefs)
-	ident, err := optional(run(ctx, w.Folder, "var", "GIT_AUTHOR_IDENT"))
+	ident, err := optional(runIn(ctx, w, "var", "GIT_AUTHOR_IDENT"))
 	if err != nil {
 		return s, err
 	}
 	if _, email, ok := strings.Cut(ident, "<"); ok {
 		s.UserEmail, _, _ = strings.Cut(email, ">")
 	}
-	origin, err := optional(run(ctx, w.Folder, "config", "--get", "remote.origin.url"))
+	origin, err := optional(runIn(ctx, w, "config", "--get", "remote.origin.url"))
 	if err != nil {
 		return s, err
 	}
@@ -74,7 +74,7 @@ func (Branches) Read(ctx context.Context, w worktree.Worktree, stored branch.Sto
 	if err := readBase(ctx, w, &s); err != nil {
 		return s, err
 	}
-	if s.Origin, err = commitOf(ctx, w.Folder, originRefs+w.Branch); err != nil {
+	if s.Origin, err = commitIn(ctx, w, originRefs+w.Branch); err != nil {
 		return s, err
 	}
 	if err := compareWithOrigin(ctx, w, stored.BroughtIn, &s); err != nil {
@@ -107,7 +107,7 @@ func readPause(ctx context.Context, w worktree.Worktree, paused *branch.Paused, 
 		return err
 	}
 	if s.PausedAt != nil {
-		if at, err := commitOf(ctx, w.Folder, headRefs+w.Branch); err != nil || at != "" {
+		if at, err := commitIn(ctx, w, headRefs+w.Branch); err != nil || at != "" {
 			s.Head = at
 			return err
 		}
@@ -128,7 +128,7 @@ func readPause(ctx context.Context, w worktree.Worktree, paused *branch.Paused, 
 // commits change places, it is on that commit before and after. What is older than head was
 // there before the rebase began.
 func finishedRebase(ctx context.Context, w worktree.Worktree, head, onto string) (string, error) {
-	out, err := optional(run(ctx, w.Folder, "log", "--walk-reflogs", "--format=%H %gs", headRefs+w.Branch, "--"))
+	out, err := optional(runIn(ctx, w, "log", "--walk-reflogs", "--format=%H %gs", headRefs+w.Branch, "--"))
 	if err != nil {
 		return "", err
 	}
@@ -151,7 +151,7 @@ func finishedRebase(ctx context.Context, w worktree.Worktree, head, onto string)
 const maxBehind = 50
 
 func readBase(ctx context.Context, w worktree.Worktree, s *branch.Snapshot) error {
-	baseOnOrigin, err := commitOf(ctx, w.Folder, originRefs+w.BaseBranch)
+	baseOnOrigin, err := commitIn(ctx, w, originRefs+w.BaseBranch)
 	if err != nil {
 		return err
 	}
@@ -159,7 +159,7 @@ func readBase(ctx context.Context, w worktree.Worktree, s *branch.Snapshot) erro
 	if s.BaseTip, err = baseTip(ctx, w, w.BaseBranch); err != nil || s.BaseTip == "" {
 		return err
 	}
-	out, err := run(ctx, w.Folder, "rev-list", "--count", s.BaseTip, "^"+s.Head)
+	out, err := runIn(ctx, w, "rev-list", "--count", s.BaseTip, "^"+s.Head)
 	if err != nil {
 		return refused(err)
 	}
@@ -174,7 +174,7 @@ func readBase(ctx context.Context, w worktree.Worktree, s *branch.Snapshot) erro
 func (Branches) Position(ctx context.Context, w worktree.Worktree) (p branch.Position, err error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	if p.Origin, err = commitOf(ctx, w.Folder, originRefs+w.Branch); err != nil {
+	if p.Origin, err = commitIn(ctx, w, originRefs+w.Branch); err != nil {
 		return p, err
 	}
 	p.Held, err = heldBy(ctx, w)
@@ -183,7 +183,7 @@ func (Branches) Position(ctx context.Context, w worktree.Worktree) (p branch.Pos
 
 // heldBy returns every commit that the branch has ever been at.
 func heldBy(ctx context.Context, w worktree.Worktree) ([]string, error) {
-	out, err := optional(run(ctx, w.Folder, "log", "--walk-reflogs", "--format=%H", headRefs+w.Branch, "--"))
+	out, err := optional(runIn(ctx, w, "log", "--walk-reflogs", "--format=%H", headRefs+w.Branch, "--"))
 	return strings.Fields(out), err
 }
 
@@ -209,7 +209,7 @@ func exists(path string) bool {
 // basesOf returns the commits whose history does not belong to the branch.
 func basesOf(ctx context.Context, w worktree.Worktree) (commits []string, exists bool, err error) {
 	for _, ref := range []string{headRefs, originRefs} {
-		base, err := commitOf(ctx, w.Folder, ref+w.BaseBranch)
+		base, err := commitIn(ctx, w, ref+w.BaseBranch)
 		if err != nil {
 			return nil, false, err
 		}
@@ -226,7 +226,7 @@ func listCommits(ctx context.Context, w worktree.Worktree, tip string, without [
 	log := func(args ...string) (string, error) {
 		args = append([]string{"log", "-z", "--topo-order", "--no-show-signature", "--encoding=UTF-8", "--no-ext-diff", "--no-textconv"}, args...)
 		args = append(append(append(args, options...), tip, "--not"), without...)
-		out, err := run(ctx, w.Folder, append(args, "--")...)
+		out, err := runIn(ctx, w, append(args, "--")...)
 		return strings.TrimSuffix(out, "\x00"), refused(err)
 	}
 	const fields = 7
@@ -312,7 +312,7 @@ func compareWithOrigin(ctx context.Context, w worktree.Worktree, broughtIn strin
 }
 
 func listHashes(ctx context.Context, w worktree.Worktree, input string, args ...string) ([]string, error) {
-	out, err := call{folder: w.Folder, args: append([]string{"rev-list"}, args...), input: input}.run(ctx)
+	out, err := callIn(w, append([]string{"rev-list"}, args...)...).reading(input).run(ctx)
 	return strings.Fields(out), refused(err)
 }
 
@@ -322,7 +322,7 @@ type indexCopy struct{ folder string }
 func (i indexCopy) remove() { _ = os.RemoveAll(i.folder) }
 
 func (i indexCopy) call(w worktree.Worktree, args ...string) call {
-	return call{folder: w.Folder, args: args, env: []string{"GIT_INDEX_FILE=" + i.file()}}
+	return callIn(w, args...).with("GIT_INDEX_FILE=" + i.file())
 }
 
 func (i indexCopy) file() string { return filepath.Join(i.folder, "index") }
@@ -385,7 +385,7 @@ func stageInCopy(ctx context.Context, w worktree.Worktree) (index indexCopy, err
 // step is a command that changes something. The setting means nothing to Git: CleanUp
 // recognizes the process by it.
 func step(ctx context.Context, w worktree.Worktree, input string, args ...string) (string, error) {
-	return call{folder: w.Folder, args: append([]string{"-c", stepMark(w)}, args...), input: input}.run(ctx)
+	return stepWith(ctx, w, input, nil, args...)
 }
 
 func stepMark(w worktree.Worktree) string { return "minke.step=" + w.Registration }
@@ -396,7 +396,7 @@ func stopped(kind branch.ProblemKind, message, output string) error {
 
 // EarlierSubjects shows how messages are written in this repository.
 func (Branches) EarlierSubjects(ctx context.Context, w worktree.Worktree) ([]string, error) {
-	out, err := run(ctx, w.Folder, "log", "-15", "--no-merges", "--no-show-signature", "--encoding=UTF-8", "--format=%s", w.BaseCommit, "--")
+	out, err := runIn(ctx, w, "log", "-15", "--no-merges", "--no-show-signature", "--encoding=UTF-8", "--format=%s", w.BaseCommit, "--")
 	return strings.FieldsFunc(out, func(r rune) bool { return r == '\n' }), refused(err)
 }
 
@@ -414,7 +414,7 @@ func stageAndCommit(ctx context.Context, w worktree.Worktree, input string, skip
 	if err := stageForCommit(ctx, w); err != nil {
 		return commitProblem(err, skipHooks)
 	}
-	out, err := run(ctx, w.Folder, "rev-list", "--parents", "--max-count=1", "HEAD")
+	out, err := runIn(ctx, w, "rev-list", "--parents", "--max-count=1", "HEAD")
 	if err != nil {
 		return commitProblem(err, skipHooks)
 	}
@@ -429,7 +429,7 @@ func stageAndCommit(ctx context.Context, w worktree.Worktree, input string, skip
 	nothing := stopped(branch.ProblemCommit, message, "")
 	mayBeEmpty := parent == "" || strings.Contains(parent, " ") || operationIn(w) // The first commit, or a merge.
 	if !mayBeEmpty {
-		_, err := run(ctx, w.Folder, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", parent, "--")
+		_, err := runIn(ctx, w, "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", parent, "--")
 		if err == nil {
 			return nothing
 		}
@@ -442,7 +442,7 @@ func stageAndCommit(ctx context.Context, w worktree.Worktree, input string, skip
 		return err
 	}
 	// A hook may have taken back every change.
-	_, err = run(ctx, w.Folder, "diff", "--quiet", "--no-ext-diff", "--no-textconv", parent, "HEAD", "--")
+	_, err = runIn(ctx, w, "diff", "--quiet", "--no-ext-diff", "--no-textconv", parent, "HEAD", "--")
 	if err == nil {
 		_, err = step(ctx, w, "", "update-ref", "-m", "take back an empty commit", "HEAD", head)
 		return errors.Join(nothing, refused(err))
@@ -505,14 +505,14 @@ func (Branches) ResetTo(ctx context.Context, w worktree.Worktree, commit string)
 
 // MessageOf returns a commit's message as it is, with what hooks have added.
 func (Branches) MessageOf(ctx context.Context, w worktree.Worktree, commit string) (branch.Message, error) {
-	out, err := run(ctx, w.Folder, "log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%B", commit, "--")
+	out, err := runIn(ctx, w, "log", "-1", "--no-show-signature", "--encoding=UTF-8", "--format=%B", commit, "--")
 	subject, body, _ := strings.Cut(strings.TrimSpace(out), "\n")
 	return branch.Message{Subject: subject, Body: strings.TrimSpace(body)}, refused(err)
 }
 
 // HeadOf returns the commit that the worktree is at.
 func (Branches) HeadOf(ctx context.Context, w worktree.Worktree) (string, error) {
-	return commitOf(ctx, w.Folder, "HEAD")
+	return commitIn(ctx, w, "HEAD")
 }
 
 // wrongUsage is what Git ends with when it does not know an option.
@@ -524,7 +524,7 @@ var rejected = regexp.MustCompile(`(?m)^!\t[^\t]*\t\[(remote )?rejected\] ?(?:\(
 // heard of origin, which any fetch changes.
 func (Branches) Push(ctx context.Context, w worktree.Worktree, origin string, force, skipHooks bool) error {
 	ref := headRefs + w.Branch
-	head, err := commitOf(ctx, w.Folder, ref)
+	head, err := commitIn(ctx, w, ref)
 	if err != nil {
 		return err
 	}
@@ -619,7 +619,7 @@ func giveUp(ctx context.Context, w worktree.Worktree, err error, operation strin
 	if !errors.As(err, &command) {
 		return err
 	}
-	unmerged, listErr := run(ctx, w.Folder, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=all", "-z")
+	unmerged, listErr := runIn(ctx, w, "diff", "--name-only", "--diff-filter=U", "--ignore-submodules=all", "-z")
 	if operationIn(w) {
 		if _, abortErr := step(ctx, w, "", operation, "--abort"); abortErr != nil {
 			return errors.Join(err, abortErr)
@@ -670,7 +670,7 @@ func (Branches) CleanUp(ctx context.Context, w worktree.Worktree, step branch.Un
 	if err != nil || operation == "" {
 		return err
 	}
-	_, err = run(ctx, w.Folder, operation, "--abort")
+	_, err = runIn(ctx, w, operation, "--abort")
 	return refused(err)
 }
 
@@ -689,7 +689,7 @@ func operationFrom(ctx context.Context, w worktree.Worktree, head string) (strin
 		return "", nil
 	}
 	// A single commit has no sequencer, and has not moved the branch yet.
-	at, err := commitOf(ctx, w.Folder, "HEAD")
+	at, err := commitIn(ctx, w, "HEAD")
 	if err != nil || at != head {
 		return "", err
 	}

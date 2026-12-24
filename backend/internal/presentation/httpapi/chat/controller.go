@@ -43,6 +43,10 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 		"Get the state of all sessions. The event stream tells what changes"), c.Overview)
 	huma.Register(api, operation("get-chat-page", http.MethodGet, "/sessions/{sessionId}/chat", "Get a part of a chat. The event stream tells what changes in the newest one"), c.Page)
 	huma.Register(api, operation("get-chat-row", http.MethodGet, "/sessions/{sessionId}/chat/{key}", "Get one row with all of its output"), c.Row)
+	huma.Register(api, operation("get-subagent-calls", http.MethodGet, "/sessions/{sessionId}/chat/{key}/calls",
+		"Get the calls that a subagent has made so far"), c.SubagentCalls)
+	huma.Register(api, operation("find-calls", http.MethodGet, "/sessions/{sessionId}/calls",
+		"Find a text in all calls of a session, with their whole input and output"), c.FindCalls)
 
 	send := operation("send-message", http.MethodPut, "/sessions/{sessionId}/messages/{messageId}",
 		"Send a message. It is stored before the answer, and interrupts a running turn")
@@ -98,20 +102,44 @@ func (c *Controller) Page(ctx context.Context, in *apiv1.PageInput) (*apiv1.Page
 	if err != nil {
 		return nil, problems.From(ctx, err)
 	}
-	page := apiv1.ChatPage{Rows: make([]apiv1.ChatRow, len(items)), OlderCursor: toCursor(older)}
-	for i := range items {
-		page.Rows[i] = toRow(&items[i])
-	}
-	return &apiv1.PageOutput{Body: page}, nil
+	return &apiv1.PageOutput{Body: apiv1.ChatPage{Rows: toRows(items), OlderCursor: toCursor(older)}}, nil
 }
 
 // Row handles GET /api/v1/sessions/{sessionId}/chat/{key}.
 func (c *Controller) Row(ctx context.Context, in *apiv1.RowInput) (*apiv1.RowOutput, error) {
-	item, err := c.chats.FullItem(ctx, in.SessionID, in.Key)
+	var item agent.ChatItem
+	var err error
+	if in.Inside == "" {
+		item, err = c.chats.FullItem(ctx, in.SessionID, in.Key)
+	} else {
+		item, err = c.chats.FullSubagentCall(ctx, in.SessionID, in.Inside, in.Key)
+	}
 	if err != nil {
 		return nil, problems.From(ctx, err)
 	}
 	return &apiv1.RowOutput{Body: toRow(&item)}, nil
+}
+
+// SubagentCalls handles GET /api/v1/sessions/{sessionId}/chat/{key}/calls.
+func (c *Controller) SubagentCalls(ctx context.Context, in *apiv1.SubagentCallsInput) (*apiv1.SubagentCallsOutput, error) {
+	items, said, err := c.chats.SubagentCalls(ctx, in.SessionID, in.Key)
+	if err != nil {
+		return nil, problems.From(ctx, err)
+	}
+	return &apiv1.SubagentCallsOutput{Body: apiv1.SubagentCalls{Rows: toRows(items), Said: said}}, nil
+}
+
+// FindCalls handles GET /api/v1/sessions/{sessionId}/calls.
+func (c *Controller) FindCalls(ctx context.Context, in *apiv1.FindCallsInput) (*apiv1.FindCallsOutput, error) {
+	places, err := c.chats.FindCalls(ctx, in.SessionID, in.Text)
+	if err != nil {
+		return nil, problems.From(ctx, err)
+	}
+	found := apiv1.FoundCalls{Calls: make([]apiv1.CallPlace, len(places))}
+	for i, place := range places {
+		found.Calls[i] = apiv1.CallPlace(place)
+	}
+	return &apiv1.FindCallsOutput{Body: found}, nil
 }
 
 // Send handles PUT /api/v1/sessions/{sessionId}/messages/{messageId}.

@@ -57,6 +57,7 @@
       main
       bind:dragged
       onmove={move}
+      onempty={onclose}
       onsplit={split || sidebar.top.tabs.length < 2 ? undefined : (id) => move(id, sidebar.bottom)}
     >
       {#snippet controls()}
@@ -96,6 +97,7 @@
           label="Windows below"
           bind:dragged
           onmove={move}
+          onempty={onclose}
         >
           {#snippet controls()}
             {const active = $derived(sidebar.bottom.active)}

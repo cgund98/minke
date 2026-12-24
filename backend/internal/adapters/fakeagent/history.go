@@ -38,7 +38,11 @@ func (h *history) read() ([]agent.Entry, error) {
 	if h.path == "" {
 		return nil, nil
 	}
-	raw, err := os.ReadFile(h.path)
+	return readEntries(h.path)
+}
+
+func readEntries(path string) ([]agent.Entry, error) {
+	raw, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -127,6 +131,64 @@ func (h *history) Search(_ context.Context, words []string, limit int) ([]agent.
 	return found, nil
 }
 
+// brief returns what a row of the chat carries of an entry.
+func brief(entry agent.Entry) agent.Entry {
+	if entry.Tool != nil {
+		tool := *entry.Tool
+		tool.Input = ""
+		entry.Tool = &tool
+	}
+	if entry.Result != nil {
+		result := *entry.Result
+		result.Patch, result.Excerpt = nil, nil
+		if len(result.Output) > agent.MaxRowOutput {
+			result.Output, result.OutputTruncated = result.Output[:agent.MaxRowOutput], true
+		}
+		entry.Result = &result
+	}
+	return entry
+}
+
+// subagentPath is the file of what the subagent of a call has done.
+func subagentPath(conversation, callID string) string { return conversation + "." + callID }
+
+func (h *history) SubagentEntries(_ context.Context, callID string, full bool) ([]agent.Entry, error) {
+	if h.path == "" {
+		return nil, nil
+	}
+	entries, err := readEntries(subagentPath(h.path, callID))
+	if !full {
+		for i, entry := range entries {
+			entries[i] = brief(entry)
+		}
+	}
+	return entries, err
+}
+
+func (h *history) FindCalls(ctx context.Context, text string) ([]agent.CallPlace, error) {
+	entries, err := h.read()
+	if err != nil {
+		return nil, err
+	}
+	var places []agent.CallPlace
+	for _, id := range agent.CallsContaining(entries, text) {
+		places = append(places, agent.CallPlace{Key: id})
+	}
+	for _, entry := range entries {
+		if entry.Tool == nil || entry.Tool.Kind != agent.ToolAgent {
+			continue
+		}
+		inner, err := h.SubagentEntries(ctx, entry.Tool.ID, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range agent.CallsContaining(inner, text) {
+			places = append(places, agent.CallPlace{Key: id, Inside: entry.Tool.ID})
+		}
+	}
+	return places, nil
+}
+
 func searchable(entry agent.Entry) string {
 	switch {
 	case entry.Message != nil:
@@ -140,6 +202,10 @@ func searchable(entry agent.Entry) string {
 func newPage(entries []agent.Entry) agent.HistoryPage {
 	if len(entries) == 0 {
 		return agent.HistoryPage{}
+	}
+	entries = slices.Clone(entries)
+	for i, entry := range entries {
+		entries[i] = brief(entry)
 	}
 	return agent.HistoryPage{
 		Entries: entries,

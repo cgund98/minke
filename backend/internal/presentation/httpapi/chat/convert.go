@@ -84,9 +84,17 @@ func toRow(item *agent.ChatItem) apiv1.ChatRow {
 	return apiv1.ChatRow{Key: item.Key, Order: item.Order, Item: toItem(item)}
 }
 
+func toRows(items []agent.ChatItem) []apiv1.ChatRow {
+	rows := make([]apiv1.ChatRow, len(items))
+	for i := range items {
+		rows[i] = toRow(&items[i])
+	}
+	return rows
+}
+
 func toItem(item *agent.ChatItem) *apiv1.ChatItem {
 	public := &apiv1.ChatItem{
-		Kind: string(item.Kind), At: optionalTime(item.At), Text: item.Text, Delivery: string(item.Delivery),
+		Kind: string(item.Kind), At: optionalTime(item.At), EndedAt: optionalTime(item.EndedAt), Text: item.Text, Delivery: string(item.Delivery),
 		FailureReason: item.Reason, Open: item.Open, Decision: string(item.Decision), Problem: toProblem(item.Problem),
 	}
 	if m := item.Message; m != nil {
@@ -100,15 +108,27 @@ func toItem(item *agent.ChatItem) *apiv1.ChatItem {
 		public.Tool = &tool
 	}
 	if r := item.Result; r != nil {
-		public.Result = &apiv1.ChatResult{
-			Output: r.Output, OutputTruncated: r.OutputTruncated, Failed: r.Failed, Added: r.Added, Removed: r.Removed,
-		}
+		public.Result = toResult(r)
 	}
 	return public
 }
 
+func toResult(r *agent.ToolResult) *apiv1.ChatResult {
+	result := &apiv1.ChatResult{
+		Output: r.Output, OutputTruncated: r.OutputTruncated, Failed: r.Failed, Added: r.Added, Removed: r.Removed,
+		Created: r.Created, ExitCode: r.ExitCode, Lines: r.Lines, Files: r.Files, Calls: r.Calls, Background: r.Background, Image: r.Image,
+	}
+	for _, hunk := range r.Patch {
+		result.Patch = append(result.Patch, apiv1.ChatPatchHunk(hunk))
+	}
+	if r.Excerpt != nil {
+		result.Excerpt = &apiv1.ChatFileExcerpt{First: r.Excerpt.First, Text: r.Excerpt.Text}
+	}
+	return result
+}
+
 func toTool(t agent.ToolCall) apiv1.ChatTool {
-	return apiv1.ChatTool{Kind: string(t.Kind), Name: t.Name, Title: t.Title, Description: t.Description}
+	return apiv1.ChatTool{Kind: string(t.Kind), Name: t.Name, Title: t.Title, Description: t.Description, Input: t.Input}
 }
 
 func toProblem(p *agent.Problem) *apiv1.ChatProblem {

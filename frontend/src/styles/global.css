@@ -44,6 +44,12 @@ code {
   outline-offset: 2px;
 }
 
+/* Words that someone looks for. See features/sidebar/found-words.ts. */
+::highlight(found-words) {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--text);
+}
+
 /* Read by screen readers only. */
 .sr {
   position: absolute;

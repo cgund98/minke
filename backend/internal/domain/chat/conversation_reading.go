@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 )
@@ -41,6 +42,44 @@ func readFullItem(ctx context.Context, history agent.ConversationHistory, key st
 		}
 	}
 	return agent.ChatItem{}, agent.ErrNoEntry
+}
+
+// readSubagentCalls returns the calls that a subagent has made so far, with cut outputs,
+// and what it has said since the last one.
+func readSubagentCalls(ctx context.Context, history agent.ConversationHistory, callID string) (calls []agent.ChatItem, said string, err error) {
+	entries, err := history.SubagentEntries(ctx, callID, false)
+	if err != nil {
+		return nil, "", err
+	}
+	var texts []string
+	for _, item := range agent.BuildChatItems(agent.HistoryPage{Entries: entries}, agent.LiveActivity{}, nil) {
+		switch item.Kind {
+		case agent.ItemTool:
+			calls, texts = append(calls, item), nil
+		case agent.ItemText:
+			texts = append(texts, item.Text)
+		}
+	}
+	return calls, strings.Join(texts, "\n\n"), nil
+}
+
+// readFullSubagentCall returns one call of a subagent with all of its output.
+func readFullSubagentCall(ctx context.Context, history agent.ConversationHistory, callID, key string) (agent.ChatItem, error) {
+	entries, err := history.SubagentEntries(ctx, callID, true)
+	if err != nil {
+		return agent.ChatItem{}, err
+	}
+	for _, item := range toolItems(entries) {
+		if item.Key == key {
+			return item, nil
+		}
+	}
+	return agent.ChatItem{}, agent.ErrNoEntry
+}
+
+func toolItems(entries []agent.Entry) []agent.ChatItem {
+	items := agent.BuildChatItems(agent.HistoryPage{Entries: entries}, agent.LiveActivity{}, nil)
+	return slices.DeleteFunc(items, func(item agent.ChatItem) bool { return item.Kind != agent.ItemTool })
 }
 
 // searchConversations returns the newest matches of all sessions. A conversation

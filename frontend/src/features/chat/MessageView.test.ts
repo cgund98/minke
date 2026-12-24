@@ -12,7 +12,12 @@ vi.mock('../sidebar/markdown', async (load) => {
 test('a message with the same text is not parsed again', async () => {
   const message = (text: string): Message =>
     ({ id: '1', role: 'agent', parts: [{ kind: 'markdown', text }] }) as never
-  const { rerender } = render(MessageView, { message: message('one'), linkTo: () => undefined })
+  const { rerender } = render(MessageView, {
+    message: message('one'),
+    activity: {} as never,
+    oncall: () => {},
+    linkTo: () => undefined
+  })
   await rerender({ message: message('one') })
   expect(parse).toHaveBeenCalledTimes(1)
   await rerender({ message: message('two') })

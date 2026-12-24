@@ -339,3 +339,166 @@ func TestHistoryPageThatStartsAtALaterBlock(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "second#1", ids(again.Entries))
 }
+
+func toolUse(id, name string, input object) object {
+	return object{"type": "tool_use", "id": id, "name": name, "input": input}
+}
+
+func (w *transcript) call(id, name string, input object, end object) {
+	w.add("call-"+id, assistant("a-"+id, "tool_use", toolUse(id, name, input)))
+	w.add("end-"+id, end)
+}
+
+func noted(end object, notes any) object {
+	end["toolUseResult"] = notes
+	return end
+}
+
+func failed(id, output string) object {
+	return user([]object{{"type": "tool_result", "tool_use_id": id, "content": output, "is_error": true}})
+}
+
+func (w *transcript) result(h *history, id string) (brief, full *agent.ToolResult) {
+	w.t.Helper()
+	page, _ := w.newest(h, 1000)
+	for _, entry := range page.Entries {
+		if entry.Result != nil && entry.Result.CallID == id {
+			brief = entry.Result
+		}
+	}
+	entries, err := h.FullEntries(w.t.Context(), id)
+	require.NoError(w.t, err)
+	require.Len(w.t, entries, 2)
+	return brief, entries[1].Result
+}
+
+func TestFactsOfACall(t *testing.T) {
+	w := newTranscript(t)
+	w.add("u", user("Go"))
+	w.call("new", "Write", object{"file_path": "/w/a"}, noted(result("new", "ok"), object{"type": "create", "content": "one\ntwo\n"}))
+	w.call("edit", "Edit", object{"file_path": "/w/a"}, noted(result("edit", "ok"), object{"structuredPatch": []object{
+		{"oldStart": 4, "newStart": 5, "lines": []string{" same", "-old", "+new", "+more"}},
+	}}))
+	w.call("read", "Read", object{"file_path": "/w/a"}, noted(result("read", "     7\tone"), object{
+		"type": "text", "file": object{"content": "one", "numLines": 1, "startLine": 7},
+	}))
+	w.call("files", "Grep", object{"pattern": "x"}, noted(result("files", "a\nb"), object{"mode": "files_with_matches", "numFiles": 2}))
+	w.call("agent", "Agent", object{"description": "Look"}, noted(result("agent", "Found"), object{
+		"status": "completed", "content": []object{text("Found")}, "totalToolUseCount": 6,
+	}))
+	w.call("later", "Agent", object{"description": "Look"}, noted(result("later", "Async agent launched successfully."), object{
+		"status": "async_launched", "isAsync": true,
+	}))
+	w.call("fail", "Bash", object{"command": "make"}, noted(failed("fail", "Exit code 12\nno"), "Error: Exit code 12\nno"))
+	w.call("says", "Bash", object{"command": "echo"}, result("says", "Exit code 3"))
+	w.call("picture", "Read", object{"file_path": "/w/a.png"}, user([]object{{
+		"type": "tool_result", "tool_use_id": "picture",
+		"content": []object{{"type": "image", "source": object{"type": "base64", "media_type": "image/png", "data": "AAAA"}}},
+	}}))
+	w.call("script", "Read", object{"file_path": "/w/a.svg"}, user([]object{{
+		"type": "tool_result", "tool_use_id": "script",
+		"content": []object{{"type": "image", "source": object{"type": "base64", "media_type": "image/svg+xml", "data": "AAAA"}}},
+	}}))
+	h := w.history()
+
+	brief, full := w.result(h, "new")
+	assert.True(t, brief.Created)
+	assert.Equal(t, 2, brief.Added)
+	assert.Nil(t, brief.Patch, "rows stay small")
+	assert.Equal(t, []agent.PatchHunk{{Before: 1, After: 1, Lines: []string{"+one", "+two"}}}, full.Patch)
+
+	brief, full = w.result(h, "edit")
+	assert.Equal(t, []int{2, 1}, []int{brief.Added, brief.Removed})
+	assert.False(t, brief.Created)
+	assert.Equal(t, []agent.PatchHunk{{Before: 4, After: 5, Lines: []string{" same", "-old", "+new", "+more"}}}, full.Patch)
+
+	brief, full = w.result(h, "read")
+	assert.Equal(t, 1, brief.Lines)
+	assert.Nil(t, brief.Excerpt)
+	assert.Equal(t, &agent.FileExcerpt{First: 7, Text: "one"}, full.Excerpt)
+
+	brief, _ = w.result(h, "files")
+	assert.Equal(t, 2, brief.Files)
+	brief, _ = w.result(h, "agent")
+	assert.Equal(t, 6, brief.Calls)
+	assert.False(t, brief.Background)
+	brief, _ = w.result(h, "later")
+	assert.True(t, brief.Background, "its output is not an answer")
+	brief, _ = w.result(h, "fail")
+	require.NotNil(t, brief.ExitCode)
+	assert.Equal(t, 12, *brief.ExitCode)
+	brief, _ = w.result(h, "says")
+	assert.Nil(t, brief.ExitCode, "a command that worked can print anything")
+
+	brief, full = w.result(h, "picture")
+	assert.Empty(t, brief.Image)
+	assert.Equal(t, "data:image/png;base64,AAAA", full.Image)
+	_, full = w.result(h, "script")
+	assert.Empty(t, full.Image)
+
+	page, _ := w.newest(h, 1000)
+	assert.Empty(t, page.Entries[1].Tool.Input)
+	entries, err := h.FullEntries(t.Context(), "edit")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"file_path":"/w/a"}`, entries[0].Tool.Input)
+}
+
+// subagent writes the transcript of a subagent as the CLI does.
+func (w *transcript) subagent(id, startedBy string, lines ...object) {
+	w.t.Helper()
+	folder := filepath.Join(strings.TrimSuffix(w.path, ".jsonl"), "subagents")
+	require.NoError(w.t, os.MkdirAll(folder, 0o700))
+	note, err := json.Marshal(object{"toolUseId": startedBy})
+	require.NoError(w.t, err)
+	require.NoError(w.t, os.WriteFile(filepath.Join(folder, "agent-"+id+".meta.json"), note, 0o600))
+	inner := &transcript{t: w.t, path: filepath.Join(folder, "agent-"+id+".jsonl")}
+	for i, fields := range lines {
+		fields["isSidechain"] = true
+		inner.add(fmt.Sprintf("%s-%d", id, i), fields)
+	}
+}
+
+func TestSubagentsAndFindingCalls(t *testing.T) {
+	w := newTranscript(t)
+	w.add("u", user("Find the whale"))
+	w.call("shell", "Bash", object{"command": "echo \"a\tb\""}, result("shell", strings.Repeat("x", agent.MaxRowOutput)+"Whale"))
+	w.call("first", "Agent", object{"description": "Look"}, result("first", "Nothing"))
+	w.call("second", "Agent", object{"description": "Look again"}, result("second", "Nothing"))
+	h := w.history()
+	none, err := h.SubagentEntries(t.Context(), "first", false)
+	require.NoError(t, err)
+	assert.Empty(t, none)
+
+	long := strings.Repeat("y", agent.MaxRowOutput+1)
+	w.subagent("one", "first", user("Look"), assistant("m", "tool_use", bash("inner", "cat whale.txt")), result("inner", long))
+	w.subagent("two", "second", user("Look"))
+	folder := filepath.Join(strings.TrimSuffix(w.path, ".jsonl"), "subagents")
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "agent-bad.meta.json"), []byte("{"), 0o600))
+
+	entries, err := h.SubagentEntries(t.Context(), "first", false)
+	require.NoError(t, err)
+	assert.Equal(t, "one-0 one-1 one-2", ids(entries))
+	assert.True(t, entries[2].Result.OutputTruncated)
+	entries, err = h.SubagentEntries(t.Context(), "first", true)
+	require.NoError(t, err)
+	assert.Equal(t, long, entries[2].Result.Output)
+
+	places, err := h.FindCalls(t.Context(), "WHALE")
+	require.NoError(t, err)
+	assert.Equal(t, []agent.CallPlace{{Key: "shell"}, {Key: "inner", Inside: "first"}}, places, "also where rows are cut")
+	places, err = h.FindCalls(t.Context(), "\"a\tb\"")
+	require.NoError(t, err)
+	assert.Equal(t, []agent.CallPlace{{Key: "shell"}}, places, "as it was written, not as JSON")
+}
+
+func TestSubagentsStayInTheFolder(t *testing.T) {
+	w := newTranscript(t)
+	w.call("t", "Agent", object{"description": "Look"}, result("t", "Nothing"))
+	w.subagent("one", "t")
+	outside := filepath.Join(t.TempDir(), "secret.jsonl")
+	require.NoError(t, os.WriteFile(outside, []byte("{}\n"), 0o600))
+	folder := filepath.Join(strings.TrimSuffix(w.path, ".jsonl"), "subagents")
+	require.NoError(t, os.Symlink(outside, filepath.Join(folder, "agent-one.jsonl")))
+	_, err := w.history().SubagentEntries(t.Context(), "t", true)
+	require.Error(t, err)
+}

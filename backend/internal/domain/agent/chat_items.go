@@ -50,6 +50,7 @@ type ChatItem struct {
 	Order    int64
 	Kind     ItemKind
 	At       time.Time
+	EndedAt  time.Time // Of a tool that has ended.
 	Text     string
 	Message  *Message
 	Delivery Delivery
@@ -98,14 +99,14 @@ func BuildChatItems(history HistoryPage, live LiveActivity, outbox []WaitingMess
 		}
 	}
 
-	results := map[string]*ToolResult{}
+	results := map[string]Entry{}
 	calls := map[string]bool{}
 	texts := map[string]int{} // Settled, by model message.
 	lastUser := -1
 	for i, entry := range entries {
 		switch entry.Kind {
 		case EntryToolResult:
-			results[entry.Result.CallID] = entry.Result
+			results[entry.Result.CallID] = entry
 		case EntryToolCall:
 			calls[entry.Tool.ID] = true
 		case EntryText:
@@ -129,10 +130,10 @@ func BuildChatItems(history HistoryPage, live LiveActivity, outbox []WaitingMess
 		case EntryToolCall:
 			item.Kind, item.Key, item.Tool = ItemTool, entry.Tool.ID, entry.Tool
 			item.Decision = live.Decisions[entry.Tool.ID]
-			if result := results[entry.Tool.ID]; result != nil {
-				item.Result = result
+			if end, ok := results[entry.Tool.ID]; ok {
+				item.Result, item.EndedAt = end.Result, end.At
 				if item.Decision == "" {
-					item.Decision = result.Decision
+					item.Decision = end.Result.Decision
 				}
 			} else {
 				// It runs, or its turn was cut off long ago.

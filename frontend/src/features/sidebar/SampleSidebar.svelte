@@ -4,6 +4,7 @@
   import { feedback, many } from '../../state/status'
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
+  import ActivityWindow from './ActivityWindow.svelte'
   import Branch from './Branch.svelte'
   import SampleEnvironment from './SampleEnvironment.svelte'
   import CodeReview from './CodeReview.svelte'
@@ -23,6 +24,7 @@
 
   let { workspace, session, size, onclose }: Props = $props()
 
+  const activity = $derived(workspace.activityOf(session))
   const offers = $derived.by((): Offer[] => {
     const { branch, environment } = session
     const { review, rest, all, commits } = branch
@@ -40,6 +42,10 @@
       { id: 'changes', about: all.length ? sum(all) : 'none yet' },
       { id: 'files', about: '' },
       { id: 'branch', about: commits.length ? many(commits.length, 'commit') : '' },
+      {
+        id: 'activity',
+        about: activity.all.length ? many(activity.all.length, 'call') : 'none yet'
+      },
       { id: 'terminal', about: `in the ${environment.place}` },
       { id: 'review', about: news ?? 'none yet' },
       { id: 'environment', about: running }
@@ -54,6 +60,8 @@
     {:else if id === 'files'}<SampleFiles {session} />
     {:else if id === 'branch'}
       <Branch branch={session.branch} sidebar={session.sidebar} git={workspace.gitOf(session)} />
+    {:else if id === 'activity'}
+      <ActivityWindow {activity} {size} onfile={(place) => session.sidebar.showFile(place)} />
     {:else if id === 'terminal'}<Terminal {session} />
     {:else if id === 'review'}
       <CodeReview

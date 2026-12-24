@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -312,8 +313,11 @@ func crash(service *Service) {
 	service.background.Wait()
 }
 
+// phase returns the state once all is quiet. Before the first probe, which runs in the
+// background, it would be PhaseUnavailable.
 func phase(t *testing.T, service *Service) Phase {
 	t.Helper()
+	synctest.Wait()
 	status, err := service.Status("s")
 	require.NoError(t, err)
 	return status.Phase

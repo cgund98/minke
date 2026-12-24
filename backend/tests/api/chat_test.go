@@ -195,6 +195,34 @@ func TestChat(t *testing.T) {
 	assert.NotContains(t, s.log(t), "Hello there", "the log holds no conversations")
 }
 
+func TestCallsOfASubagent(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	s.addSession(t, newRepository(t))
+	w := s.openWindow(t)
+	w.untilStatus("stopped")
+	calls := func(query string) []chat.CallPlace {
+		return decode[chat.FoundCalls](t, s.do(t, http.MethodGet, session+"/calls?text="+query, nil, nil), http.StatusOK).Calls
+	}
+	assert.Empty(t, calls("needle"), "there is no conversation yet")
+	s.sendMessage(t, "delegate")
+	w.untilStatus("idle")
+
+	row := decode[chat.ChatRow](t, s.do(t, http.MethodGet, session+"/chat/agent-call", nil, nil), http.StatusOK)
+	assert.JSONEq(t, `{"description":"Look","prompt":"Look around"}`, row.Item.Tool.Input)
+	assert.NotNil(t, row.Item.EndedAt)
+	assert.Empty(t, w.rows["agent-call"].Item.Tool.Input, "rows of the chat stay small")
+
+	inner := decode[chat.SubagentCalls](t, s.do(t, http.MethodGet, session+"/chat/agent-call/calls", nil, nil), http.StatusOK)
+	require.Len(t, inner.Rows, 1)
+	assert.Equal(t, "ls", inner.Rows[0].Item.Tool.Title)
+	assert.True(t, inner.Rows[0].Item.Result.OutputTruncated)
+	assert.Equal(t, "Only a needle", inner.Said)
+	row = decode[chat.ChatRow](t, s.do(t, http.MethodGet, session+"/chat/inner-call?inside=agent-call", nil, nil), http.StatusOK)
+	assert.Contains(t, row.Item.Result.Output, "needle")
+	assert.Equal(t, []chat.CallPlace{{Key: "inner-call", Inside: "agent-call"}}, calls("NEEDLE"))
+}
+
 // A window hears of every session on its one connection.
 func TestOneStreamTellsOfAllSessions(t *testing.T) {
 	t.Parallel()
@@ -441,6 +469,9 @@ func TestRefusesWhatCannotWork(t *testing.T) {
 		{"a request that is gone", http.MethodPut, session + "/requests/x/answer", chat.RequestAnswer{Decision: "deny"}, http.StatusGone, problems.TypeRequestGone},
 		{"the context of no agent", http.MethodGet, session + "/context-usage", nil, http.StatusConflict, problems.TypeAgentNotIdle},
 		{"an unknown row", http.MethodGet, session + "/chat/x", nil, http.StatusNotFound, problems.TypeRowNotFound},
+		{"an unknown call of a subagent", http.MethodGet, session + "/chat/x?inside=y", nil, http.StatusNotFound, problems.TypeRowNotFound},
+		{"calls with no text", http.MethodGet, session + "/calls?text=", nil, http.StatusUnprocessableEntity, ""},
+		{"calls of no session", http.MethodGet, "/api/v1/sessions/s2/calls?text=x", nil, http.StatusNotFound, problems.TypeSessionNotFound},
 		{"a cursor of another kind", http.MethodGet, session + "/chat?before=x", nil, http.StatusUnprocessableEntity, ""},
 		{"an unknown issue", http.MethodPost, "/api/v1/issues/x/retry", nil, http.StatusNotFound, problems.TypeIssueNotFound},
 		{"an unknown command", http.MethodPost, session + "/sandbox/delete", nil, http.StatusUnprocessableEntity, ""},

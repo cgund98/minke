@@ -85,6 +85,10 @@ func (a *running) SendMessage(ctx context.Context, m agent.Message) error {
 				Options: []agent.QuestionOption{{Label: "Tea", Description: "Green"}, {Label: "Coffee", Description: "Black"}},
 			}},
 		})
+	case "work":
+		return a.work(sampleWork())
+	case "background":
+		return a.work(backgroundWork())
 	case "hang":
 	case "busy":
 		return a.fail(agent.Problem{Kind: agent.ProblemBusy, Message: "Repeated 529 Overloaded errors."})
@@ -212,7 +216,8 @@ func (a *running) add(entry agent.Entry) error {
 	if err := save(a.path, entry); err != nil {
 		return err
 	}
-	a.events <- agent.Event{Entry: &entry}
+	shown := brief(entry)
+	a.events <- agent.Event{Entry: &shown}
 	return nil
 }
 

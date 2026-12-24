@@ -1,17 +1,19 @@
 import type { Schemas } from '../api/events'
+import { callFrom, type CallGroup } from './calls'
 import { recordOf } from './session-error'
-import { many } from './status'
-import type { ActivityDetail, AgentPart, Message } from './types'
+import type { Message } from './types'
 
 type Row = Schemas['ChatRow']
 type Item = Schemas['ChatItem']
 
 export type KeyedMessage = Message & { key: string }
 
-/** What a chat shows. Everything that Claude says or does without a break is one message. */
-export function messagesFrom(rows: Row[]): KeyedMessage[] {
+/**
+ * What a chat shows. Everything that Claude says or does without a break is one message. `folder` is
+ * the worktree's, which Claude names files with.
+ */
+export function messagesFrom(rows: Row[], folder = ''): KeyedMessage[] {
   const messages: KeyedMessage[] = []
-  let tools: Item[] = []
   for (const { key, item } of rows) {
     if (!item) continue
     if (item.kind !== 'text' && item.kind !== 'tool') {
@@ -25,13 +27,21 @@ export function messagesFrom(rows: Row[]): KeyedMessage[] {
       last.parts.push({ kind: 'markdown', text: item.text! })
       continue
     }
-    // Tools that follow each other are one activity.
-    if (last.parts.at(-1)?.kind === 'activity') last.parts.pop()
-    else tools = []
-    tools.push(item)
-    last.parts.push(activityOf(tools))
+    const call = callFrom({ key, item }, folder)
+    if (!call) continue
+    // Calls that follow each other are one group.
+    const part = last.parts.at(-1)
+    if (part?.kind === 'calls') part.calls.push(call)
+    else last.parts.push({ kind: 'calls', key, calls: [call] })
   }
   return messages
+}
+
+/** The groups of calls in a conversation. */
+export function callGroupsIn(messages: Message[]): CallGroup[] {
+  return messages.flatMap((message) =>
+    message.kind === 'agent' ? message.parts.filter((part) => part.kind === 'calls') : []
+  )
 }
 
 function messageOf(item: Item): Message {
@@ -66,50 +76,4 @@ function noteOf({ delivery, failureReason }: Item): string | undefined {
   if (delivery === 'held') return 'Will be sent when Claude continues'
   if (delivery === 'waiting') return 'Waiting for Claude'
   return undefined
-}
-
-/** What was done, what is being done, and how to count it. */
-const WORDS: Record<Schemas['ChatTool']['kind'], [string, string, string]> = {
-  command: ['ran', 'running', 'command'],
-  edit: ['edited', 'editing', 'file'],
-  read: ['read', 'reading', 'file'],
-  search: ['searched', 'searching', 'time'],
-  web: ['searched the web', 'searching the web', 'time'],
-  agent: ['used', 'using', 'agent'],
-  question: ['asked', 'asking', 'question'],
-  other: ['used', 'using', 'other tool']
-}
-
-function activityOf(tools: Item[]): AgentPart {
-  // What is still going on comes last, as it does in the list.
-  const counts = new Map<string, number>()
-  for (const { tool, open } of tools.toSorted((a, b) => Number(!!a.open) - Number(!!b.open))) {
-    const [done, doing, one] = WORDS[tool?.kind ?? 'other']
-    const key = `${open ? doing : done}|${one}`
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  const label = [...counts]
-    .map(([key, count]) => {
-      const [verb, one = ''] = key.split('|')
-      return `${verb} ${many(count, one)}`
-    })
-    .join(', ')
-  return {
-    kind: 'activity',
-    label: label.charAt(0).toUpperCase() + label.slice(1),
-    time: '',
-    details: tools.map(detailOf)
-  }
-}
-
-function detailOf({ tool, result, decision, open }: Item): ActivityDetail {
-  const text = tool?.title || tool?.description || tool?.name || ''
-  const edited = tool?.kind === 'edit' && result && !result.failed
-  if (edited) {
-    const changes = `+${result.added ?? 0} −${result.removed ?? 0}`
-    return { kind: 'file', path: text, changes }
-  }
-  const outcome =
-    decision === 'deny' ? 'denied' : result?.failed ? 'failed' : open ? 'running' : undefined
-  return { kind: tool?.kind === 'command' ? 'command' : 'note', text, result: outcome }
 }

@@ -2,6 +2,7 @@
   import { DropdownMenu } from 'bits-ui'
   import { onMount } from 'svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
+  import type { Call } from '../../state/calls'
   import type { WindowId } from '../../state/sidebar.svelte'
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
@@ -30,6 +31,8 @@
 
   let composer = $state<Composer>()
   let covered = $state(0)
+  let conversation = $state<Conversation>()
+  const activity = $derived(workspace.activityOf(session))
 
   onMount(() => composer?.focus())
 
@@ -38,6 +41,17 @@
     session.state.kind === 'uncommitted' ||
       ('next' in session.state && session.state.next.kind === 'uncommitted')
   )
+
+  /** What Claude does shows as a call that runs. */
+  const showsWork = $derived.by(() => {
+    const last = session.messages.at(-1)
+    const part = last?.kind === 'agent' ? last.parts.at(-1) : undefined
+    return part?.kind === 'calls' && part.calls.some(({ state }) => state === 'running')
+  })
+
+  function oncall({ key }: Call, line: HTMLElement) {
+    void conversation?.keepInPlace(line, () => activity.show(key))
+  }
 
   /** What pressing a file does: shows its changes, if the session still has any. */
   function linkTo(path: string) {
@@ -75,9 +89,11 @@
   {/if}
 </SessionBar>
 
-<Conversation {covered}>
-  {#each session.messages as message, index (index)}<MessageView {message} {linkTo} />{/each}
-  {#if session.state.kind === 'working'}
+<Conversation {covered} bind:this={conversation}>
+  {#each session.messages as message, index (index)}
+    <MessageView {message} {activity} {oncall} {linkTo} />
+  {/each}
+  {#if session.state.kind === 'working' && !showsWork}
     <Turn>
       <p class="activity"><Inline text={session.state.activity} /></p>
     </Turn>

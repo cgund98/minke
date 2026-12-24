@@ -26,6 +26,7 @@ const fakeClaudeVariable = "FAKE_CLAUDE"
 //
 //	say …  answers with the rest
 //	ask    asks for approval to run a command, unless it need not, then says "Done"
+//	delegate  has a subagent run a command, then says "Done"
 //	sh …   runs the rest in a shell, and answers with the output
 //	hang   starts a program and works until it is interrupted
 //	deaf   the same, but it does not answer an interruption
@@ -170,6 +171,14 @@ func (c *fakeClaude) message(id, text string) {
 		c.say(fields{"type": "control_request", "request_id": "request-" + id, "request": fields{
 			"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": c.asked, "input": fields{"command": "make"},
 		}})
+	case "delegate":
+		c.settle("assistant", fields{"id": "delegate-" + id, "stop_reason": "tool_use", "content": []fields{{
+			"type": "tool_use", "id": "agent-call", "name": "Agent", "input": fields{"description": "Look", "prompt": "Look around"},
+		}}})
+		c.subagent("agent-call")
+		c.settle("user", fields{"content": []fields{{"type": "tool_result", "tool_use_id": "agent-call", "content": "Nothing"}}})
+		c.text("Done")
+		c.end("completed")
 	case "sh":
 		output, err := exec.Command("/bin/sh", "-c", rest).CombinedOutput()
 		if err != nil {
@@ -193,6 +202,37 @@ func (c *fakeClaude) message(id, text string) {
 	default:
 		c.text(rest)
 		c.end("completed")
+	}
+}
+
+// subagent writes what a subagent has done: it ran one command.
+func (c *fakeClaude) subagent(startedBy string) {
+	folder := filepath.Join(strings.TrimSuffix(c.transcript, ".jsonl"), "subagents")
+	lines := []fields{
+		{"type": "assistant", "uuid": "inner-1", "isSidechain": true, "message": fields{"id": "inner", "content": []fields{{
+			"type": "tool_use", "id": "inner-call", "name": "Bash", "input": fields{"command": "ls"},
+		}}}},
+		{"type": "user", "uuid": "inner-2", "isSidechain": true, "message": fields{"content": []fields{{
+			"type": "tool_result", "tool_use_id": "inner-call", "content": strings.Repeat("x", 5000) + "needle",
+		}}}},
+		{"type": "assistant", "uuid": "inner-3", "isSidechain": true, "message": fields{"id": "inner-answer", "content": []fields{{
+			"type": "text", "text": "Only a needle",
+		}}}},
+	}
+	var transcript bytes.Buffer
+	for _, line := range lines {
+		if err := json.NewEncoder(&transcript).Encode(line); err != nil {
+			panic(err)
+		}
+	}
+	note, err := json.Marshal(fields{"toolUseId": startedBy})
+	err = errors.Join(
+		err, os.MkdirAll(folder, 0o700),
+		os.WriteFile(filepath.Join(folder, "agent-1.meta.json"), note, 0o600),
+		os.WriteFile(filepath.Join(folder, "agent-1.jsonl"), transcript.Bytes(), 0o600),
+	)
+	if err != nil {
+		panic(err)
 	}
 }
 

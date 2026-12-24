@@ -386,6 +386,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find a text in all calls of a session, with their whole input and output */
+        get: operations["find-calls"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{sessionId}/changes": {
         parameters: {
             query?: never;
@@ -429,6 +446,23 @@ export interface paths {
         };
         /** Get one row with all of its output */
         get: operations["get-chat-row"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/chat/{key}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the calls that a subagent has made so far */
+        get: operations["get-subagent-calls"];
         put?: never;
         post?: never;
         delete?: never;
@@ -849,6 +883,11 @@ export interface components {
              */
             toPush: number;
         };
+        CallPlace: {
+            /** @description The key of the row of the subagent that made the call */
+            inside?: string;
+            key: string;
+        };
         ChangedFile: {
             /** Format: int64 */
             added: number;
@@ -869,6 +908,14 @@ export interface components {
             /** @description New and changed rows */
             rows?: components["schemas"]["ChatRow"][] | null;
             sessionId: string;
+        };
+        ChatFileExcerpt: {
+            /**
+             * Format: int64
+             * @description The number of the first line
+             */
+            first: number;
+            text: string;
         };
         ChatHead: {
             activity?: string;
@@ -910,6 +957,11 @@ export interface components {
              * @enum {string}
              */
             delivery?: "waiting" | "sending" | "held" | "failed";
+            /**
+             * Format: date-time
+             * @description Of a tool that has ended
+             */
+            endedAt?: string;
             /** @description Why the message was not delivered */
             failureReason?: string;
             /** @enum {string} */
@@ -941,6 +993,20 @@ export interface components {
              */
             revision?: number;
             rows: components["schemas"]["ChatRow"][];
+        };
+        ChatPatchHunk: {
+            /**
+             * Format: int64
+             * @description The number of the first line after the edit
+             */
+            after: number;
+            /**
+             * Format: int64
+             * @description The number of the first line before the edit
+             */
+            before: number;
+            /** @description Each starts with a space, '+', or '-' */
+            lines: string[];
         };
         ChatProblem: {
             /** @enum {string} */
@@ -978,10 +1044,40 @@ export interface components {
              * @description Lines that an edit added
              */
             added?: number;
+            /** @description A subagent has only started, and goes on. The output is not its answer */
+            background?: boolean;
+            /**
+             * Format: int64
+             * @description Calls that a subagent made
+             */
+            calls?: number;
+            /** @description The edit made a new file */
+            created?: boolean;
+            /** @description Of a read. Only in a row that was asked for by its key */
+            excerpt?: components["schemas"]["ChatFileExcerpt"];
+            /**
+             * Format: int64
+             * @description Of a command. Missing: not known
+             */
+            exitCode?: number;
             failed?: boolean;
+            /**
+             * Format: int64
+             * @description Files that a search found
+             */
+            files?: number;
+            /** @description A picture that was read, as a data: URL. Only in a row that was asked for by its key */
+            image?: string;
+            /**
+             * Format: int64
+             * @description Lines that a read returned, or a search found
+             */
+            lines?: number;
             output: string;
             /** @description Ask for the row by its key to get all */
             outputTruncated?: boolean;
+            /** @description Of an edit. Only in a row that was asked for by its key */
+            patch?: components["schemas"]["ChatPatchHunk"][] | null;
             /**
              * Format: int64
              * @description Lines that an edit removed
@@ -1018,6 +1114,8 @@ export interface components {
         };
         ChatTool: {
             description?: string;
+            /** @description All that was sent, as JSON. Only in a row that was asked for by its key */
+            input?: string;
             /** @enum {string} */
             kind: "command" | "edit" | "read" | "search" | "web" | "agent" | "question" | "other";
             /** @description The CLI's name for the tool */
@@ -1404,6 +1502,9 @@ export interface components {
         FolderEntry: {
             isFolder: boolean;
             name: string;
+        };
+        FoundCalls: {
+            calls: components["schemas"]["CallPlace"][];
         };
         Health: {
             /**
@@ -1825,6 +1926,11 @@ export interface components {
             command: string;
             /** @description It has succeeded in this sandbox */
             done: boolean;
+        };
+        SubagentCalls: {
+            rows: components["schemas"]["ChatRow"][];
+            /** @description What it has said since its last call. Its answer, once it has ended */
+            said?: string;
         };
         UndoableChange: {
             /** @description The commit that was changed, or a neighbor of one that is gone. Missing if it was the source branch */
@@ -2834,6 +2940,41 @@ export interface operations {
             };
         };
     };
+    "find-calls": {
+        parameters: {
+            query: {
+                /** @description In what was sent or came back. Upper and lower case are the same */
+                text: string;
+            };
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundCalls"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "get-changes": {
         parameters: {
             query?: {
@@ -2905,7 +3046,10 @@ export interface operations {
     };
     "get-chat-row": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The key of the subagent's row, for a call that a subagent made */
+                inside?: string;
+            };
             header?: never;
             path: {
                 /** @description Chosen by whoever adds the session */
@@ -2923,6 +3067,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatRow"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-subagent-calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                /** @description Of the subagent's row */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubagentCalls"];
                 };
             };
             /** @description Error */

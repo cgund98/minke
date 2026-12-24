@@ -28,6 +28,8 @@
     onmove: (id: WindowId, to: Pane, before?: WindowId) => void
     /** Set when a tab can be dropped on the lower half to split the sidebar. */
     onsplit?: (id: WindowId) => void
+    /** The last tab of the sidebar was closed. */
+    onempty: () => void
     controls: Snippet
   }
 
@@ -41,13 +43,13 @@
     dragged = $bindable(),
     onmove,
     onsplit,
+    onempty,
     controls
   }: Props = $props()
 
   const closed = $derived(offers.filter(({ id }) => !pane.tabs.includes(id)))
 
   let strip = $state<HTMLElement>()
-  let add = $state<HTMLButtonElement>()
   let width = $state(0)
   /** Where a dragged tab would go: before a tab, at the end, or in a new lower pane. */
   let drop = $state<WindowId | 'end' | 'below'>()
@@ -73,7 +75,7 @@
     sidebar.close(id)
     const next = pane.active ?? sidebar.top.active
     if (next) void focusTab(next)
-    else add?.focus()
+    else onempty()
   }
 
   // Runs before the arrow keys of Bits UI, which skip a handled key.
@@ -174,7 +176,7 @@
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}
-              <IconButton {...props} icon="plus" label="Open a window" bind:element={add} />
+              <IconButton {...props} icon="plus" label="Open a window" />
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>

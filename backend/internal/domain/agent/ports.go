@@ -77,6 +77,12 @@ type ConversationHistory interface {
 	FullEntries(ctx context.Context, key string) ([]Entry, error)
 	// Search returns the newest entries that contain every word.
 	Search(ctx context.Context, words []string, limit int) ([]Entry, error)
+	// SubagentEntries returns what the subagent of a call has said and done so far.
+	// Outputs are cut unless full is set. It is empty when nothing is known.
+	SubagentEntries(ctx context.Context, callID string, full bool) ([]Entry, error)
+	// FindCalls returns the calls, also of subagents, that have a text in what was
+	// sent or came back. Upper and lower case are the same.
+	FindCalls(ctx context.Context, text string) ([]CallPlace, error)
 }
 
 // DeliveryStatus is what the CLI's own store says about a message we sent.

@@ -73,12 +73,30 @@ The CLI's transcript is the record of a conversation; Minke stores no copy. The 
 - `GET /api/v1/overview` returns the state of all sessions.
 - [Events](events.md#keep-a-list-up-to-date) tell what changes in either.
 
+### Tool calls
+
+A row of the chat has the facts of a call that fit on a line, and only the start of a long output. The rest is read from the transcript when someone looks at the call:
+
+| Route under `/api/v1/sessions/{sessionId}` | Returns |
+| --- | --- |
+| `GET /chat/{key}` | The row with its whole input and output, and the patch, the lines, or the picture that the call was about. `inside` is the key of the subagent's call, for a call that a subagent made |
+| `GET /chat/{key}/calls` | What the subagent of that call has done so far, and what it has said since |
+| `GET /calls?text=` | The keys of all calls whose whole input or output has that text, whatever its case |
+
+- A row is sent as soon as the CLI says what happened, which can be before the CLI has saved it. The UI asks again for a few seconds, and until then shows what the row has.
+- The CLI does not send the output of a command that still runs. It shows when the command ends.
+- The CLI gives the exit code only of a command that failed.
+- No events tell what a subagent does. The UI asks every 2 seconds while Activity shows and a subagent works.
+- The call of a subagent in the background ends as soon as it has started, and its result says only that. Nothing says when the subagent ends, so the UI asks as long as Claude works or waits for an answer. Its answer is what it has said last.
+- The calls of a subagent that another subagent started are not read.
+
 ## Claude Code
 
 `backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `bypassPermissions` in a container, and `manual` on this computer. A question outside every chat, such as for a [commit message](branches.md#messages-by-claude), gets a CLI of its own that ends with the answer.
 
 - The command is `claude` on the `PATH`, unless `--claude-command` or `MINKE_CLAUDE_COMMAND` names another. A packaged app started from Finder has a short `PATH`, and may not find it.
 - It uses the user's own configuration folder and sign-in.
+- It keeps the transcript of a subagent beside the conversation's, in `<conversation>/subagents/`, with a file that names the call that started it.
 - It was tried with version 2.1.355.
 
 ## Shutdown
@@ -92,4 +110,5 @@ Stopping the API stops its agents: it interrupts each one, closes its input, wai
 - `backend/internal/adapters/claude/` has tests for the protocol, the transcripts, and the end of the process, with a scripted CLI.
 - `backend/tests/api/chat_test.go` covers the real API with a scripted CLI: chat, approval, stop, a crash of the CLI, shutdown, a restart, and `kill -9`.
 - `frontend/e2e/` covers the chat on screen, with a fake agent in place of the Claude adapter.
-- Not automated: the real CLI, and the UI together with the Claude adapter. Not verified at all: what it sends at a real usage limit, and so the time at which one ends.
+- `frontend/src/state/calls.test.ts` and `activity.svelte.test.ts` cover the words for calls, stepping, finding, and following a subagent. `frontend/e2e/activity.spec.ts` covers them with the real API.
+- Not automated: the real CLI, and the UI together with the Claude adapter. Not verified at all: the counts of files and lines that a search found, which no transcript at hand had, what it sends at a real usage limit, and so the time at which one ends.

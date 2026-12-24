@@ -26,6 +26,7 @@
   .lead {
     display: flex;
     align-items: center;
+    flex: 1;
     gap: 8px;
     min-width: 0;
   }

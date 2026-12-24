@@ -1,3 +1,4 @@
+import { Activity } from '../state/activity.svelte'
 import type { BranchGit } from '../state/branch-steps'
 import { Draft, type NewSession } from '../state/draft.svelte'
 import { Environment } from '../state/environment.svelte'
@@ -10,6 +11,8 @@ import {
   type FolderAnswer,
   type Found
 } from '../state/workspace.svelte'
+import { callGroupsIn } from '../state/chat-messages'
+import { detailOf, innerOf, keysWith } from './calls'
 import { FakeGit, SampleBranch, type Reply } from './git'
 import {
   branches,
@@ -44,6 +47,9 @@ export class SampleWorkspace extends Workspace<SampleSession> {
   readonly #sandboxes = new FakeSandboxes()
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
   #timers = new Map<string, ReturnType<typeof setTimeout>>()
+
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each one is reactive itself
+  readonly #activities = new Map<string, Activity>()
 
   constructor({ projects, sessions, scripts } = sample()) {
     super()
@@ -126,6 +132,31 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     this.#work(session, 'Reading the feedback', session.branch.rest, 'feedback')
   }
 
+  /** What a session's calls look like in the chat and in Activity. */
+  activityOf({ id, sidebar }: SampleSession): Activity {
+    const known = this.#activities.get(id)
+    if (known) return known
+    const find = () => this.find(id)
+    const activity = new Activity(
+      {
+        get groups() {
+          return callGroupsIn(find()?.messages ?? [])
+        },
+        get working() {
+          return find()?.state.kind === 'working'
+        },
+        hasOlder: false,
+        loadOlder: async () => false,
+        detail: async (call) => detailOf(call),
+        inner: async (call) => ({ calls: innerOf(call) ?? [] }),
+        find: async (text) => keysWith(text)
+      },
+      sidebar
+    )
+    this.#activities.set(id, activity)
+    return activity
+  }
+
   /** The steps on a session's branch, for the Branch window. */
   gitOf(session: SampleSession): BranchGit {
     const { git } = this
@@ -156,6 +187,8 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     const { state } = session
     if (state.kind !== 'setup' && state.kind !== 'working') return
     this.#cancel(session)
+    for (const call of callGroupsIn(session.messages).flatMap(({ calls }) => calls))
+      if (call.state === 'running') call.state = 'stopped'
     this.#say(session, { kind: 'record', text: 'You stopped Claude.' })
     if (state.kind === 'setup') this.#sandboxes.stop(session.environment)
     const next: RestingState = state.kind === 'working' ? state.next : { kind: 'idle' }
@@ -252,6 +285,7 @@ export class SampleWorkspace extends Workspace<SampleSession> {
   remove(session: SampleSession): boolean {
     this.#cancel(session)
     this.#sandboxes.cancel(session.environment)
+    this.#activities.delete(session.id)
     this.sessions = this.sessions.filter((other) => other.id !== session.id)
     return true
   }

@@ -3,7 +3,9 @@ package claude
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -65,6 +67,11 @@ type contentBlock struct {
 	ToolUseID string          `json:"tool_use_id"`
 	Content   json.RawMessage `json:"content"`
 	IsError   bool            `json:"is_error"`
+	Source    struct {
+		Type      string `json:"type"`
+		MediaType string `json:"media_type"`
+		Data      string `json:"data"`
+	} `json:"source"` // Of an image.
 }
 
 // blocks reads content that is either a text or a list.
@@ -123,6 +130,9 @@ func (l *line) entries(full bool) []agent.Entry {
 				add(i, agent.Entry{Kind: agent.EntryText, ModelMessageID: l.Message.ID, Text: block.Text})
 			case block.Type == "tool_use":
 				call, _ := toolCall(block.ID, block.Name, block.Input)
+				if full {
+					call.Input = string(block.Input)
+				}
 				add(i, agent.Entry{Kind: agent.EntryToolCall, ModelMessageID: l.Message.ID, Tool: &call})
 			}
 		}
@@ -187,37 +197,92 @@ func (l *line) toolResult(block contentBlock, full bool) *agent.ToolResult {
 	if raw == nil {
 		raw = l.StreamToolUseResult
 	}
-	result.Added, result.Removed = changedLines(raw)
+	if match := exitCode.FindStringSubmatch(result.Output); match != nil && result.Failed {
+		if code, err := strconv.Atoi(match[1]); err == nil {
+			result.ExitCode = &code
+		}
+	}
+	describeResult(result, raw)
+	if full {
+		result.Image = image(blocks(block.Content))
+	} else {
+		result.Patch, result.Excerpt = nil, nil
+	}
 	return result
 }
 
-// changedLines counts the lines that an edit added and removed.
-func changedLines(raw json.RawMessage) (added, removed int) {
-	var edit struct {
-		Type            string `json:"type"`
-		Content         string `json:"content"`
+// exitCode is how the output of a command that failed starts. It says it nowhere else.
+var exitCode = regexp.MustCompile(`^Exit code (\d+)(?:\n|$)`)
+
+var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+func image(list []contentBlock) string {
+	for _, block := range list {
+		if s := block.Source; block.Type == "image" && s.Type == "base64" && slices.Contains(imageTypes, s.MediaType) {
+			return "data:" + s.MediaType + ";base64," + s.Data
+		}
+	}
+	return ""
+}
+
+// describeResult adds what the CLI notes about a result besides its text. Each tool has
+// a form of its own, and some have texts and lists, which say nothing here.
+func describeResult(result *agent.ToolResult, raw json.RawMessage) {
+	if len(raw) == 0 || raw[0] != '{' {
+		return
+	}
+	var notes struct {
+		Type string `json:"type"`
+		// Content is the text of a new file, and something else in other tools.
+		Content         json.RawMessage `json:"content"`
 		StructuredPatch []struct {
-			Lines []string `json:"lines"`
+			OldStart int      `json:"oldStart"`
+			NewStart int      `json:"newStart"`
+			Lines    []string `json:"lines"`
 		} `json:"structuredPatch"`
+		File struct {
+			Content   string `json:"content"`
+			NumLines  int    `json:"numLines"`
+			StartLine int    `json:"startLine"`
+		} `json:"file"`
+		NumFiles          int    `json:"numFiles"`
+		NumLines          int    `json:"numLines"`
+		TotalToolUseCount int    `json:"totalToolUseCount"`
+		Status            string `json:"status"`
 	}
-	// Other tools have texts and lists here.
-	if len(raw) == 0 || raw[0] != '{' || json.Unmarshal(raw, &edit) != nil {
-		return 0, 0
+	if json.Unmarshal(raw, &notes) != nil {
+		return
 	}
-	if edit.Type == "create" && edit.Content != "" {
-		return strings.Count(strings.TrimSuffix(edit.Content, "\n"), "\n") + 1, 0
+	result.Lines, result.Files, result.Calls = notes.NumLines, notes.NumFiles, notes.TotalToolUseCount
+	result.Background = notes.Status == "async_launched"
+	if notes.Type == "text" && notes.File.NumLines > 0 {
+		result.Lines = notes.File.NumLines
+		result.Excerpt = &agent.FileExcerpt{First: max(1, notes.File.StartLine), Text: notes.File.Content}
 	}
-	for _, hunk := range edit.StructuredPatch {
+	for _, hunk := range notes.StructuredPatch {
+		result.Patch = append(result.Patch, agent.PatchHunk{Before: hunk.OldStart, After: hunk.NewStart, Lines: hunk.Lines})
+	}
+	var created string
+	if notes.Type == "create" {
+		result.Created = true
+		if json.Unmarshal(notes.Content, &created) == nil && created != "" {
+			lines := strings.Split(strings.TrimSuffix(created, "\n"), "\n")
+			for i := range lines {
+				lines[i] = "+" + lines[i]
+			}
+			result.Patch = []agent.PatchHunk{{Before: 1, After: 1, Lines: lines}}
+		}
+	}
+	for _, hunk := range result.Patch {
 		for _, text := range hunk.Lines {
 			switch {
 			case strings.HasPrefix(text, "+"):
-				added++
+				result.Added++
 			case strings.HasPrefix(text, "-"):
-				removed++
+				result.Removed++
 			}
 		}
 	}
-	return added, removed
 }
 
 // problem returns why a request to the model failed, if this line says that.

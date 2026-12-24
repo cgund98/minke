@@ -405,6 +405,22 @@
         ],
         "type": "object"
       },
+      "CallPlace": {
+        "additionalProperties": false,
+        "properties": {
+          "inside": {
+            "description": "The key of the row of the subagent that made the call",
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
       "ChangedFile": {
         "additionalProperties": false,
         "properties": {
@@ -477,6 +493,24 @@
           "listId",
           "previousRevision",
           "revision"
+        ],
+        "type": "object"
+      },
+      "ChatFileExcerpt": {
+        "additionalProperties": false,
+        "properties": {
+          "first": {
+            "description": "The number of the first line",
+            "format": "int64",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "first",
+          "text"
         ],
         "type": "object"
       },
@@ -589,6 +623,11 @@
             ],
             "type": "string"
           },
+          "endedAt": {
+            "description": "Of a tool that has ended",
+            "format": "date-time",
+            "type": "string"
+          },
           "failureReason": {
             "description": "Why the message was not delivered",
             "type": "string"
@@ -686,6 +725,34 @@
         },
         "required": [
           "rows"
+        ],
+        "type": "object"
+      },
+      "ChatPatchHunk": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "description": "The number of the first line after the edit",
+            "format": "int64",
+            "type": "integer"
+          },
+          "before": {
+            "description": "The number of the first line before the edit",
+            "format": "int64",
+            "type": "integer"
+          },
+          "lines": {
+            "description": "Each starts with a space, '+', or '-'",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "before",
+          "after",
+          "lines"
         ],
         "type": "object"
       },
@@ -807,8 +874,44 @@
             "format": "int64",
             "type": "integer"
           },
+          "background": {
+            "description": "A subagent has only started, and goes on. The output is not its answer",
+            "type": "boolean"
+          },
+          "calls": {
+            "description": "Calls that a subagent made",
+            "format": "int64",
+            "type": "integer"
+          },
+          "created": {
+            "description": "The edit made a new file",
+            "type": "boolean"
+          },
+          "excerpt": {
+            "$ref": "#/components/schemas/ChatFileExcerpt",
+            "description": "Of a read. Only in a row that was asked for by its key"
+          },
+          "exitCode": {
+            "description": "Of a command. Missing: not known",
+            "format": "int64",
+            "type": "integer"
+          },
           "failed": {
             "type": "boolean"
+          },
+          "files": {
+            "description": "Files that a search found",
+            "format": "int64",
+            "type": "integer"
+          },
+          "image": {
+            "description": "A picture that was read, as a data: URL. Only in a row that was asked for by its key",
+            "type": "string"
+          },
+          "lines": {
+            "description": "Lines that a read returned, or a search found",
+            "format": "int64",
+            "type": "integer"
           },
           "output": {
             "type": "string"
@@ -816,6 +919,16 @@
           "outputTruncated": {
             "description": "Ask for the row by its key to get all",
             "type": "boolean"
+          },
+          "patch": {
+            "description": "Of an edit. Only in a row that was asked for by its key",
+            "items": {
+              "$ref": "#/components/schemas/ChatPatchHunk"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "removed": {
             "description": "Lines that an edit removed",
@@ -901,6 +1014,10 @@
         "additionalProperties": false,
         "properties": {
           "description": {
+            "type": "string"
+          },
+          "input": {
+            "description": "All that was sent, as JSON. Only in a row that was asked for by its key",
             "type": "string"
           },
           "kind": {
@@ -1873,6 +1990,21 @@
         "required": [
           "name",
           "isFolder"
+        ],
+        "type": "object"
+      },
+      "FoundCalls": {
+        "additionalProperties": false,
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallPlace"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "calls"
         ],
         "type": "object"
       },
@@ -3079,6 +3211,25 @@
         "required": [
           "command",
           "done"
+        ],
+        "type": "object"
+      },
+      "SubagentCalls": {
+        "additionalProperties": false,
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ChatRow"
+            },
+            "type": "array"
+          },
+          "said": {
+            "description": "What it has said since its last call. Its answer, once it has ended",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows"
         ],
         "type": "object"
       },
@@ -4667,6 +4818,63 @@
         ]
       }
     },
+    "/api/v1/sessions/{sessionId}/calls": {
+      "get": {
+        "operationId": "find-calls",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "In what was sent or came back. Upper and lower case are the same",
+            "explode": false,
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": {
+              "description": "In what was sent or came back. Upper and lower case are the same",
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoundCalls"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Find a text in all calls of a session, with their whole input and output",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
     "/api/v1/sessions/{sessionId}/changes": {
       "get": {
         "operationId": "get-changes",
@@ -4799,6 +5007,17 @@
               "maxLength": 200,
               "type": "string"
             }
+          },
+          {
+            "description": "The key of the subagent's row, for a call that a subagent made",
+            "explode": false,
+            "in": "query",
+            "name": "inside",
+            "schema": {
+              "description": "The key of the subagent's row, for a call that a subagent made",
+              "maxLength": 200,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4824,6 +5043,61 @@
           }
         },
         "summary": "Get one row with all of its output",
+        "tags": [
+          "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/chat/{key}/calls": {
+      "get": {
+        "operationId": "get-subagent-calls",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Of the subagent's row",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "description": "Of the subagent's row",
+              "maxLength": 200,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentCalls"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get the calls that a subagent has made so far",
         "tags": [
           "Chat"
         ]

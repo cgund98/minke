@@ -4,7 +4,7 @@
 
   interface Props {
     /** Loads what came before. Without it, everything is there. */
-    onolder?: () => Promise<void>
+    onolder?: () => Promise<unknown>
     /** How much the strip covers at the bottom, in pixels. */
     covered?: number
     children: Snippet
@@ -24,11 +24,28 @@
 
   /** Where the last message is in sight. The room for a tall strip comes after it. */
   const end = () => page.offsetHeight - scroller.clientHeight
+  const isNearEnd = () => end() - scroller.scrollTop < 40
 
   export function toEnd() {
     atEnd = true
     // Someone who has scrolled into that room stays there.
     scroller.scrollTop = Math.max(scroller.scrollTop, end())
+  }
+
+  /** Makes a change that moves things, such as opening the sidebar. What was pressed stays in place. */
+  export async function keepInPlace(element: HTMLElement, change: () => void) {
+    const { top } = element.getBoundingClientRect()
+    let follows = atEnd
+    atEnd = false
+    change()
+    await tick()
+    // The sidebar may cover all of it.
+    if (element.offsetParent) {
+      scroller.scrollTop += element.getBoundingClientRect().top - top
+      follows = isNearEnd()
+    }
+    // The observer still has to hear of this change, and must not scroll for it.
+    requestAnimationFrame(() => requestAnimationFrame(() => (atEnd = follows)))
   }
 
   onMount(() => {
@@ -55,7 +72,7 @@
   aria-label="Conversation"
   tabindex="0"
   bind:this={scroller}
-  onscroll={() => (atEnd = end() - scroller.scrollTop < 40)}
+  onscroll={() => (atEnd = isNearEnd())}
 >
   <div class="page" bind:this={page} style:--line-of-strip="{LINE}px">
     <div class="column" bind:this={column}>

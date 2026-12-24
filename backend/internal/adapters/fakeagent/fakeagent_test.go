@@ -109,6 +109,28 @@ func TestWhatAMessageMakesItDo(t *testing.T) {
 	}
 }
 
+func TestWork(t *testing.T) {
+	t.Parallel()
+	r := New(t.TempDir(), true, nil)
+	a := start(t, r, "")
+	require.NoError(t, a.SendMessage(t.Context(), agent.Message{ID: "m1", Text: "work"}))
+	h := r.NewHistory("s1", a.ConversationID())
+	page, _, err := h.NewestPage(t.Context(), 10, nil)
+	require.NoError(t, err)
+	tests := page.Entries[6].Result
+	assert.True(t, tests.OutputTruncated)
+	assert.NotContains(t, tests.Output, "needle")
+	places, err := h.FindCalls(t.Context(), "needle")
+	require.NoError(t, err)
+	assert.Equal(t, []agent.CallPlace{{Key: tests.CallID}}, places)
+	places, err = h.FindCalls(t.Context(), "hidden")
+	require.NoError(t, err)
+	require.Len(t, places, 1)
+	inner, err := h.SubagentEntries(t.Context(), places[0].Inside, true)
+	require.NoError(t, err)
+	assert.Equal(t, places[0].Key, inner[0].Tool.ID)
+}
+
 func TestAnswers(t *testing.T) {
 	t.Parallel()
 	a := start(t, New(t.TempDir(), true, nil), "")

@@ -14,6 +14,7 @@ import type {
   SampleSession,
   SessionState
 } from '../state/types'
+import { ADDED, calls, DID, FOUND, LOOKED, MOVED, ROUTES } from './calls'
 import {
   DELIVER,
   DOCS,
@@ -48,15 +49,7 @@ const WEBHOOKS: Message[] = [
     'Webhook deliveries that fail are dropped. Retry them with exponential backoff, five attempts at most, and record each attempt.'
   ),
   agent(
-    {
-      kind: 'activity',
-      label: 'Read 9 files, searched 3 times',
-      time: '24s',
-      details: [
-        { kind: 'note', text: 'Read 9 files' },
-        { kind: 'note', text: 'Searched 3 times' }
-      ]
-    },
+    calls('webhooks-1', LOOKED),
     "Deliveries are sent from `src/webhooks/deliver.ts`, and a failure is only logged. I'll add a `delivery_attempts` table, schedule retries from the existing job queue, and stop after five attempts.",
     {
       kind: 'list',
@@ -66,25 +59,24 @@ const WEBHOOKS: Message[] = [
         'Each attempt records status, duration and response code'
       ]
     },
-    {
-      kind: 'activity',
-      label: 'Edited 4 files, ran 2 commands',
-      time: '1m 47s',
-      details: [
-        { kind: 'file', path: 'src/webhooks/deliver.ts', changes: '+58 −21' },
-        { kind: 'file', path: 'src/webhooks/retry.ts', changes: '+49 −0' },
-        { kind: 'file', path: 'migrations/0042_delivery_attempts.sql', changes: '+18 −0' },
-        { kind: 'file', path: 'test/webhooks/retry.test.ts', changes: '+17 −17' },
-        { kind: 'command', text: 'pnpm migrate:dev' },
-        { kind: 'command', text: 'pnpm test webhooks' }
-      ]
-    },
+    calls('webhooks-2', DID),
     'Failed deliveries now retry up to five times, and each attempt is recorded. All 31 webhook tests pass.',
     'One thing to decide: deliveries that failed before this change are not retried. I can add a one-off command for them.'
   ),
   user('Yes, add the command. Keep it dry-run by default.'),
   agent(
+    calls('webhooks-3', ADDED),
     'Added `pnpm replay-failed`. It lists what it would resend, and needs `--send` to act. 34 tests pass.'
+  )
+]
+
+const ERRORS: Message[] = [
+  user('Move every route to the new error format, and check that nothing still uses the old one.'),
+  agent(
+    "I'll have a subagent find them all first.",
+    calls('errors-1', FOUND),
+    `There are ${ROUTES.length}, all alike. I'll add one helper and use it in each route.`,
+    calls('errors-2', MOVED)
   )
 ]
 
@@ -299,12 +291,12 @@ const rows = (now: number): Record<string, Row[]> => ({
       {
         kind: 'working',
         since: now - 372_000,
-        activity: 'Editing `src/jobs/billing.ts`',
-        next: edited(3, 82, 40)
+        activity: 'Running `pnpm test`',
+        next: edited(19, 41, 18)
       },
-      'Split the billing job so one slow customer does not hold up the rest.',
       '',
-      { sandbox: 'VM', tokens: 660 }
+      '',
+      { messages: ERRORS, sandbox: 'VM', tokens: 660 }
     ],
     [
       'HAR-147',

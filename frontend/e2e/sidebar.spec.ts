@@ -82,8 +82,15 @@ test('a hook stops a commit, and a squash can be undone', async ({ page }) => {
 
 test('reads changes and files, and follows links between them', async ({ page }) => {
   await page.goto('/?sample#/sessions/harbor-api/HAR-142')
-  await page.getByRole('button', { name: /^Edited 4 files/ }).click()
-  await page.getByRole('button', { name: 'migrations/0042_delivery_attempts.sql' }).click()
+  await page.getByRole('button', { name: 'Show sidebar' }).click()
+  await sidebar(page)
+    .getByRole('button', { name: /^Changes/ })
+    .click()
+  await sidebar(page).getByRole('button', { name: 'Fill the window' }).click()
+  await sidebar(page)
+    .getByRole('navigation', { name: 'Changed files' })
+    .getByRole('button', { name: /^0042_delivery_attempts/ })
+    .click()
   const diff = page.getByRole('region', { name: 'Diff' })
   await expect(diff.getByText('create table delivery_attempts (')).toBeInViewport()
 
@@ -132,6 +139,29 @@ test('arranges windows from the keyboard, and each session keeps its own', async
 
   await sidebar(page).getByRole('button', { name: 'Hide sidebar' }).click()
   await expect(page.getByRole('button', { name: 'Show sidebar' })).toBeFocused()
+})
+
+test('closing the last tab closes the sidebar, also when it fills the window', async ({ page }) => {
+  await page.goto('/?sample#/sessions/harbor-api/HAR-142')
+  const show = page.getByRole('button', { name: 'Show sidebar' })
+  await show.click()
+  await sidebar(page)
+    .getByRole('button', { name: /^Changes/ })
+    .click()
+  await openWindow(page, 'Files')
+  await sidebar(page).getByRole('button', { name: 'Fill the window' }).click()
+
+  await page.getByRole('tab', { name: 'Files' }).press('Delete')
+  await expect(page.getByRole('tab', { name: 'Changes' })).toBeFocused()
+  await page.keyboard.press('Delete')
+  await expect(sidebar(page)).toBeHidden()
+  await expect(page.getByRole('main', { name: 'Conversation' })).toBeVisible()
+  await expect(show).toBeFocused()
+
+  // It opens again with the windows to choose from, beside the chat.
+  await show.click()
+  await expect(sidebar(page).getByRole('button', { name: /^Changes/ })).toBeVisible()
+  await expect(sidebar(page).getByRole('button', { name: 'Fill the window' })).toBeVisible()
 })
 
 test('drags a tab to the lower half, and resizes the sidebar', async ({ page }) => {

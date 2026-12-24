@@ -38,7 +38,7 @@ Git is asked before the sandbox starts and before each Git step. In between, Min
 
 It is not enough that Git answers. Without its `.git` file, Git finds the project around the worktree, and `git add -A` would stage files there. And a `.git` file that somebody changed can lead Git to settings that [start a program](../concepts/security.md#what-an-agent-can-do). So for each command in a worktree, Minke:
 
-1. Reads the `.git` file itself, and refuses when it does not name this worktree.
+1. Reads the `.git` file itself, and refuses when it does not name this worktree as Git would write it. A path through a link does not count, because the link can lead elsewhere later.
 2. Tells Git the worktree's own folder in `GIT_DIR`. Git then does not read the file, also when it changes in between. Hooks see the same `GIT_DIR` as when you commit by hand.
 
 For the agent's own Git, and for hooks, `GIT_CEILING_DIRECTORIES` keeps Git from looking above the worktree. That does not help where the path of the project has a colon in it.
@@ -70,7 +70,7 @@ Commits are always safe. **Changes that were neither committed nor staged are lo
 | `discard` | Removes it with its changes |
 | `keep` | Leaves the folder. The only way for `unrecognized` and `project_missing` |
 
-The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. So do changes in a submodule, which count as one file. A repository that Git did not make itself for a submodule [is not entered](branches.md#submodules), and counts as a change. Ignored files do not count, but are deleted. If Git refuses in the last moment, such as for a new file, the folder stays, and only the log says so. The folder is removed in the background; the next start goes on with what was cut off.
+The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. So do changes in a submodule, which count as one file. A repository that Git did not make itself for a submodule [is not entered](branches.md#submodules), and counts as a change. Ignored files do not count, but are deleted. Minke looks once more right before, when nothing runs there any more. If there is something new, the folder stays, and only the log says so. Git itself then looks for nothing, as it would follow the `.git` file for that. The folder is removed in the background; the next start goes on with what was cut off.
 
 Archiving a session leaves its worktree as it is.
 

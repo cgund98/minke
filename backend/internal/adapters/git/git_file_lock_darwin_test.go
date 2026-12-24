@@ -95,3 +95,42 @@ func TestOnlyTheRightGitFileIsLocked(t *testing.T) {
 		})
 	}
 }
+
+// macOS looks at the lock when a file is opened, and not when it is written.
+func TestAFileOpenedBeforeTheLockIsAnother(t *testing.T) {
+	t.Parallel()
+	w := newBranch(t)
+	t.Cleanup(func() { _, _ = g.UnlockGitFile(w) })
+	before := read(t, w.Folder, ".git")
+	open, err := os.OpenFile(filepath.Join(w.Folder, ".git"), os.O_RDWR, 0)
+	require.NoError(t, err)
+	defer func() { _ = open.Close() }()
+
+	require.NoError(t, g.LockGitFile(w))
+	_, err = open.WriteAt([]byte("gitdir: /elsewhere\n"), 0)
+	require.NoError(t, err)
+
+	assert.Equal(t, before, read(t, w.Folder, ".git"))
+	left, err := filepath.Glob(filepath.Join(filepath.Dir(w.Folder), "..*"))
+	require.NoError(t, err)
+	assert.Empty(t, left)
+}
+
+func TestUnlockSaysWhenItCannotLook(t *testing.T) {
+	t.Parallel()
+	w := newBranch(t)
+	file := filepath.Join(w.Folder, ".git")
+	require.NoError(t, os.Chmod(file, 0))
+	_, err := g.UnlockGitFile(w)
+	require.ErrorIs(t, err, os.ErrPermission)
+
+	require.NoError(t, os.Remove(file))
+	_, err = g.UnlockGitFile(w)
+	require.NoError(t, err, "there is none")
+	require.NoError(t, os.Symlink("elsewhere", file))
+	_, err = g.UnlockGitFile(w)
+	require.NoError(t, err, "a link is never locked")
+	require.NoError(t, os.RemoveAll(w.Folder))
+	_, err = g.UnlockGitFile(w)
+	require.NoError(t, err, "there is no folder")
+}

@@ -429,15 +429,38 @@ func writeGitFile(folder, registration string) error {
 
 const gitFilePrefix = "gitdir: "
 
-// pointsTo says whether the .git file of a folder names the registration. It reads the file
-// itself: Git would follow it, and an agent may have changed it.
+// pointsTo says whether the .git file of a folder names the registration, in one of the two
+// ways in which Git writes it. It reads the file itself: Git would follow it, and an agent may
+// have changed it. Another path to the same folder will not do, as it can have a link in it
+// that leads elsewhere later.
 func pointsTo(folder, registration string) bool {
-	same, err := sameFolder(gitFileTarget(folder), registration)
-	return err == nil && same
+	target := readGitFile(folder)
+	if target == "" {
+		return false
+	}
+	if filepath.IsAbs(target) {
+		return target == registration
+	}
+	resolvedFolder, err := filepath.EvalSymlinks(folder)
+	if err != nil {
+		return false
+	}
+	relative, err := filepath.Rel(resolvedFolder, registration) // With worktree.useRelativePaths.
+	return err == nil && target == relative
 }
 
-// gitFileTarget returns the folder that a .git file names, or "" when there is no such file.
+// gitFileTarget returns the full path of the folder that a .git file names, or "" when there
+// is no such file.
 func gitFileTarget(folder string) string {
+	target := readGitFile(folder)
+	if target == "" || filepath.IsAbs(target) {
+		return target
+	}
+	return filepath.Join(folder, target)
+}
+
+// readGitFile returns what a .git file names, as it is written there, or "".
+func readGitFile(folder string) string {
 	path := filepath.Join(folder, ".git")
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
 		return ""
@@ -449,9 +472,6 @@ func gitFileTarget(folder string) string {
 	target, ok := strings.CutPrefix(strings.TrimSpace(string(content)), gitFilePrefix)
 	if !ok {
 		return ""
-	}
-	if !filepath.IsAbs(target) { // With worktree.useRelativePaths.
-		target = filepath.Join(folder, target)
 	}
 	return target
 }
@@ -492,8 +512,8 @@ func (g Worktrees) RestoreFromIndex(ctx context.Context, w worktree.Worktree) er
 	return nil
 }
 
-// Remove unlocks a worktree and lets Git remove it, so that Git looks once more for
-// changes. If it refuses, the worktree stays as it was.
+// Remove looks once more for changes, unlocks a worktree, and lets Git remove it. If it
+// refuses, the worktree stays as it was.
 func (g Worktrees) Remove(ctx context.Context, w worktree.Worktree, force bool) error {
 	listed, err := listWorktrees(ctx, w.Repository)
 	if err != nil {
@@ -504,24 +524,23 @@ func (g Worktrees) Remove(ctx context.Context, w worktree.Worktree, force bool) 
 			continue
 		}
 		g.dropEmpty(w.Folder)
+		if !force {
+			losses, err := g.CountLosses(ctx, w)
+			if err != nil {
+				return err
+			}
+			if losses.Any() {
+				return &worktree.RefusedError{Reason: "The worktree has changes that would be lost."}
+			}
+		}
 		wasLocked, err := g.UnlockGitFile(w) // Or Git deletes all files but this one.
 		if err != nil {
 			return err
 		}
 		_, _ = run(ctx, w.Repository, "worktree", "unlock", entry.folder) // It may not be locked.
-		args := []string{"worktree", "remove", entry.folder}
-		if force {
-			args = []string{"worktree", "remove", "--force", entry.folder}
-		}
-		_, err = run(ctx, w.Repository, args...)
-		var command *commandError
-		if !force && errors.As(err, &command) && strings.Contains(command.message, "containing submodules") {
-			// Git refuses every one of these, also when nothing would be lost.
-			if losses, countErr := g.CountLosses(ctx, w); countErr == nil && !losses.Any() {
-				_, err = run(ctx, w.Repository, "worktree", "remove", "--force", entry.folder)
-			}
-		}
-		if err != nil {
+		// Without --force, Git would look for changes itself, and read the .git file for that.
+		// It also refuses every worktree with submodules.
+		if _, err := run(ctx, w.Repository, "worktree", "remove", "--force", entry.folder); err != nil {
 			_, _ = run(context.WithoutCancel(ctx), w.Repository, "worktree", "lock", "--reason", "Used by Minke", entry.folder)
 			err = refused(err)
 			if wasLocked {

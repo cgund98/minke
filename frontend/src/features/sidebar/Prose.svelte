@@ -1,40 +1,61 @@
 <script lang="ts">
+  import { fileOfCode, fileOfLink, type FilePlace } from '../../state/file-links'
   import Highlighted from './Highlighted.svelte'
-  import { parse, type Span } from './markdown'
+  import { parse, type Block, type Span } from './markdown'
 
   interface Props {
-    lines: string[]
-    /** Where the text is from. Links in it start there. */
+    text: string
+    /** The file that the text is from. Links in it start there. */
     path?: string
-    /** Opens another file of the worktree. */
-    onfile?: (path: string) => void
-    /** Part of a page, not a page of its own. */
-    inline?: boolean
+    /**
+     * For a chat, which is part of a page and not one of its own: the folder of its worktree. Code
+     * that looks like a path is a link there too.
+     */
+    chatIn?: string
+    /** Opens a file of the worktree. */
+    onfile?: (place: FilePlace) => void
   }
 
-  let { lines, path = '', onfile, inline = false }: Props = $props()
+  let { text, path, chatIn, onfile }: Props = $props()
+
+  const blocks = $derived(parse(text))
+  const source = $derived({ path, folder: chatIn })
+  const linked = (to: string) => (onfile ? fileOfLink(to, source) : undefined)
+  const named = (code: string) =>
+    onfile && chatIn !== undefined ? fileOfCode(code, source) : undefined
+  const wordsFor = ({ path, line }: FilePlace) => (line ? `${path}, line ${line}` : path)
 </script>
 
-{#snippet marked(spans: Span[])}
-  {#each spans as span, index (index)}{#if span.kind === 'code'}<code>
-        {span.text}
-      </code>{:else if span.kind === 'strong'}<strong>
-        {span.text}
-      </strong>{:else if span.kind === 'link' && span.path && onfile}<button
-        type="button"
-        role="link"
-        title={span.path}
-        onclick={() => onfile(span.path!)}
-      >
-        {span.text}
-      </button>{:else if span.kind === 'link'}<span title={span.to}>
-        {span.text}
-      </span>{:else}{span.text}{/if}{/each}
+{#snippet file(place: FilePlace, content: Span[])}<button
+    type="button"
+    role="link"
+    title={wordsFor(place)}
+    onclick={() => onfile?.(place)}
+  >
+    {@render marked(content, true)}
+  </button>{/snippet}
+
+{#snippet marked(spans: Span[], inLink = false)}
+  {#each spans as span, index (index)}{#if span.kind === 'text'}{span.text}{:else if span.kind === 'code'}{const place =
+        $derived(inLink ? undefined : named(span.text))}{#if place}{@render file(place, [
+          span
+        ])}{:else}<code>{span.text}</code>{/if}{:else if span.kind === 'strong'}<strong>
+        {@render marked(span.spans, inLink)}
+      </strong>{:else if span.kind === 'emphasis'}<em>
+        {@render marked(span.spans, inLink)}
+      </em>{:else if span.kind === 'deleted'}<del>
+        {@render marked(span.spans, inLink)}
+      </del>{:else if span.kind === 'break'}<br />{:else if span.kind === 'link'}{const place =
+        $derived(linked(span.to))}{#if place}{@render file(place, span.spans)}{:else}<span
+          title={span.to}
+        >
+          {@render marked(span.spans, true)}
+        </span>{/if}{/if}{/each}
 {/snippet}
 
 <!-- data-line keeps the place when the view changes to the source. -->
-<div class={inline ? 'prose' : 'page'}>
-  {#each parse(lines, path) as block (block.line)}
+{#snippet list(blocks: Block[], tight: boolean)}
+  {#each blocks as block, index (index)}
     {#if block.kind === 'heading'}
       <svelte:element this={`h${Math.min(block.level + 1, 6)}`} data-line={block.line}>
         {@render marked(block.spans)}
@@ -50,9 +71,18 @@
             language={block.language}
           />{/each}</pre>
     {:else if block.kind === 'list'}
-      <svelte:element this={block.ordered ? 'ol' : 'ul'} data-line={block.line}>
-        {#each block.items as item (item.line)}
-          <li data-line={item.line}>{@render marked(item.spans)}</li>
+      <svelte:element
+        this={block.ordered ? 'ol' : 'ul'}
+        start={block.ordered ? block.start : undefined}
+        data-line={block.line}
+      >
+        {#each block.items as item, index (index)}
+          <li data-line={item.line} class={{ task: item.checked !== undefined }}>
+            {#if item.checked !== undefined}
+              <input type="checkbox" checked={item.checked} disabled aria-label="Done" />
+            {/if}
+            {@render list(item.blocks, !block.loose)}
+          </li>
         {/each}
       </svelte:element>
     {:else if block.kind === 'table'}
@@ -60,25 +90,35 @@
         <table>
           <thead>
             <tr>
-              {#each block.head as cell, index (index)}<th>{@render marked(cell)}</th>{/each}
+              {#each block.head as cell, at (at)}
+                <th style:text-align={block.align[at]}>{@render marked(cell)}</th>
+              {/each}
             </tr>
           </thead>
           <tbody>
             {#each block.rows as row, index (index)}
               <tr>
-                {#each row as cell, at (at)}<td>{@render marked(cell)}</td>{/each}
+                {#each row as cell, at (at)}
+                  <td style:text-align={block.align[at]}>{@render marked(cell)}</td>
+                {/each}
               </tr>
             {/each}
           </tbody>
         </table>
       </div>
     {:else if block.kind === 'quote'}
-      <blockquote data-line={block.line}>{@render marked(block.spans)}</blockquote>
+      <blockquote data-line={block.line}>{@render list(block.blocks, false)}</blockquote>
+    {:else if block.kind === 'rule'}
+      <hr data-line={block.line} />
+    {:else if tight}
+      {@render marked(block.spans)}
     {:else}
       <p data-line={block.line}>{@render marked(block.spans)}</p>
     {/if}
   {/each}
-</div>
+{/snippet}
+
+<div class={chatIn === undefined ? 'page' : 'prose'}>{@render list(blocks, false)}</div>
 
 <style>
   .prose {
@@ -92,6 +132,10 @@
     padding: 20px 24px 48px;
     font-size: 14px;
     line-height: 1.65;
+  }
+
+  :is(.page, .prose) :global(:is(p, ul, ol, pre, blockquote, hr, .table)) {
+    margin: 0 0 12px;
   }
 
   :is(.page, .prose) > :global(*) {
@@ -131,9 +175,38 @@
     margin-bottom: 0;
   }
 
+  /* A list or a paragraph in another part takes no room of its own at the end. */
+  :is(li, blockquote) > :global(:last-child) {
+    margin-bottom: 0 !important;
+  }
+
+  li > :global(:is(ul, ol)) {
+    margin: 3px 0 0 !important;
+    padding-left: 20px;
+  }
+
   li {
     margin-bottom: 3px;
     padding-left: 3px;
+  }
+
+  .task {
+    list-style: none;
+  }
+
+  .task input {
+    margin: 0 6px 0 -20px;
+    accent-color: var(--muted);
+    vertical-align: -2px;
+  }
+
+  del {
+    color: var(--muted);
+  }
+
+  hr {
+    border: 0;
+    border-top: 1px solid var(--line);
   }
 
   li::marker {
@@ -151,6 +224,8 @@
   }
 
   button {
+    display: inline;
+    text-align: inherit;
     color: var(--text);
     text-decoration: underline;
     text-decoration-color: var(--muted);

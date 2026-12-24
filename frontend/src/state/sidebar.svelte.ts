@@ -1,4 +1,5 @@
 import { SvelteSet } from 'svelte/reactivity'
+import type { FilePlace } from './file-links'
 
 export type ToolId = 'changes' | 'files' | 'branch' | 'terminal' | 'pr' | 'environment'
 /** A window in the sidebar. Each open file is one of its own. */
@@ -6,6 +7,9 @@ export type WindowId = ToolId | `file:${string}`
 
 export const isFile = (id: WindowId): id is `file:${string}` => id.startsWith('file:')
 export const pathOf = (id: `file:${string}`): string => id.slice('file:'.length)
+
+/** The name in `toggled` of a folder in Files. */
+export const folderKey = (path: string): string => `dir:${path}`
 
 /** Tabs over one window. */
 export class Pane {
@@ -51,6 +55,8 @@ export class Sidebar {
   scope = $state<Scope>('all')
   /** The file that Changes has to scroll to. */
   target = $state.raw<string>()
+  /** The line that a file's window has to scroll to. */
+  place = $state.raw<FilePlace>()
   /** Parts that are not as they start, folded or unfolded. Each window prefixes its own. */
   toggled = new SvelteSet<string>()
   /** Markdown files that show their source. */
@@ -82,6 +88,12 @@ export class Sidebar {
     this.toggled.delete(`diff:${path}`)
     this.target = path
     this.show('changes')
+  }
+
+  /** Opens a file in a window of its own, at a line if there is one. */
+  showFile(place: FilePlace, pane = this.top): void {
+    this.place = place.line ? place : undefined
+    this.show(`file:${place.path}`, pane)
   }
 
   close(id: WindowId): void {

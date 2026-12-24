@@ -13,7 +13,8 @@ import (
 )
 
 // RequestLogger logs each request and puts a logger with its ID on the context.
-// It logs the path without the query, which may carry private values.
+// It logs the path without the query, which may carry private values. A GET that had
+// nothing new to answer is left to the debug level: windows ask every few seconds.
 func RequestLogger(root *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +26,11 @@ func RequestLogger(root *slog.Logger) func(http.Handler) http.Handler {
 
 			next.ServeHTTP(ww, r)
 
-			logger.InfoContext(r.Context(), "request",
+			level := slog.LevelInfo
+			if r.Method == http.MethodGet && ww.Status() == http.StatusNoContent {
+				level = slog.LevelDebug
+			}
+			logger.Log(r.Context(), level, "request",
 				"method", r.Method,
 				"path", r.URL.Path,
 				"status", ww.Status(),

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DropdownMenu } from 'bits-ui'
   import { onMount } from 'svelte'
+  import type { FilePlace } from '../../state/file-links'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { WindowId } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
@@ -57,6 +58,11 @@
       session.sidebar.showChange(inside)
       onwindow('changes')
     }
+  }
+
+  function openFile(place: FilePlace) {
+    session.sidebar.showFile(place)
+    onwindow(`file:${place.path}`)
   }
 
   /** With no messages that wait, it stays in one place, and so keeps its details open. */
@@ -139,11 +145,11 @@
   bind:this={conversation}
 >
   {#each session.messages as message (message.key)}
-    <MessageView {message} {linkTo} />
+    <MessageView {message} {linkTo} folder={session.info.folder} onfile={openFile} />
   {/each}
   {#if !isAfterWaiting}{@render error()}{/if}
   {#each session.waiting as message (message.key)}
-    <MessageView {message} {linkTo} />
+    <MessageView {message} {linkTo} folder={session.info.folder} onfile={openFile} />
   {/each}
   {#if isAfterWaiting}{@render error()}{/if}
   {#if session.problem}<ErrorEntry title={session.problem} />{/if}

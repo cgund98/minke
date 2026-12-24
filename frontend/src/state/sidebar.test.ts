@@ -60,3 +60,11 @@ test('the chat keeps its smallest width, and the sidebar takes over when there i
   size.outer.width = 900
   expect(size.fills).toBe(true)
 })
+
+test('a file opens at a line, and without one stays where it is', () => {
+  sidebar.showFile({ path: 'a.ts', line: 3 })
+  expect(sidebar.top.active).toBe('file:a.ts')
+  expect(sidebar.place).toEqual({ path: 'a.ts', line: 3 })
+  sidebar.showFile({ path: 'a.ts' })
+  expect(sidebar.place).toBeUndefined()
+})

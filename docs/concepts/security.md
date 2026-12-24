@@ -22,8 +22,17 @@ What stands between an agent and the computer is the CLI's own rules and the use
 
 The API's token does not reach agents. But they run as the same user, so nothing keeps them from looking for it.
 
+## What a path can reach
+
+The window can ask for any [file](../reference/files.md) of a worktree by its path, and paths come from what an agent writes. An agent can also put a link in the worktree that leads to a private file elsewhere, and get a person to open it.
+
+So the API opens files through Go's `os.Root`, which the system holds to one folder. It refuses `..`, full paths, and links that lead outside. Checking the text of a path would miss the links. A link with a full path is refused even if it leads back inside.
+
+Text of a file never becomes markup. The Markdown parser returns data, and the page that shows it also holds the API's token.
+
 ## Rejected alternatives
 
 - **The token in an environment variable or argument.** Other processes can read arguments, and the API's child processes would inherit the environment.
+- **Markdown as HTML, with a sanitizer.** One mistake in it would let a file run code in Minke's window.
 - **A fixed port.** It can be taken, and two copies could not run.
 - **Stopping the API with the Tauri shell plugin.** It can only kill, which leaves no time to clean up.

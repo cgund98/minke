@@ -1,92 +1,161 @@
-// Reads the parts of Markdown that project docs use. It returns data, not HTML, so nothing in a
-// file can add markup to the page.
+// Reads Markdown as GitHub writes it. It returns data, not HTML, so nothing in a file can add
+// markup to the page.
+
+import type { AlignType, Definition, List, Nodes, PhrasingContent, RootContent } from 'mdast'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import { gfmFromMarkdown } from 'mdast-util-gfm'
+import { gfm } from 'micromark-extension-gfm'
 
 export type Span =
-  | { kind: 'text' | 'code' | 'strong'; text: string }
-  /** `path` is set when the link leads to another file in the worktree. */
-  | { kind: 'link'; text: string; to: string; path?: string }
+  | { kind: 'text' | 'code'; text: string }
+  | { kind: 'strong' | 'emphasis' | 'deleted'; spans: Span[] }
+  | { kind: 'link'; to: string; spans: Span[] }
+  | { kind: 'break' }
+
+export interface Item {
+  line: number
+  /** Set for a task. */
+  checked?: boolean
+  blocks: Block[]
+}
 
 export type Block = { line: number } & (
   | { kind: 'heading'; level: number; spans: Span[] }
-  | { kind: 'text' | 'quote'; spans: Span[] }
+  | { kind: 'text'; spans: Span[] }
+  | { kind: 'quote'; blocks: Block[] }
   | { kind: 'code'; language: string; lines: string[] }
-  | { kind: 'list'; ordered: boolean; items: { line: number; spans: Span[] }[] }
-  | { kind: 'table'; head: Span[][]; rows: Span[][][] }
+  /** The paragraphs of a loose list have room between them. */
+  | { kind: 'list'; ordered: boolean; start: number; loose: boolean; items: Item[] }
+  | { kind: 'table'; align: AlignType[]; head: Span[][]; rows: Span[][][] }
+  | { kind: 'rule' }
 )
 
-const FENCE = /^```/
-const LIST = /^(- |\d+\. )/
-const STARTS = /^(#{1,6} |```|\||> |- |\d+\. )/
+type Definitions = Map<string, Definition>
 
-/** `line` counts from 1, in the source. `path` is where relative links start. */
-export function parse(lines: string[], path: string): Block[] {
-  const blocks: Block[] = []
-  const inline = (text: string) => spansOf(text, path)
-  let at = 0
-  const take = (test: (line: string) => boolean) => {
-    const from = at
-    while (at < lines.length && test(lines[at]!)) at++
-    return lines.slice(from, at)
+/** `line` counts from 1, in the source. */
+export function parse(text: string): Block[] {
+  const { front, rest } = splitFrontMatter(text)
+  const tree = fromMarkdown(rest, {
+    extensions: [gfm()],
+    mdastExtensions: [gfmFromMarkdown()]
+  })
+  const definitions: Definitions = new Map()
+  collect(tree, definitions)
+  return [...front, ...blocksOf(tree.children, definitions)]
+}
+
+/** The settings that some tools keep above the text. */
+function splitFrontMatter(text: string): { front: Block[]; rest: string } {
+  const match = /^---\r?\n([\w-]+:[^]*?)\r?\n---[ \t]*(?=\r?\n|$)/.exec(text)
+  if (!match) return { front: [], rest: text }
+  return {
+    front: [{ kind: 'code', line: 1, language: 'yaml', lines: match[1]!.split(/\r?\n/) }],
+    // The lines below keep their numbers.
+    rest: match[0].replace(/[^\n]/g, '') + text.slice(match[0].length)
   }
+}
 
-  while (at < lines.length) {
-    const text = lines[at]!
-    const line = at + 1
-    const heading = /^(#{1,6}) (.+)/.exec(text)
-    if (!text.trim()) at++
-    else if (heading) {
-      at++
-      blocks.push({ kind: 'heading', line, level: heading[1]!.length, spans: inline(heading[2]!) })
-    } else if (FENCE.test(text)) {
-      at++
-      const code = take((each) => !FENCE.test(each))
-      at++
-      blocks.push({ kind: 'code', line, language: text.slice(3).trim(), lines: code })
-    } else if (text.startsWith('|')) {
-      const [head = [], , ...rows] = take((each) => each.startsWith('|')).map((row) =>
-        row
-          .split('|')
-          .slice(1, -1)
-          .map((cell) => inline(cell.trim()))
+function collect(node: Nodes, definitions: Definitions): void {
+  if (node.type === 'definition' && !definitions.has(node.identifier))
+    definitions.set(node.identifier, node)
+  if ('children' in node) for (const child of node.children) collect(child, definitions)
+}
+
+const blocksOf = (nodes: RootContent[], definitions: Definitions): Block[] =>
+  nodes.flatMap((node) => blockOf(node, definitions))
+
+function blockOf(node: RootContent, definitions: Definitions): Block[] {
+  const line = node.position?.start.line ?? 1
+  const inline = (nodes: PhrasingContent[]) => spansOf(nodes, definitions)
+  switch (node.type) {
+    case 'heading':
+      return [{ kind: 'heading', line, level: node.depth, spans: inline(node.children) }]
+    case 'paragraph':
+      return [{ kind: 'text', line, spans: inline(node.children) }]
+    case 'blockquote':
+      return [{ kind: 'quote', line, blocks: blocksOf(node.children, definitions) }]
+    case 'code':
+      return [{ kind: 'code', line, language: node.lang ?? '', lines: node.value.split('\n') }]
+    case 'list':
+      return [listOf(node, line, definitions)]
+    case 'table': {
+      const [head = [], ...rows] = node.children.map((row) =>
+        row.children.map((cell) => inline(cell.children))
       )
-      blocks.push({ kind: 'table', line, head, rows })
-    } else if (text.startsWith('> ')) {
-      const quote = take((each) => each.startsWith('>'))
-      const spans = inline(quote.map((each) => each.replace(/^> ?/, '')).join(' '))
-      blocks.push({ kind: 'quote', line, spans })
-    } else if (LIST.test(text)) {
-      const items = take((each) => LIST.test(each)).map((item, index) => ({
-        line: line + index,
-        spans: inline(item.replace(LIST, ''))
-      }))
-      blocks.push({ kind: 'list', line, ordered: !text.startsWith('-'), items })
-    } else {
-      // The first line always counts, so that a line like "|" alone cannot stop the loop.
-      at++
-      const more = take((each) => !!each.trim() && !STARTS.test(each))
-      blocks.push({ kind: 'text', line, spans: inline([text, ...more].join(' ')) })
+      return [{ kind: 'table', line, align: node.align ?? [], head, rows }]
     }
+    case 'thematicBreak':
+      return [{ kind: 'rule', line }]
+    case 'html':
+      return isComment(node.value)
+        ? []
+        : [{ kind: 'text', line, spans: [{ kind: 'text', text: node.value }] }]
+    case 'footnoteDefinition': {
+      const note: Span = { kind: 'text', text: `[${node.label ?? node.identifier}] ` }
+      const [first, ...rest] = blocksOf(node.children, definitions)
+      if (first?.kind !== 'text')
+        return [{ kind: 'text', line, spans: [note] }, ...blocks(first, rest)]
+      return [{ ...first, spans: [note, ...first.spans] }, ...rest]
+    }
+    default:
+      return [] // Definitions show where they are used.
   }
-  return blocks
 }
 
-function spansOf(text: string, path: string): Span[] {
-  const spans: Span[] = []
-  let at = 0
-  for (const match of text.matchAll(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)/g)) {
-    if (match.index > at) spans.push({ kind: 'text', text: text.slice(at, match.index) })
-    const [whole, code, strong, words, to] = match
-    if (code) spans.push({ kind: 'code', text: code })
-    else if (strong) spans.push({ kind: 'strong', text: strong })
-    else spans.push({ kind: 'link', text: words!, to: to!, path: resolve(to!, path) })
-    at = match.index + whole.length
+const blocks = (first: Block | undefined, rest: Block[]) => (first ? [first, ...rest] : rest)
+
+function listOf(node: List, line: number, definitions: Definitions): Block {
+  return {
+    kind: 'list',
+    line,
+    ordered: !!node.ordered,
+    start: node.start ?? 1,
+    loose: !!node.spread || node.children.some((item) => item.spread),
+    items: node.children.map((item) => ({
+      line: item.position?.start.line ?? line,
+      checked: item.checked ?? undefined,
+      blocks: blocksOf(item.children, definitions)
+    }))
   }
-  if (at < text.length) spans.push({ kind: 'text', text: text.slice(at) })
-  return spans
 }
 
-/** The file a relative link leads to, from the top of the worktree. */
-function resolve(to: string, from: string): string | undefined {
-  if (/^([a-z][a-z\d+.-]*:|\/\/|#)/i.test(to)) return undefined
-  return decodeURI(new URL(to, `file:///${from}`).pathname).slice(1)
+const spansOf = (nodes: PhrasingContent[], definitions: Definitions): Span[] =>
+  nodes.flatMap((node) => spanOf(node, definitions))
+
+function spanOf(node: PhrasingContent, definitions: Definitions): Span[] {
+  switch (node.type) {
+    case 'text':
+      return [{ kind: 'text', text: node.value.replaceAll('\n', ' ') }]
+    case 'inlineCode':
+      return [{ kind: 'code', text: node.value }]
+    case 'strong':
+    case 'emphasis':
+      return [{ kind: node.type, spans: spansOf(node.children, definitions) }]
+    case 'delete':
+      return [{ kind: 'deleted', spans: spansOf(node.children, definitions) }]
+    case 'break':
+      return [{ kind: 'break' }]
+    case 'link':
+      return [{ kind: 'link', to: node.url, spans: spansOf(node.children, definitions) }]
+    case 'linkReference': {
+      const spans = spansOf(node.children, definitions)
+      const to = definitions.get(node.identifier)?.url
+      return to === undefined ? spans : [{ kind: 'link', to, spans }]
+    }
+    // A picture is a link to it, named by what it shows.
+    case 'image':
+      return pictureOf(node.url, node.alt)
+    case 'imageReference':
+      return pictureOf(definitions.get(node.identifier)?.url ?? '', node.alt)
+    case 'footnoteReference':
+      return [{ kind: 'text', text: `[${node.label ?? node.identifier}]` }]
+    case 'html':
+      return isComment(node.value) ? [] : [{ kind: 'text', text: node.value }]
+  }
 }
+
+const pictureOf = (to: string, alt?: string | null): Span[] => [
+  { kind: 'link', to, spans: [{ kind: 'text', text: alt || to }] }
+]
+
+const isComment = (html: string) => /^\s*<!--[^]*-->\s*$/.test(html)

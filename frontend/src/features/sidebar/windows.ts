@@ -22,6 +22,9 @@ const TOOLS: Record<ToolId, Tool> = {
   environment: { title: 'Environment', icon: 'sandbox' }
 }
 
+export const MISSING =
+  'This file is not in the worktree. It may have been moved or deleted, or not written yet.'
+
 export const base = (path: string): string => path.split('/').pop()!
 export const folder = (path: string): string => path.split('/').slice(0, -1).join('/')
 export const titleOf = (id: WindowId): string => (isFile(id) ? base(pathOf(id)) : TOOLS[id].title)

@@ -1346,6 +1346,43 @@
         ],
         "type": "object"
       },
+      "FolderContent": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "description": "Folders first, then by name",
+            "items": {
+              "$ref": "#/components/schemas/FolderEntry"
+            },
+            "type": "array"
+          },
+          "truncated": {
+            "description": "There are more than are listed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entries",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "FolderEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "isFolder": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "isFolder"
+        ],
+        "type": "object"
+      },
       "Health": {
         "additionalProperties": false,
         "properties": {
@@ -1926,6 +1963,38 @@
         },
         "required": [
           "condition"
+        ],
+        "type": "object"
+      },
+      "WorktreeFile": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "text",
+              "binary",
+              "too_large",
+              "missing",
+              "unreadable"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "description": "Only for unreadable. A sentence for people",
+            "type": "string"
+          },
+          "text": {
+            "description": "Only for text. Bytes that are not UTF-8 are replaced",
+            "type": "string"
+          },
+          "version": {
+            "description": "Changes when anything else in here does. Send it as unless",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "version"
         ],
         "type": "object"
       },
@@ -3121,6 +3190,160 @@
         "summary": "Ask an idle agent what fills its context",
         "tags": [
           "Chat"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/files": {
+      "get": {
+        "operationId": "get-folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the top of the worktree. Leave it out for the top itself",
+            "explode": false,
+            "in": "query",
+            "name": "folder",
+            "schema": {
+              "description": "From the top of the worktree. Leave it out for the top itself",
+              "maxLength": 4096,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderContent"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List one folder of a worktree",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/files/content": {
+      "get": {
+        "operationId": "get-file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "From the top of the worktree",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "From the top of the worktree",
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The version that the client has. If it is still the same, the answer is 204",
+            "explode": false,
+            "in": "query",
+            "name": "unless",
+            "schema": {
+              "description": "The version that the client has. If it is still the same, the answer is 204",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorktreeFile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "204": {
+            "description": "The client has this version"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read a file of a worktree. One that is missing is an answer too",
+        "tags": [
+          "Files"
         ]
       }
     },

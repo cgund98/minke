@@ -1,33 +1,47 @@
 <script lang="ts">
   import { Collapsible } from 'bits-ui'
   import Icon from '../../components/ui/Icon.svelte'
-  import { treeOf, type Entry } from '../../mock/files'
-  import type { SampleSession } from '../../state/types'
+  import { folderKey, type Sidebar } from '../../state/sidebar.svelte'
+  import type { TreeEntry } from '../../state/types'
   import Blank from './Blank.svelte'
   import { focusTab } from './focus'
   import WindowBar from './WindowBar.svelte'
   import WindowBody from './WindowBody.svelte'
 
-  let { session }: { session: SampleSession } = $props()
+  interface Props {
+    sidebar: Sidebar
+    /** What the worktree is called. */
+    title: string
+    tree: TreeEntry[]
+    /** There is more at the top than `tree` has. */
+    truncated?: boolean
+    /** Files to mark, and the word for each. */
+    marks: Map<string, 'Added' | 'Changed'>
+    /** Said when there is nothing in the tree. */
+    instead: string
+    /** Folders start closed. This gets the path of one that is opened. */
+    onfolder?: (path: string) => void
+  }
 
-  const sidebar = $derived(session.sidebar)
-  const tree = $derived(treeOf(session))
-  const changed = $derived(
-    new Map(session.branch.all.map(({ path, removed }) => [path, removed > 0]))
-  )
+  let { sidebar, title, tree, truncated = false, marks, instead, onfolder }: Props = $props()
+
+  const isOpen = (path: string) => sidebar.toggled.has(folderKey(path)) === !!onfolder
+
+  function toggle(path: string) {
+    sidebar.toggle(folderKey(path))
+    if (isOpen(path)) onfolder?.(path)
+  }
 
   function open(path: string) {
-    sidebar.show(`file:${path}`)
+    sidebar.showFile({ path })
     void focusTab(`file:${path}`)
   }
 </script>
 
-{#snippet list(entries: Entry[], depth: number)}
-  {#each entries as { path, name, entries: inside } (path)}
-    {#if inside}
-      <Collapsible.Root
-        bind:open={() => !sidebar.toggled.has(`dir:${path}`), () => sidebar.toggle(`dir:${path}`)}
-      >
+{#snippet list(entries: TreeEntry[], depth: number, truncated = false)}
+  {#each entries as { path, name, isFolder, entries: inside, truncated: more } (path)}
+    {#if isFolder}
+      <Collapsible.Root bind:open={() => isOpen(path), () => toggle(path)}>
         <Collapsible.Trigger>
           {#snippet child({ props })}
             <button {...props} class="folder" style:--depth={depth}>
@@ -35,35 +49,41 @@
             </button>
           {/snippet}
         </Collapsible.Trigger>
-        <Collapsible.Content>{@render list(inside, depth + 1)}</Collapsible.Content>
+        <Collapsible.Content>
+          <!-- A closed folder may hold thousands of rows. -->
+          {#if isOpen(path)}
+            {#if inside?.length}{@render list(inside, depth + 1, more)}
+            {:else}<p style:--depth={depth + 1}>{inside ? 'Empty' : 'Loading…'}</p>{/if}
+          {/if}
+        </Collapsible.Content>
       </Collapsible.Root>
     {:else}
+      {const mark = $derived(marks.get(path))}
       <button type="button" title={path} style:--depth={depth} onclick={() => open(path)}>
         <Icon name="file" /><span>{name}</span>
-        {#if changed.has(path)}
-          <span class="sr">, {changed.get(path) ? 'changed' : 'added'}</span>
-          <span
-            class={['mark', { added: !changed.get(path) }]}
-            title={changed.get(path) ? 'Changed' : 'Added'}
-            aria-hidden="true"
-          >
-            {changed.get(path) ? 'M' : 'A'}
+        {#if mark}
+          <span class="sr">, {mark.toLowerCase()}</span>
+          <span class={['mark', { added: mark === 'Added' }]} title={mark} aria-hidden="true">
+            {mark.charAt(0).replace('C', 'M')}
           </span>
         {/if}
       </button>
     {/if}
   {/each}
+  {#if truncated}
+    <p style:--depth={depth}>Only the first {entries.length.toLocaleString('en-US')} are shown.</p>
+  {/if}
 {/snippet}
 
 <WindowBar>
-  <span>{session.worktree}</span>
+  <span>{title}</span>
   {#snippet end()}worktree{/snippet}
 </WindowBar>
 <WindowBody {sidebar} id="files">
   {#if tree.length}
-    <div class="tree">{@render list(tree, 0)}</div>
+    <div class="tree">{@render list(tree, 0, truncated)}</div>
   {:else}
-    <Blank>This session's files are not in the sample data. HAR-142 has some.</Blank>
+    <Blank>{instead}</Blank>
   {/if}
 </WindowBody>
 
@@ -102,6 +122,13 @@
 
   .folder[aria-expanded='false'] :global(svg) {
     transform: rotate(-90deg);
+  }
+
+  p {
+    margin: 0;
+    padding: 4px 8px 4px calc(27px + var(--depth) * 17px);
+    color: var(--muted);
+    font-size: 12px;
   }
 
   .mark {

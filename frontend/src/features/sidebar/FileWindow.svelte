@@ -1,10 +1,12 @@
 <script lang="ts">
   import { DropdownMenu, ToggleGroup } from 'bits-ui'
-  import { tick } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
   import Counts from '../../components/ui/Counts.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
-  import { readFile } from '../../mock/files'
-  import type { SampleSession } from '../../state/types'
+  import type { Branch } from '../../state/branch.svelte'
+  import type { FilePlace } from '../../state/file-links'
+  import type { Sidebar } from '../../state/sidebar.svelte'
+  import type { FileText } from '../../state/types'
   import Blank from './Blank.svelte'
   import { focusTab } from './focus'
   import Prose from './Prose.svelte'
@@ -14,12 +16,21 @@
   import WindowBody from './WindowBody.svelte'
   import { base, folder } from './windows'
 
-  let { session, path }: { session: SampleSession; path: string } = $props()
+  interface Props {
+    sidebar: Sidebar
+    branch: Branch
+    path: string
+    file?: FileText
+    /** Said in place of the file, such as that it is missing. */
+    instead?: string
+    /** Menu items above the others. */
+    actions?: Snippet
+  }
 
-  const sidebar = $derived(session.sidebar)
-  const file = $derived(readFile(session, path))
-  const change = $derived(session.branch.all.find((each) => each.path === path))
-  const markdown = $derived(languageOf(path) === 'md' && file.kind === 'text' && !file.excerpt)
+  let { sidebar, branch, path, file, instead, actions }: Props = $props()
+
+  const change = $derived(branch.all.find((each) => each.path === path))
+  const markdown = $derived(languageOf(path) === 'md' && !!file && !file.excerpt)
   const view = $derived(markdown && !sidebar.sources.has(path) ? 'rendered' : 'source')
   const wrap = $derived(!sidebar.toggled.has('wrap'))
 
@@ -39,14 +50,26 @@
     if (next === 'source') sidebar.sources.add(path)
     else sidebar.sources.delete(path)
     await tick()
-    const place = numbered().findLast((element) => lineOf(element) <= at)
-    if (at === 1 || !place) body.scrollTop = 0
-    else body.scrollTop += place.getBoundingClientRect().top - top - 12
+    scrollTo(at)
   }
 
-  function open(other: string) {
-    sidebar.show(`file:${other}`, sidebar.paneOf(`file:${path}`))
-    void focusTab(`file:${other}`)
+  function scrollTo(line: number) {
+    if (!body) return
+    const place = numbered().findLast((element) => lineOf(element) <= line)
+    if (line === 1 || !place) body.scrollTop = 0
+    else body.scrollTop += place.getBoundingClientRect().top - body.getBoundingClientRect().top - 12
+  }
+
+  // A link has asked for a line. The file may still be loading.
+  $effect(() => {
+    if (sidebar.place?.path !== path || !file || !body) return
+    scrollTo(sidebar.place.line ?? 1)
+    sidebar.place = undefined
+  })
+
+  function open(place: FilePlace) {
+    sidebar.showFile(place, sidebar.paneOf(`file:${path}`))
+    void focusTab(`file:${place.path}`)
   }
 </script>
 
@@ -86,14 +109,7 @@
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content class="popover" style="width: 210px" align="end" sideOffset={4}>
-          <DropdownMenu.Group>
-            <DropdownMenu.GroupHeading class="group">Open in</DropdownMenu.GroupHeading>
-            <!-- These need a real worktree. -->
-            {#each ['VS Code', 'Zed', 'Finder'] as app (app)}
-              <DropdownMenu.Item class="item">{app}</DropdownMenu.Item>
-            {/each}
-          </DropdownMenu.Group>
-          <DropdownMenu.Separator class="separator" />
+          {@render actions?.()}
           <DropdownMenu.Item class="item" onSelect={() => navigator.clipboard.writeText(path)}>
             Copy path
           </DropdownMenu.Item>
@@ -108,20 +124,11 @@
   {/snippet}
 </WindowBar>
 
-<WindowBody
-  {sidebar}
-  id="file:{path}"
-  label={file.kind === 'text' ? base(path) : undefined}
-  bind:element={body}
->
-  {#if file.kind === 'missing'}
-    <Blank>
-      This file is not in the worktree. It may have been moved or deleted, or not written yet.
-    </Blank>
-  {:else if file.kind === 'unknown'}
-    <Blank>This file's contents are not in the sample data.</Blank>
+<WindowBody {sidebar} id="file:{path}" label={file ? base(path) : undefined} bind:element={body}>
+  {#if !file}
+    <Blank>{instead}</Blank>
   {:else if view === 'rendered'}
-    <Prose lines={file.lines} {path} onfile={open} />
+    <Prose text={file.lines.join('\n')} {path} onfile={open} />
   {:else}
     <Source lines={file.lines} first={file.first} {path} edits={file.edits} {wrap} />
     {#if file.excerpt}<p>An excerpt. The rest of the file is not in the sample data.</p>{/if}

@@ -2,11 +2,13 @@
   import { untrack } from 'svelte'
   import { sum } from '../../state/branch.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
-  import type { SidebarSize } from '../../state/sidebar.svelte'
+  import { isFile, pathOf, type SidebarSize } from '../../state/sidebar.svelte'
   import { many } from '../../state/status'
   import Blank from './Blank.svelte'
   import Branch from './Branch.svelte'
   import LiveChanges from './LiveChanges.svelte'
+  import LiveFiles from './LiveFiles.svelte'
+  import LiveFileWindow from './LiveFileWindow.svelte'
   import Sidebar from './Sidebar.svelte'
   import type { Offer } from './windows'
 
@@ -31,6 +33,7 @@
   const isGone = $derived(session.worktree.condition !== 'ready')
   const offers = $derived.by((): Offer[] => [
     { id: 'changes', about: branch.all.length ? sum(branch.all) : 'none yet' },
+    { id: 'files', about: '' },
     { id: 'branch', about: branch.commits.length ? many(branch.commits.length, 'commit') : '' }
   ])
 </script>
@@ -39,6 +42,8 @@
   {#snippet view(id)}
     {#if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
     {:else if isGone}<Blank>The worktree cannot be used. The chat says why.</Blank>
+    {:else if isFile(id)}<LiveFileWindow {session} path={pathOf(id)} />
+    {:else if id === 'files'}<LiveFiles {session} />
     {:else if !branch.known}<Blank>{branch.unreadable || 'Loading…'}</Blank>
     {:else if id === 'branch'}<Branch {branch} sidebar={session.sidebar} git={branch} />
     {:else}<LiveChanges {session} />{/if}

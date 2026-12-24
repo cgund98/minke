@@ -3,10 +3,14 @@ import type { FilePlace } from './file-links'
 
 export type ToolId =
   'changes' | 'files' | 'branch' | 'activity' | 'terminal' | 'review' | 'environment'
-/** A window in the sidebar. Each open file is one of its own. */
-export type WindowId = ToolId | `file:${string}` | AttachmentWindow
+/** A window in the sidebar. Each open file and each terminal is one of its own. */
+export type WindowId =
+  Exclude<ToolId, 'terminal'> | `file:${string}` | AttachmentWindow | TerminalWindow
 /** The ID of a file that was sent, and its name, so that its tab has one before it is read. */
 type AttachmentWindow = `attachment:${string}/${string}`
+
+/** The number of a terminal, which people see, and its ID. */
+export type TerminalWindow = `terminal:${number}/${string}`
 
 export const isFile = (id: WindowId): id is `file:${string}` => id.startsWith('file:')
 export const pathOf = (id: `file:${string}`): string => id.slice('file:'.length)
@@ -17,6 +21,14 @@ export const attachmentWindow = ({ id, name }: { id: string; name: string }): At
 export function attachmentOf(id: AttachmentWindow): { id: string; name: string } {
   const at = id.indexOf('/')
   return { id: id.slice('attachment:'.length, at), name: id.slice(at + 1) }
+}
+
+export const isTerminal = (id: WindowId): id is TerminalWindow => id.startsWith('terminal:')
+export const terminalWindow = ({ id, number }: { id: string; number: number }): TerminalWindow =>
+  `terminal:${number}/${id}`
+export function terminalOf(window: TerminalWindow): { id: string; number: number } {
+  const at = window.indexOf('/')
+  return { id: window.slice(at + 1), number: Number(window.slice('terminal:'.length, at)) }
 }
 
 /** The name in `toggled` of a folder in Files. */
@@ -78,11 +90,22 @@ export class Sidebar {
   toggled = new SvelteSet<string>()
   /** Markdown files that show their source. */
   sources = new SvelteSet<string>()
+  /** A terminal that takes the keyboard as soon as it can. */
+  entering = $state.raw<TerminalWindow>()
   /** Which arrow has just brought a picture, 0 for the previous one. Nothing on screen reads it. */
   stepped?: 0 | 1
   /** How far each window is scrolled. Nothing on screen reads it. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
   readonly scrolled = new Map<string, number>()
+
+  readonly #onclose?: (id: WindowId) => void
+
+  /** `onclose` hears of windows that the person closes, and not of those that move. */
+  constructor(onclose?: (id: WindowId) => void) {
+    this.#onclose = onclose
+  }
+
+  readonly terminals = $derived([...this.top.tabs, ...this.bottom.tabs].filter(isTerminal))
 
   paneOf(id: WindowId): Pane | undefined {
     return [this.top, this.bottom].find((pane) => pane.tabs.includes(id))
@@ -99,6 +122,20 @@ export class Sidebar {
     if (place.tabs.includes(id)) place.active = id
     else place.add(id)
     this.open = true
+  }
+
+  /** Opens what was chosen from a list, and returns its window. A terminal is a new one each time. */
+  showTool(tool: ToolId, pane = this.top): WindowId {
+    if (tool !== 'terminal') {
+      this.show(tool, pane)
+      return tool
+    }
+    const taken = this.terminals.map((window) => terminalOf(window).number)
+    let number = 1
+    while (taken.includes(number)) number++
+    const id = terminalWindow({ id: crypto.randomUUID(), number })
+    this.show(id, pane)
+    return id
   }
 
   /** Opens Changes at a file. */
@@ -118,6 +155,7 @@ export class Sidebar {
   close(id: WindowId): void {
     this.paneOf(id)?.drop(id)
     this.#settle()
+    this.#onclose?.(id)
   }
 
   /** Shows a window in the place of another. If it is open elsewhere, it moves. */

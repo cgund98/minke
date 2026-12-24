@@ -9,6 +9,7 @@
     "allow-api",
     "allow-choose-folder",
     "allow-open",
-    "allow-open-in-browser"
+    "allow-open-in-browser",
+    "allow-quit"
   ]
 }

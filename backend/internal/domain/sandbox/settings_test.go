@@ -63,6 +63,40 @@ func TestChangedSettingsWaitForARunningProgram(t *testing.T) {
 	})
 }
 
+func TestChangedSettingsDoNotWaitForAShell(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld()
+		agentEnds, shellEnds := make(chan struct{}), make(chan struct{})
+		w.runtime.exit = func(command string) (string, int, <-chan struct{}) {
+			if command == "shell" {
+				return "", 0, shellEnds
+			}
+			return "", 0, agentEnds
+		}
+		service := w.start(t)
+		require.NoError(t, service.Create(t.Context(), "s"))
+		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+		shell, err := service.StartProcess(t.Context(), "s", "shell", Command{Terminal: &TerminalSize{Columns: 80, Rows: 24}})
+		require.NoError(t, err)
+		agent, err := service.StartProcess(t.Context(), "s", "agent", Command{Args: []string{"claude"}})
+		require.NoError(t, err)
+
+		w.configure(func(w *world) { w.spec.Image = "app:2" })
+		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+		assert.Equal(t, 1, w.runtime.refs()[0].Generation, "the agent goes on")
+		assert.False(t, shell.SandboxStopped())
+
+		close(agentEnds)
+		<-agent.Done()
+		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
+		assert.Equal(t, 2, w.runtime.refs()[0].Generation, "the shell does not hold it back")
+		assert.True(t, shell.SandboxStopped(), "a program in the new one does not count")
+		close(shellEnds)
+		<-shell.Done()
+		service.Close(t.Context())
+	})
+}
+
 func TestUnreadableSettingsStopAStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()

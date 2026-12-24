@@ -19,6 +19,29 @@ The shell and the API speak one JSON object per line over stdin and stdout.
 
 The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar.rs`. `frontend/e2e/shell.ts` imitates the second.
 
+## Quitting
+
+Quitting [stops the agents](agent-runner.md#shutdown) and ends the [shells](terminal.md). So the window asks first when that would cut something off, and names the sessions.
+
+1. Closing the window or choosing Quit makes the shell emit `quit-requested`. Nothing closes yet.
+2. The UI asks `GET /api/v1/running`. If nothing runs, it calls the command `quit`.
+3. Otherwise it asks the person, and then calls `quit` or `stay`.
+
+| Counts | Does not count |
+| --- | --- |
+| An agent with a turn or a background task under way, also while it waits for an answer, or after a failed turn | An agent that is idle, or whose last turn failed with nothing left running |
+| A sandbox or agent that is being started or set up, whoever asked for it | |
+| A shell that runs a command, such as a server or `vim` | A shell at its prompt, with jobs in the background or suspended |
+| A shell that does not answer within a second | |
+
+Jobs in the background are left out because some setups of `zsh` always have one.
+
+**Quitting does not depend on a healthy window:**
+
+- The UI does not ask when the API has stopped, or does not answer within 2 seconds.
+- A second request, while the question of the first is open, quits at once. That covers a page that hangs.
+- **Quit in the Dock, logging out, and `SIGTERM` do not ask.** macOS does not let Tauri hold those back. The same is true of the system's Quit command, so the menu has one of Minke's own, in `frontend/src-tauri/src/quitting.rs`.
+
 ## Files and programs
 
 | Flag | Variable | Meaning |
@@ -49,5 +72,6 @@ The token is never logged or stored. A refusal is a [problem](problems.md), like
 
 - `backend/internal/sidecar/sidecar_test.go` and the tests in `sidecar.rs` cover each end of the protocol.
 - `backend/internal/presentation/httpapi/guard_test.go` covers every rule. `backend/tests/api/access_test.go` shows the guard is in front of the real routes, and `lifecycle_test.go` beside it covers stopping.
+- `backend/tests/api/running_test.go` covers what counts as running, and `frontend/e2e/quit.spec.ts` the question.
 - `frontend/e2e/startup.spec.ts` covers what the user sees when the API starts, fails, and crashes.
 - Not automated: the real shell and API together. See [the manual checks](../guides/testing.md#the-tauri-shell).

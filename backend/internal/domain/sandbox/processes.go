@@ -31,7 +31,7 @@ type Processes struct {
 
 type openSandbox struct {
 	boot     string
-	running  int              // Programs, also those being started. Guarded by Processes.mu.
+	running  int              // Programs that settings wait for, also those being started. Guarded by Processes.mu.
 	starting sync.WaitGroup   // Add only under Processes.mu, while it is in the map.
 	ports    map[int]HostPort // By the number inside. Guarded by Processes.mu.
 }
@@ -81,7 +81,8 @@ func (p *Processes) dropPorts(ref Ref) {
 	closePorts(ports)
 }
 
-// busy says whether a program runs that somebody has started.
+// busy says whether a program runs that changed settings have to wait for. Those with a
+// terminal do not count: a shell that somebody forgot would hold the settings back forever.
 func (p *Processes) busy(ref Ref) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -118,12 +119,17 @@ func (p *Processes) start(ctx context.Context, ref Ref, id ProcessID, command Co
 	// In the same critical section as the check, so close either refuses this
 	// program or waits for it.
 	known.starting.Add(1)
-	known.running++
+	counted := 1
+	if command.Terminal != nil {
+		counted = 0
+		command.Env = append(slices.Clip(command.Env), "TERM=xterm-256color", "COLORTERM=truecolor")
+	}
+	known.running += counted
 	p.mu.Unlock()
 	ended := func() {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		known.running--
+		known.running -= counted
 	}
 	defer known.starting.Done()
 
@@ -137,7 +143,7 @@ func (p *Processes) start(ctx context.Context, ref Ref, id ProcessID, command Co
 		ended()
 		return nil, err
 	}
-	process := &Process{Stream: stream, runtime: p.runtime, ref: ref, id: id, done: make(chan struct{})}
+	process := &Process{Stream: stream, processes: p, sandbox: known, ref: ref, id: id, done: make(chan struct{})}
 	go func() { // Ends with the program, which every Stop ends.
 		process.exitCode, process.exitErr = stream.Wait()
 		ended()
@@ -149,9 +155,10 @@ func (p *Processes) start(ctx context.Context, ref Ref, id ProcessID, command Co
 // Process is a program that runs in a sandbox.
 type Process struct {
 	Stream
-	runtime Runtime
-	ref     Ref
-	id      ProcessID
+	processes *Processes
+	sandbox   *openSandbox
+	ref       Ref
+	id        ProcessID
 
 	done     chan struct{} // Closed once the two fields below are set.
 	exitCode int
@@ -169,5 +176,13 @@ func (p *Process) Wait() (int, error) {
 
 // Kill ends the program and everything it started, by force after grace.
 func (p *Process) Kill(ctx context.Context, grace time.Duration) error {
-	return p.runtime.KillProcesses(ctx, p.ref, p.id, grace)
+	return p.processes.runtime.KillProcesses(ctx, p.ref, p.id, grace)
+}
+
+// SandboxStopped says whether the run of the sandbox in which it started is over, or
+// about to be.
+func (p *Process) SandboxStopped() bool {
+	p.processes.mu.Lock()
+	defer p.processes.mu.Unlock()
+	return p.processes.open[p.ref] != p.sandbox
 }

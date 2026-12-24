@@ -58,6 +58,8 @@ The price is that an event can be lost, in a full queue or between two connectio
 
 Each client hears of every session, not only of the one it shows. The list of sessions has to show that another one needs an answer, and one connection has to be enough for that. The details are in [Events](../reference/events.md).
 
+**A terminal on screen is the exception, with a stream of its own.** Its output is a lot, concerns one window, and has to wait for that window instead of being dropped. At most two are on screen, so the browser's few connections suffice. The details are in [Terminal](../reference/terminal.md).
+
 ## Rejected alternatives
 
 - **Worktrees in a folder of Minke's own,** such as `~/minke`. Inside the project they are where people look for them, on the same disk, and go away with it. The price is that Git must be told to ignore them.
@@ -71,6 +73,7 @@ Each client hears of every session, not only of the one it shows. The list of se
 - **Business logic in Rust,** as robi does. The Go API can run, and be tested, without a window.
 - **Tauri commands and events for product data.** A browser and the tests could not use the same path.
 - **A stream per feature.** Browsers allow only a few connections to one server at a time.
+- **WebSockets for the terminals.** They need a library, and their own rules for the token, for errors, and for the end of the API. A key takes 1 to 2 ms through a request, which nobody notices.
 - **A stream for the chat that is open.** It would send less, but take a second connection, and a third path for the state of the other sessions.
 - **Watching the disk for open files.** It needs a watcher for each worktree, with limits that differ between systems. Reading at most two small files every 2 seconds is cheaper to get right.
 - **`ETag` for unchanged files.** The window calls from another origin, so it would take exceptions for two headers, and the browser's cache would have a say. A version in the query does the same.

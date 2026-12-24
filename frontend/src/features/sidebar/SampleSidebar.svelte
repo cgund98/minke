@@ -1,6 +1,6 @@
 <script lang="ts">
   import { sum } from '../../state/branch.svelte'
-  import { isFile, pathOf, type SidebarSize } from '../../state/sidebar.svelte'
+  import { isFile, isTerminal, pathOf, type SidebarSize } from '../../state/sidebar.svelte'
   import { feedback, many } from '../../state/status'
   import type { SampleSession } from '../../state/types'
   import type { SampleWorkspace } from '../../mock/workspace.svelte'
@@ -11,8 +11,8 @@
   import SampleChanges from './SampleChanges.svelte'
   import SampleFiles from './SampleFiles.svelte'
   import SampleFileWindow from './SampleFileWindow.svelte'
+  import SampleTerminal from './SampleTerminal.svelte'
   import Sidebar from './Sidebar.svelte'
-  import Terminal from './Terminal.svelte'
   import type { Offer } from './windows'
 
   interface Props {
@@ -62,7 +62,7 @@
       <Branch branch={session.branch} sidebar={session.sidebar} git={workspace.gitOf(session)} />
     {:else if id === 'activity'}
       <ActivityWindow {activity} {size} onfile={(place) => session.sidebar.showFile(place)} />
-    {:else if id === 'terminal'}<Terminal {session} />
+    {:else if isTerminal(id)}<SampleTerminal {session} {id} />
     {:else if id === 'review'}
       <CodeReview
         branch={session.branch}

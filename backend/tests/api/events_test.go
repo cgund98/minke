@@ -22,9 +22,15 @@ const eventsPath = "/api/v1/events/stream"
 // so everything published after that must arrive.
 func (s *server) openEvents(t *testing.T) *bufio.Reader {
 	t.Helper()
+	return s.openStream(t, eventsPath)
+}
+
+// openStream opens a stream of server-sent events.
+func (s *server) openStream(t *testing.T, path string) *bufio.Reader {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	t.Cleanup(cancel)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+s.addr+eventsPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+s.addr+path, nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", "Bearer "+token)
 	res, err := http.DefaultClient.Do(req)

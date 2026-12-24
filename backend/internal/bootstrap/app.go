@@ -34,6 +34,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/domain/terminal"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 )
@@ -116,6 +117,8 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Repository: sessionRepository, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
 		Worktrees: worktrees, Attachments: attachedFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
 	})
+	terminals := terminal.NewService(sessions, terminal.NewSandboxes(engine))
+	sessions.WhenDeleted(terminals.Forget)
 	attachments := attachment.NewService(sessions, attachedFiles, logger)
 	chats := chat.NewService(chat.Options{
 		Supervisors:  supervisors,
@@ -141,6 +144,8 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 			Branches:       branches,
 			Reviews:        reviews,
 			SandboxConfigs: sandboxconfig.NewService(configs, projectRepository),
+			Sandboxes:      engine,
+			Terminals:      terminals,
 			Files:          worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
 		},
 		database: database, worktrees: worktrees, sandboxes: engine, supervisors: supervisors,
@@ -186,6 +191,7 @@ const agentsCloseTimeout = 3 * time.Second
 // give up what they are doing. It takes about 5 seconds at most.
 func (a *App) Close(ctx context.Context) error {
 	a.closing.Do(func() {
+		a.Terminals.Refuse()
 		var files sync.WaitGroup
 		files.Go(func() {
 			a.Reviews.Close()
@@ -196,7 +202,8 @@ func (a *App) Close(ctx context.Context) error {
 		agentsCtx, cancel := context.WithTimeout(ctx, agentsCloseTimeout)
 		agentsErr := a.supervisors.Close(agentsCtx)
 		cancel()
-		a.sandboxes.Close(ctx)
+		a.sandboxes.Close(ctx) // Ends the shells.
+		a.Terminals.Shutdown()
 		files.Wait()
 		a.closeErr = errors.Join(agentsErr, a.database.Close())
 	})

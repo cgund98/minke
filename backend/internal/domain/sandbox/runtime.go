@@ -168,10 +168,25 @@ type ProcessID string
 
 // Command is a program to run.
 type Command struct {
+	// Args may be empty with a Terminal. Then it is the sandbox's interactive shell, which
+	// starts in the sandbox's Dir if its own is gone.
 	Args []string
 	Env  []string // Added to the sandbox's.
 	Dir  string   // Empty: the sandbox's.
+	// Terminal gives the program a terminal of this size. All that it writes is then in
+	// Stdout, and Stderr is empty. Closing Stdin does nothing: a terminal has no end.
+	Terminal *TerminalSize
 }
+
+// TerminalSize is in characters.
+type TerminalSize struct{ Columns, Rows uint16 }
+
+// ErrNoTerminal means that a program was started without one.
+var ErrNoTerminal = errors.New("sandbox: the program has no terminal")
+
+// ErrInputNotRead means that a program with a terminal does not read what is typed, and that
+// there is no more room for it. The rest is dropped.
+var ErrInputNotRead = errors.New("the program does not read what is typed, so the rest was dropped")
 
 // Stream is a running program. Both outputs have to be read, or it blocks.
 type Stream interface {
@@ -183,4 +198,11 @@ type Stream interface {
 	Wait() (exitCode int, err error)
 	// Close lets go of the outputs. It does not end the program.
 	Close() error
+	// Resize changes the size of the program's terminal, or returns ErrNoTerminal.
+	Resize(ctx context.Context, size TerminalSize) error
+	// Folder is where the program itself is now, not what it has started.
+	Folder(ctx context.Context) (string, error)
+	// RunsCommand says whether something else than the program, a shell, has its terminal:
+	// a command that it runs, and not one in the background or suspended.
+	RunsCommand(ctx context.Context) (bool, error)
 }

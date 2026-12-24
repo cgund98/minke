@@ -27,6 +27,18 @@ export async function openEvents(
 export async function* readEvents(
   body: ReadableStream<Uint8Array>
 ): AsyncGenerator<ApiEvent, void> {
+  for await (const { data } of readFrames(body)) yield JSON.parse(data) as ApiEvent
+}
+
+/** A server-sent event, as it was sent. */
+interface Frame {
+  /** Its name, if it has one. */
+  event: string
+  data: string
+}
+
+/** Reads any stream of server-sent events of the API. Each has its data on one line. */
+export async function* readFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<Frame, void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let text = ''
@@ -38,9 +50,12 @@ export async function* readEvents(
       const frames = text.split('\n\n')
       text = frames.pop()! // Not complete yet.
       for (const frame of frames) {
-        const data = frame.split('\n').find((line) => line.startsWith('data:'))
+        const lines = frame.split('\n')
+        const valueOf = (field: string) =>
+          lines.find((line) => line.startsWith(field))?.slice(field.length)
+        const data = valueOf('data:')
         // The others are comments, which only keep the connection open.
-        if (data) yield JSON.parse(data.slice('data:'.length)) as ApiEvent
+        if (data) yield { event: valueOf('event:')?.trim() ?? '', data }
       }
     }
   } finally {

@@ -122,13 +122,13 @@ test('arranges windows from the keyboard, and each session keeps its own', async
   await openWindow(page, 'Terminal')
 
   await page.keyboard.press('Alt+ArrowLeft')
-  await expect(page.getByRole('tab')).toHaveText(['Changes', 'Terminal', 'Files'])
+  await expect(page.getByRole('tab')).toHaveText(['Changes', 'Terminal 1', 'Files'])
   await page.keyboard.press('Home')
   await expect(page.getByRole('tab', { name: 'Changes' })).toBeFocused()
   await page.keyboard.press('Delete')
-  await expect(page.getByRole('tab')).toHaveText(['Terminal', 'Files'])
+  await expect(page.getByRole('tab')).toHaveText(['Terminal 1', 'Files'])
 
-  await sidebar(page).getByRole('button', { name: 'Move Terminal below' }).click()
+  await sidebar(page).getByRole('button', { name: 'Move Terminal 1 below' }).click()
   const below = page.getByRole('tablist', { name: 'Windows below' })
   await expect(below.getByRole('tab', { name: 'Terminal' })).toBeFocused()
 

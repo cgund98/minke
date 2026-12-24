@@ -14,6 +14,13 @@ func TestParseStat(t *testing.T) {
 	p, err := parseStat("12 (a) (b c) S 3 7 7" + rest)
 	require.NoError(t, err)
 	assert.Equal(t, process{pid: 12, parent: 3, group: 7, started: "4711"}, p)
+	p, err = parseStat("12 (bash) S 3 7 7 34816" + rest[2:])
+	require.NoError(t, err)
+	assert.True(t, p.hasTerminal)
+	assert.True(t, p.runsCommand())
+	p, err = parseStat("12 (bash) S 3 7 7 34816 7" + rest[4:])
+	require.NoError(t, err)
+	assert.False(t, p.runsCommand())
 	_, err = parseStat("12 (sh) Z 3 7 7" + rest)
 	require.ErrorIs(t, err, errEnded)
 	_, err = parseStat("12 (sh")
@@ -41,6 +48,17 @@ func TestBelongingFindsWhatAProgramStarted(t *testing.T) {
 		"also once nothing leads to it any more")
 	assert.Empty(t, belonging([]process{{pid: 13, parent: 1, group: 13, started: "later"}}, "x", known), "another process with its number")
 	assert.Equal(t, []int{10, 11, 12, 13, 20}, pids(belonging(all, "", known)))
+}
+
+func TestProgramItself(t *testing.T) {
+	all := []process{{pid: 1}, {pid: 12, parent: 10, mark: "x"}, {pid: 9, mark: "y"}, {pid: 10, mark: "x"}, {pid: 13, parent: 1, mark: "x"}}
+	p, found := programItself(all, "x")
+	assert.True(t, found)
+	assert.Equal(t, 10, p.pid, "not what it started")
+	_, found = programItself(all, "z")
+	assert.False(t, found)
+	_, found = programItself(all, "")
+	assert.False(t, found)
 }
 
 func TestPrepare(t *testing.T) {

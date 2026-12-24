@@ -31,7 +31,10 @@ type stream struct {
 	connection     client.HijackedResponse
 	stdout, stderr *io.PipeReader
 	ended          chan struct{} // No more output comes.
-	close          sync.Once
+	terminal       bool
+	// askGuest has minke-guest find something out about the program. Nil without a terminal.
+	askGuest func(ctx context.Context, question string) (string, error)
+	close    sync.Once
 }
 
 func newStream(api *client.Client, id string, connection client.HijackedResponse) *stream {
@@ -47,9 +50,15 @@ func newStream(api *client.Client, id string, connection client.HijackedResponse
 	return s
 }
 
-func (s *stream) Stdin() io.WriteCloser { return stdin{s.connection} }
-func (s *stream) Stdout() io.Reader     { return s.stdout }
-func (s *stream) Stderr() io.Reader     { return s.stderr }
+func (s *stream) Stdout() io.Reader { return s.stdout }
+func (s *stream) Stderr() io.Reader { return s.stderr }
+
+func (s *stream) Stdin() io.WriteCloser {
+	if s.terminal {
+		return terminalInput{stdin{s.connection}}
+	}
+	return stdin{s.connection}
+}
 
 func (s *stream) Close() error {
 	s.close.Do(func() {

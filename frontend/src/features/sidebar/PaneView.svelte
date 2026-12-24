@@ -5,6 +5,7 @@
   import IconButton from '../../components/ui/IconButton.svelte'
   import {
     isFile,
+    isTerminal,
     pathOf,
     type Pane,
     type Sidebar,
@@ -47,7 +48,10 @@
     controls
   }: Props = $props()
 
-  const closed = $derived(offers.filter(({ id }) => !pane.tabs.includes(id)))
+  const closed = $derived(
+    // Of terminals there can be several.
+    offers.filter(({ id }) => id === 'terminal' || !pane.tabs.includes(id))
+  )
 
   let strip = $state<HTMLElement>()
   let width = $state(0)
@@ -66,9 +70,12 @@
         ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
   })
 
-  function open(id: WindowId) {
-    sidebar.show(id, pane)
+  /** Chosen in the menu, which keeps the focus until it has closed. */
+  let chosen: WindowId | undefined
+
+  function enter(id: WindowId) {
     void focusTab(id)
+    if (isTerminal(id)) sidebar.entering = id
   }
 
   function close(id: WindowId) {
@@ -143,6 +150,10 @@
                     id={tabId(id)}
                     title={isFile(id) ? pathOf(id) : titleOf(id)}
                     onkeydown={(event) => onkeydown(event, id)}
+                    onclick={(event) => {
+                      // Not from the keyboard, which goes on along the tabs.
+                      if (event.detail && isTerminal(id)) sidebar.entering = id
+                    }}
                   >
                     {#snippet child({ props })}
                       <button {...props} class="name" aria-label={titleOf(id)}>
@@ -187,12 +198,17 @@
               sideOffset={4}
               collisionPadding={8}
               onCloseAutoFocus={(event) => {
-                // An opened window has the focus.
-                if (document.activeElement?.role === 'tab') event.preventDefault()
+                if (!chosen) return
+                event.preventDefault()
+                enter(chosen)
+                chosen = undefined
               }}
             >
               {#each closed as { id } (id)}
-                <DropdownMenu.Item class="item" onSelect={() => open(id)}>
+                <DropdownMenu.Item
+                  class="item"
+                  onSelect={() => (chosen = sidebar.showTool(id, pane))}
+                >
                   <Icon name={iconOf(id)} /><span>{titleOf(id)}</span>
                 </DropdownMenu.Item>
               {/each}
@@ -221,7 +237,7 @@
         </Tabs.Content>
       {/key}
     {:else}
-      <Launcher {offers} onopen={open} />
+      <Launcher {offers} onopen={(id) => enter(sidebar.showTool(id, pane))} />
     {/if}
   </div>
 </Tabs.Root>

@@ -36,6 +36,7 @@ Use the names, never a value, and look at a change in Fog and Countershade too: 
 | Changes | `--add`, `--del` |
 | Problems | `--error` for text, `--danger` and `--danger-text` for a button that destroys something |
 | Focus, and code | `--accent`, `--code` |
+| What programs color in a terminal | The 16 `--ansi-*` tokens: one set for the dark palettes, one for Fog and Countershade |
 
 Amber is only for a session that waits for the person. Never use it for a warning or decoration.
 
@@ -149,11 +150,11 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 | Activity | Every [tool call](#tool-calls) in the session, one in full at a time |
 | Files | The worktree as a tree. A [file](files.md) opens in a window of its own and follows the disk. In the sample data, marks show where it changed. Pictures have Fit and Full size, and arrows to the others in the chat. Attached files have windows too |
 | Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
-| Terminal | A shell in the sandbox |
+| Terminal | A [shell](terminal.md) in the sandbox, with links to the servers there |
 | Code review | Checks, reviews, and comments to pick and send to Claude. The host's page is one button away |
 | Environment | Whether the sandbox runs, where the worktree is, its servers, and facts that fold |
 
-- A window is open at most once. Opening it again brings it to the front.
+- A window is open at most once, and opening it again brings it to the front. Terminals are the exception: each time opens another.
 - Tabs can be dragged to a new place, or to the lower half to split the sidebar in two.
 - A step that needs a message opens Branch from the strip, with what to do next focused: Commit, Create review, and the first push of several commits. Push, Force push, Bring it in, and Ask Claude to fix happen at once.
 - Branch says what a push does to origin before its button is pressed. One row is open at a time.
@@ -162,6 +163,8 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 - **Say "code review", not "pull request".** The host's own name appears only where a button leads there. A new action must not merge.
 - A window starts with a 36px bar that names what it shows. Its actions sit in that bar or in one at the bottom.
 - On a tab, the arrow keys move between tabs, Alt with an arrow key moves the tab, and Delete closes it.
+- Tab belongs to the shell in a terminal. Ctrl+Shift+Tab leaves it for its tab.
+- Closing a terminal's tab ends its shell, without a question.
 - Closing the last tab closes the sidebar. Opened again, it offers every window.
 
 ## Tool calls

@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"crypto/rand"
+	"slices"
 	"sync"
 	"time"
 
@@ -20,6 +21,7 @@ type SessionSummary struct {
 	Hold            HoldReason
 	WaitingMessages int
 	OpenRequests    int         // What the agent has asked and nobody has answered.
+	BackgroundTasks int         // What goes on after a turn, also one that failed.
 	Problem         ProblemKind // Why the last turn failed. Empty: it did not.
 	Retrying        bool        // The agent tries a failed request again by itself.
 }
@@ -52,6 +54,22 @@ func NewOverviewService(bus *events.Bus) *OverviewService {
 
 // Overview returns all sessions and app-wide issues. An event tells each change.
 func (s *OverviewService) Overview() ListSnapshot[OverviewRow] { return s.list.Snapshot() }
+
+// WorkingSessions returns the IDs of the sessions whose agent would be cut off now: it has
+// a turn or a background task under way, waits for an answer, or is about to start.
+func (s *OverviewService) WorkingSessions() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := []string{}
+	for id, summary := range s.summaries {
+		busy := summary.Status == StatusWorking || summary.Status == StatusSettingUp
+		if busy || summary.OpenRequests > 0 || summary.BackgroundTasks > 0 {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids
+}
 
 // RetryIssue goes on in spite of an app-wide issue. Messages that wait go out by
 // themselves. It returns the sessions without any, whose turn the issue has cut:

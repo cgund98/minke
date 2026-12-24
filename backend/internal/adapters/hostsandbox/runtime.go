@@ -154,23 +154,53 @@ func (r *Runtime) Exec(ctx context.Context, ref sandbox.Ref, id sandbox.ProcessI
 	if stored.State != sandbox.StateRunning {
 		return nil, sandbox.ErrNotRunning
 	}
-	if len(command.Args) == 0 {
-		return nil, errors.New("host sandbox: no program to run")
-	}
-
 	// Not CommandContext: ctx covers only the start.
-	cmd := exec.Command(command.Args[0], command.Args[1:]...)
+	cmd := &exec.Cmd{}
+	if len(command.Args) > 0 {
+		cmd = exec.Command(command.Args[0], command.Args[1:]...)
+	}
 	cmd.Dir = stored.Spec.Dir
 	if command.Dir != "" {
 		cmd.Dir = command.Dir
+	}
+	if len(command.Args) == 0 {
+		if command.Terminal == nil {
+			return nil, errors.New("host sandbox: no program to run")
+		}
+		useShell(cmd, stored.Spec.Dir)
 	}
 	mark := markOf(ref, id)
 	// Minke's own settings stay out: an agent that works on Minke would open the
 	// files of the Minke that runs it.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "MINKE_") })
+	if command.Terminal != nil {
+		cmd.Env = append(cmd.Env, encoding()...)
+	}
 	cmd.Env = append(cmd.Env, stored.Spec.Env...)
 	cmd.Env = append(cmd.Env, command.Env...)
 	cmd.Env = append(cmd.Env, markVariable+"="+mark)
+	var stream *stream
+	var terminal string
+	if command.Terminal != nil {
+		stream, terminal, err = startInTerminal(cmd, *command.Terminal)
+	} else {
+		stream, err = startWithPipes(cmd)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("start %s: %w", cmd.Path, err)
+	}
+	if err := r.processes.add(ctx, cmd.Process.Pid, mark, terminal); err != nil {
+		// Without a record, a crash could leave it running unseen.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		// First, because macOS does not let it end while its terminal has output to read.
+		err = errors.Join(err, stream.Close())
+		_ = cmd.Wait()
+		return nil, err
+	}
+	return stream, nil
+}
+
+func startWithPipes(cmd *exec.Cmd) (*stream, error) {
 	// A group of its own, so that a signal to the API's group spares it, and so that
 	// what it starts can be found.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -193,17 +223,11 @@ func (r *Runtime) Exec(ctx context.Context, ref sandbox.Ref, id sandbox.ProcessI
 	err = cmd.Start()
 	_ = childStdout.Close()
 	_ = childStderr.Close()
-	stream := &stream{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr}
+	started := &stream{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr}
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("start %s: %w", command.Args[0], err), stdin.Close(), stream.Close())
+		return nil, errors.Join(err, stdin.Close(), started.Close())
 	}
-	if err := r.processes.add(ctx, cmd.Process.Pid, mark); err != nil {
-		// Without a record, a crash could leave it running unseen.
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		_ = cmd.Wait()
-		return nil, errors.Join(err, stream.Close())
-	}
-	return stream, nil
+	return started, nil
 }
 
 // KillProcesses implements sandbox.Runtime.
@@ -279,7 +303,8 @@ func (r *Runtime) Dial(context.Context, sandbox.Ref, int) (sandbox.Connection, e
 type stream struct {
 	cmd            *exec.Cmd
 	stdin          io.WriteCloser
-	stdout, stderr *os.File
+	stdout, stderr io.ReadCloser
+	terminal       *os.File // Nil without one.
 }
 
 func (s *stream) Stdin() io.WriteCloser { return s.stdin }

@@ -48,7 +48,7 @@ The next container that starts Claude has it, without a restart of Minke. All co
 
 ### The image
 
-`cgundlach13/minke-docker-agent` is the default: Debian with `git` and Claude Code, for `arm64` and `amd64`. It is made from `resources/docker/agent.Dockerfile`, and holds no compilers or languages. A project that needs those builds its own image `FROM` it, and names it as its [`image`](sandbox-config.md#the-file).
+`cgundlach13/minke-docker-agent` is the default: Debian with `git`, `curl`, Python, and Claude Code, for `arm64` and `amd64`. It is made from `resources/docker/agent.Dockerfile`, and holds no compilers or other languages. Python can make virtual environments, which bring `pip`. A project that needs more builds its own image `FROM` it, and names it as its [`image`](sandbox-config.md#the-file).
 
 To release a new one, change `CLAUDE_VERSION` in the Dockerfile to a version from Anthropic's stable channel, raise the tag in `resources/docker/compose.yaml` and in `GlobalDefaults`, and run:
 
@@ -72,6 +72,25 @@ It gives a session the same life cycle as a container. What it does do:
 - Stopping the sandbox ends every program in it, with what those started.
 
 It finds a program's descendants by a marker in their environment. One that clears its environment and leaves its process group can escape. One that Minke may not end, such as what `sudo` started, is reported as an error after all others have ended.
+
+macOS hides the marker on its own programs. So one of those that a shell leaves behind, such as a `sleep` started with `disown`, is not found once the shell has ended by itself. If Minke ends the shell, it finds the program through its parent.
+
+## Programs with a terminal
+
+The engine can start a program with a terminal, and without a named program that is an interactive shell. The [terminals](terminal.md) in the sidebar are such shells.
+
+| | Container | Host sandbox |
+| --- | --- | --- |
+| Shell | `bash`, or else `sh`. No login shell, since that replaces the image's `PATH` | The user's `$SHELL` as a login shell, or else `/bin/zsh` on macOS and `/bin/sh` on Linux |
+| Terminal | Docker's | One that Minke opens on this computer |
+
+- **The prompt in a container is only the folder inside the worktree,** such as `src/api $`, and `$` at its top. Other folders show their full path. A `~/.bashrc` in the container is read after that, so a project can have a prompt of its own. On this computer, the prompt is the one of the user's shell.
+- A shell starts in the folder that it is given. If that is gone, it starts in the worktree.
+- All output comes in one stream, and has to be read until the program has ended.
+- The engine can say where a shell is, and whether a command has its terminal.
+- A program with a terminal does not hold back changed settings, as an agent does. The restart that they need ends it.
+- If nothing else says so, a shell on this computer is told that text is UTF-8. An app started from the Finder has no such setting.
+- When Minke ends one, it sends `SIGHUP` as well as `SIGTERM`, which an interactive shell ignores. In the host sandbox, only programs on a terminal that Minke opened get it.
 
 ## Coming up
 
@@ -102,6 +121,7 @@ The folder is the session's [worktree](worktrees.md). Commands wait until it is 
 A program that listens in a container, such as a development server, is reached at an address on this computer. Two sessions can use the same port inside, and the port does not have to be known when the container is made.
 
 - `sandbox/details` finds the ports, and opens one on `127.0.0.1` for each. It closes those whose server has gone. All of them close when the container stops.
+- They are links in the Environment window, and in the bar of each [terminal](terminal.md#development-servers).
 - Each connection runs `minke-guest dial <port>` in the container. So a server that listens only on localhost there, as Vite does, is reached too.
 - The port outside is any free one, and stays the same while Minke runs, if it can. It is never the number inside on purpose: a container could otherwise take the place of a server that programs on this computer expect there.
 - Left out are ports from 32768 on, which programs get when they do not care which, and all after the first 20.
@@ -123,7 +143,7 @@ At the start of the API, and after an outage of the runtime, each sandbox is loo
 ## Verification
 
 - `backend/internal/domain/sandbox/` has tests for the commands, their order, crashes, and outages, with a scripted runtime.
-- `backend/internal/adapters/hostsandbox/` has tests with real processes: descendants, leftovers, damaged files, and the environment.
+- `backend/internal/adapters/hostsandbox/` has tests with real processes: descendants, leftovers, damaged files, the environment, and shells in a terminal.
 - `backend/internal/adapters/hostports/` has tests with real connections.
 - `LiveEnvironment.test.ts` in `frontend/src/features/sidebar/` covers what the window says in each state, and `frontend/e2e/environment.spec.ts` uses it with a host sandbox.
 - `backend/internal/adapters/agentprocess/` has tests for the engine, the runtime, and the database together.

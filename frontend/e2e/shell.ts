@@ -19,7 +19,7 @@ interface Connection {
 /**
  * Stands in for the Tauri shell, which Playwright cannot drive. It runs the real
  * minke-api with the real handshake and token, and answers the page's Tauri
- * calls. It has to behave like src-tauri/src/sidecar.rs: change both together.
+ * calls. It has to behave like src-tauri/src/sidecar.rs and quitting.rs: change them together.
  */
 export class Shell {
   /** Everything the API wrote to stderr, for the report of a failed test. */
@@ -40,6 +40,9 @@ export class Shell {
   readonly opened: unknown[] = []
   /** The pages that were opened in the person's browser. */
   readonly openedPages: string[] = []
+  /** Whether the app has quit. The API goes on, so that a test can still ask it. */
+  hasQuit = false
+  #askedToQuit = false
   #process?: ChildProcess
   #connection: Promise<Connection> = Promise.reject(new Error('not started'))
   #failNextStart = false
@@ -88,6 +91,16 @@ export class Shell {
     await exited
   }
 
+  /** The person closes the window, or chooses Quit. */
+  async requestQuit(): Promise<void> {
+    if (this.#askedToQuit) {
+      this.hasQuit = true
+      return
+    }
+    this.#askedToQuit = true
+    await this.#emit('quit-requested', null)
+  }
+
   start(): void {
     this.#connection = this.#start()
     // The page may ask later. Until then a failure is nobody's.
@@ -133,6 +146,8 @@ export class Shell {
           // Never the person's own, which is signed in.
           MINKE_GH_COMMAND: FAKE_GH,
           MINKE_FAKE_GH: this.gitHubFile,
+          SHELL: '/bin/sh', // The person's own would read their own files.
+          PS1: '$ ',
           DOCKER_HOST: 'unix:///minke-test/none.sock' // No test touches the person's containers.
         }
       }
@@ -194,6 +209,12 @@ export class Shell {
         return {}
       case 'open_in_browser':
         this.openedPages.push((args as { url: string }).url)
+        return {}
+      case 'quit':
+        this.hasQuit = true
+        return {}
+      case 'stay':
+        this.#askedToQuit = false
         return {}
       default:
         return { error: `e2e/shell.ts does not know the command ${command}` }

@@ -16,6 +16,7 @@ const session: Schemas['Session'] = {
   folder: '/work/app/.minke/worktrees/one',
   isolated: false,
   archived: false,
+  terminals: [],
   createdAt: '2026-01-01T00:00:00Z',
   worktree: { condition: 'ready' }
 }

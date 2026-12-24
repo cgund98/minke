@@ -12,19 +12,21 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/codereview"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/domain/terminal"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/problems"
 )
 
 // Controller answers requests about sessions.
 type Controller struct {
-	sessions *session.Service
-	reviews  *codereview.Service
+	sessions  *session.Service
+	reviews   *codereview.Service
+	terminals *terminal.Service
 }
 
 // NewController returns a Controller.
-func NewController(sessions *session.Service, reviews *codereview.Service) *Controller {
-	return &Controller{sessions: sessions, reviews: reviews}
+func NewController(sessions *session.Service, reviews *codereview.Service, terminals *terminal.Service) *Controller {
+	return &Controller{sessions: sessions, reviews: reviews, terminals: terminals}
 }
 
 // RegisterRoutes registers the routes.
@@ -122,11 +124,16 @@ func (c *Controller) Control(ctx context.Context, in *apiv1.SandboxInput) (*apiv
 }
 
 func (c *Controller) toSession(s session.Listed) apiv1.Session {
+	terminals := []apiv1.SessionTerminal{}
+	for _, t := range c.terminals.List(s.ID) {
+		terminals = append(terminals, apiv1.SessionTerminal(t))
+	}
 	return apiv1.Session{
 		ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Folder: s.Folder(), Archived: s.Archived, CreatedAt: s.CreatedAt,
 		Branch: s.Worktree.Branch, BaseBranch: s.Worktree.BaseBranch, Worktree: ToWorktreeStatus(s.Overview),
 		Isolated:   s.Isolated,
 		CodeReview: ToCodeReviewSummary(c.reviews.Summary(s.ID)),
+		Terminals:  terminals,
 	}
 }
 

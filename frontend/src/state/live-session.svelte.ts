@@ -12,7 +12,14 @@ import { LiveEnvironment } from './live-environment.svelte'
 import { LiveFile } from './live-file.svelte'
 import { LiveFiles } from './live-files.svelte'
 import { errorOf, worktreeError } from './session-error'
-import { Sidebar } from './sidebar.svelte'
+import { LiveTerminal } from './live-terminal.svelte'
+import {
+  isTerminal,
+  Sidebar,
+  terminalOf,
+  terminalWindow,
+  type TerminalWindow
+} from './sidebar.svelte'
 import { applyChange, mergeRows, type LiveList } from './live-list'
 import type { ModelChoice, Session } from './types'
 
@@ -40,7 +47,9 @@ export class LiveSession implements Session {
         })
       )
   })
-  readonly sidebar = new Sidebar()
+  readonly sidebar = new Sidebar((id) => {
+    if (isTerminal(id)) void this.#closeTerminal(id)
+  })
   readonly branch: LiveBranch
   readonly environment: LiveEnvironment
   readonly activity: Activity
@@ -66,6 +75,9 @@ export class LiveSession implements Session {
   /** The files that have a window. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each file is reactive itself
   readonly #openFiles = new Map<string, LiveFile>()
+  /** The terminals that have a window. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each terminal is reactive itself
+  readonly #terminals = new Map<string, LiveTerminal>()
   /** A message that may have arrived although sending it failed. */
   #unsure?: { id: string; content: string }
   readonly #host: Host
@@ -117,6 +129,17 @@ export class LiveSession implements Session {
       },
       this.sidebar
     )
+    this.#restoreTerminals()
+  }
+
+  /** Shells that run without a tab would go on unseen, so after a reload each gets its own back. */
+  #restoreTerminals(): void {
+    if (!this.info.terminals.length) return
+    const windows = this.info.terminals.map(terminalWindow)
+    for (const { id } of this.info.terminals) this.#terminals.set(id, this.#newTerminal(id, true))
+    this.sidebar.top.tabs = windows
+    this.sidebar.top.active = windows[0]
+    this.sidebar.open = true
   }
 
   readonly project = $derived.by(() => this.#host.projectName(this.info.projectId))
@@ -455,6 +478,37 @@ export class LiveSession implements Session {
     )
     this.#openFiles.set(path, file)
     return file
+  }
+
+  terminal(window: TerminalWindow): LiveTerminal {
+    const { id } = terminalOf(window)
+    const known = this.#terminals.get(id)
+    if (known) return known
+    const terminal = untrack(() => this.#newTerminal(id))
+    this.#terminals.set(id, terminal)
+    return terminal
+  }
+
+  #newTerminal(id: string, opened = false): LiveTerminal {
+    const host = this.#host
+    return new LiveTerminal(
+      id,
+      {
+        sessionId: this.id,
+        get client() {
+          return host.client
+        }
+      },
+      opened
+    )
+  }
+
+  async #closeTerminal(window: TerminalWindow): Promise<void> {
+    const { id } = terminalOf(window)
+    const terminal = this.#terminals.get(id)
+    this.#terminals.delete(id)
+    const problem = await terminal?.close()
+    if (problem) this.problem = `A terminal could not be closed. ${problem}`
   }
 
   /**

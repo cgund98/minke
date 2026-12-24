@@ -55,6 +55,7 @@ beforeEach(async () => {
       folder: '/work/app/one',
       isolated: true,
       archived: false,
+      terminals: [],
       createdAt: AT,
       branch: 'one',
       baseBranch: 'main',

@@ -18,6 +18,13 @@ type Session struct {
 	Worktree   WorktreeStatus     `json:"worktree"`
 	CodeReview *CodeReviewSummary `json:"codeReview,omitempty" doc:"Missing when none is known"`
 	Isolated   bool               `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
+	Terminals  []SessionTerminal  `json:"terminals" nullable:"false" doc:"Those that are open, by number"`
+}
+
+// SessionTerminal is a terminal of a session.
+type SessionTerminal struct {
+	ID     string `json:"id"`
+	Number int    `json:"number" doc:"For people"`
 }
 
 // WorktreeStatus is whether a session's worktree can be used, and what it holds.

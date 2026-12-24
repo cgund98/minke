@@ -36,6 +36,7 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | `picture/` | Which files are [pictures](attachments.md#images), and how large |
 | `sandbox/` | The [sandbox engine](sandbox.md) |
 | `sandbox/config/` | How each project [wants its sandboxes](sandbox-config.md) |
+| `terminal/` | The shells in the [terminals](terminal.md) |
 | `chat/` | What people do in the chats with the [agents](agent-runner.md) |
 | `agent/` | The [agent runner](agent-runner.md) |
 | `db/` | [Transactions](storage.md#transactions), for services that change several things at once |
@@ -62,7 +63,7 @@ The domain has a folder per area, which also defines that area's events, and `ev
 | --- | --- |
 | `frontend/src/app/` | The window itself |
 | `frontend/src/api/` | Typed HTTP |
-| `frontend/src/features/` | Product UI, one folder per area: `navbar`, `new-session`, `chat`, `composer`, `sidebar`, `settings` |
+| `frontend/src/features/` | Product UI, one folder per area: `navbar`, `new-session`, `chat`, `composer`, `sidebar`, `quit`, `settings` |
 | `frontend/src/components/ui/` | Generic parts, with no product words in them |
 | `frontend/src/state/` | Stores and types that several features read |
 | `frontend/src/mock/` | The [sample data](#sample-data), and stand-ins for rules the API will own |
@@ -78,7 +79,7 @@ Screens get their projects and sessions from a `Workspace`, an abstract class in
 
 ## Sample data
 
-With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: terminals and the choice of a sandbox. It plays out replies with timers, and forgets everything on a reload.
+With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: the choice of a sandbox. The terminals there run nothing. It plays out replies with timers, and forgets everything on a reload.
 
 Each sample session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace. When the API gets an area, its part of `mock/` goes.
 

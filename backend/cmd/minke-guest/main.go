@@ -5,6 +5,8 @@
 //	minke-guest prepare <uid> <gid> <home> [folder...]
 //	minke-guest run <program> [argument...]   becomes the program
 //	minke-guest claude [argument...]          signs Claude in, and becomes it
+//	minke-guest shell <folder>                becomes an interactive shell
+//	minke-guest folder <process id>           prints where a program is now
 //	minke-guest ports                         prints the ports that programs listen on
 //	minke-guest dial <port>                   connects its input and output to one
 //	minke-guest kill <process id> <grace>     ends a program and all it started
@@ -52,6 +54,21 @@ func run(args []string) error {
 		return runProgram(args, os.Environ())
 	case "claude":
 		return startClaude(args)
+	case "shell":
+		if len(args) != 1 {
+			return errors.New("shell needs a folder, which may be empty")
+		}
+		return startShell(args[0])
+	case "folder":
+		if len(args) != 1 {
+			return errors.New("folder needs a process ID")
+		}
+		return printFolder(args[0], os.Stdout)
+	case "runs-command":
+		if len(args) != 1 {
+			return errors.New("runs-command needs a process ID")
+		}
+		return printRunsCommand(args[0], os.Stdout)
 	case "ports":
 		return printPorts(os.Stdout)
 	case "dial":

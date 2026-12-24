@@ -108,6 +108,7 @@ type Service struct {
 	sandboxes   Sandboxes
 	agents      Agents
 	logger      *slog.Logger
+	deleted     func(id string)
 
 	// changing lets one session be added or deleted at a time. Both are rare and
 	// short.
@@ -137,9 +138,13 @@ func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
 		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, attachments: opts.Attachments, turns: opts.Turns,
-		sandboxes: opts.Sandboxes, agents: opts.Agents, logger: opts.Logger, ctx: ctx, cancel: cancel,
+		sandboxes: opts.Sandboxes, agents: opts.Agents, logger: opts.Logger, ctx: ctx, cancel: cancel, deleted: func(string) {},
 	}
 }
+
+// WhenDeleted sets what to call when nothing runs in a deleted session any more. Call it
+// before Repair.
+func (s *Service) WhenDeleted(f func(id string)) { s.deleted = f }
 
 // Close ends the deletions under way. The next start finishes them.
 func (s *Service) Close() {
@@ -439,6 +444,7 @@ func (s *Service) deleteEverything(ctx context.Context, session Session) error {
 	if err := s.sandboxes.Do(ctx, session.ID, sandbox.CommandDelete); err != nil && !errors.Is(err, sandbox.ErrNoRecord) {
 		return err
 	}
+	s.deleted(session.ID)
 	err := s.worktrees.Remove(ctx, session.Worktree, session.Removal)
 	var refused *worktree.RefusedError
 	if errors.As(err, &refused) {

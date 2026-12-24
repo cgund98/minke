@@ -179,7 +179,10 @@ func (f *fakeRuntime) Exec(ctx context.Context, _ Ref, _ ProcessID, command Comm
 	if err := f.call(ctx, "Exec"); err != nil {
 		return nil, err
 	}
-	line := command.Args[len(command.Args)-1]
+	line := "shell"
+	if len(command.Args) > 0 {
+		line = command.Args[len(command.Args)-1]
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.commands = append(f.commands, line)
@@ -210,6 +213,11 @@ func (s *fakeStream) Stdin() io.WriteCloser { return nil }
 func (s *fakeStream) Stdout() io.Reader     { return strings.NewReader(s.output) }
 func (s *fakeStream) Stderr() io.Reader     { return strings.NewReader("") }
 func (s *fakeStream) Close() error          { return nil }
+
+func (s *fakeStream) Resize(context.Context, TerminalSize) error { return nil }
+func (s *fakeStream) Folder(context.Context) (string, error)     { return "/work", nil }
+func (s *fakeStream) RunsCommand(context.Context) (bool, error)  { return false, nil }
+
 func (s *fakeStream) Wait() (int, error) {
 	if s.wait != nil {
 		<-s.wait

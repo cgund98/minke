@@ -47,7 +47,7 @@ Each setting is looked up on its own: first in the project's file, then in the u
 
 Minke reads both files each time it starts a sandbox or an agent, and when a session is created. It does not watch it. Work that is under way goes on with the old settings.
 
-When the result differs from what the sandbox was made of, the sandbox is deleted and made again, and `setup` runs again. The worktree, the conversation, and the caches stay. What else was in the container is lost.
+When the result differs from what the sandbox was made of, the sandbox is deleted and made again, and `setup` runs again. The worktree, the conversation, and the caches stay. What else was in the container is lost, and its [shells](terminal.md) end.
 
 A session stays where it began, because `runtime` only counts for new ones. One that started in a container never moves to this computer, whatever the files say later. It takes the other settings as they are. One that started on this computer stays there too.
 

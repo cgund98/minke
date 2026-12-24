@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import Button from '../components/ui/Button.svelte'
+  import QuitDialog from '../features/quit/QuitDialog.svelte'
   import Wordmark from '../components/ui/Wordmark.svelte'
   import { Connection } from '../state/connection.svelte'
   import { SampleWorkspace } from '../mock/workspace.svelte'
   import { LiveWorkspace } from '../state/live-workspace.svelte'
+  import { Quitting } from '../state/quitting.svelte'
   import Workbench from './Workbench.svelte'
 
   const connection = new Connection()
@@ -14,7 +16,13 @@
     ? undefined
     : new LiveWorkspace()
   const workspace = live ?? new SampleWorkspace()
-  onMount(() => void connection.open())
+  const quitting = new Quitting(() =>
+    connection.status.kind === 'ready' ? connection.status.client : undefined
+  )
+  onMount(() => {
+    void connection.open()
+    void quitting.listen()
+  })
 
   $effect(() => {
     if (connection.status.kind === 'ready') return live?.follow(connection.status.client)
@@ -43,6 +51,7 @@
     {/if}
   </main>
 {/if}
+<QuitDialog {quitting} nameOf={(id) => workspace.find(id)?.name} />
 
 <style>
   .titlebar {

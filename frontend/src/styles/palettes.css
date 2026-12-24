@@ -1,5 +1,5 @@
 /* The palettes besides Umber, from minke-design/prototypes/session/palette. Each sets every color in
-   tokens.css, except those mixed from others. The names are listed in state/theme.svelte.ts. */
+   tokens.css, except those mixed from others and those of terminals. The names are listed in state/theme.svelte.ts. */
 
 /* Deep water: blue-black, with a sea-glass button. Color marks the one thing to press. */
 :root[data-palette='deep-water'] {
@@ -252,4 +252,24 @@
   --add: #86c79b;
   --del: #f0968c;
   --accent: #a9cfe0;
+}
+
+/* The colors of terminals in the light palettes. */
+:root:is([data-palette='fog'], [data-palette='countershade']) {
+  --ansi-black: #1e1d19;
+  --ansi-red: #b3322c;
+  --ansi-green: #196a39;
+  --ansi-yellow: #7a5200;
+  --ansi-blue: #1f62b3;
+  --ansi-magenta: #8a3a9c;
+  --ansi-cyan: #1b6673;
+  --ansi-white: #c8c7c4;
+  --ansi-bright-black: #5d5c57;
+  --ansi-bright-red: #c9403a;
+  --ansi-bright-green: #2a8049;
+  --ansi-bright-yellow: #8f6300;
+  --ansi-bright-blue: #2f78cf;
+  --ansi-bright-magenta: #a04bb3;
+  --ansi-bright-cyan: #25808f;
+  --ansi-bright-white: #fbfaf7;
 }

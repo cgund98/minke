@@ -75,11 +75,13 @@ Archiving a session leaves its worktree as it is.
 
 | App | Found by |
 | --- | --- |
-| VS Code, VS Code Insiders, Cursor, Zed | The app in `/Applications` or `~/Applications`, or else where Spotlight knows it |
+| VS Code, VS Code Insiders, Cursor, Zed | The app in `/Applications` or `~/Applications` |
 | Finder | Always there. It shows the worktree in the folder around it |
 
 - The menus list only what is installed. Minke looks when a session is shown and when its window gets the focus.
 - An editor is started through the program inside its app, such as `code`, so its shell command does not have to be installed.
+- Minke does not ask Spotlight for apps elsewhere. It would also find an app in a repository that only pretends to be an editor, and Minke would run it outside of the sandbox.
+- VS Code, its Insiders version, and Cursor do not get a `.code-workspace` file: they would load the folders that it names, which can be outside of the worktree.
 - An editor that stops with an error within 10 seconds could not be opened, and the chat says so. The Environment window shows its own errors.
 - The shell refuses a file that is not in the worktree, or a link that leads out of it.
 - An editor runs outside of the sandbox. [Security](../concepts/security.md#what-an-agent-can-do) says what that means for a worktree that an agent has changed.

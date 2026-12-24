@@ -16,7 +16,7 @@ The Svelte UI in `src/`, and the Tauri shell in `src-tauri/`. The [root instruct
 ## Tauri shell
 
 - It owns the window, OS features, and the API's lifetime. Product data goes over HTTP, not through Tauri commands.
-- A new command needs a function in [commands.rs](src-tauri/src/commands.rs), a permission in [api.toml](src-tauri/permissions/api.toml), a wrapper in [infra/shell.ts](src/infra/shell.ts), and an answer in [e2e/shell.ts](e2e/shell.ts), which stands in for the shell in tests.
+- A new command needs a function in [commands.rs](src-tauri/src/commands.rs), or in a file of its area such as [open_in.rs](src-tauri/src/open_in.rs), a permission in [api.toml](src-tauri/permissions/api.toml), a wrapper in [infra/shell.ts](src/infra/shell.ts), and an answer in [e2e/shell.ts](e2e/shell.ts), which stands in for the shell in tests.
 - No automated test opens the real window. After a change, do [the manual checks](../docs/guides/testing.md#the-tauri-shell).
 
 ## Tests

@@ -12,7 +12,6 @@ use tokio::time::timeout;
 
 /// How long an app has to say that it cannot open something. One that still runs has opened.
 const START_TIMEOUT: Duration = Duration::from_secs(10);
-const SEARCH_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// An app that can open a worktree, in the order of the menus.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -29,7 +28,6 @@ struct Editor {
     app: App,
     name: &'static str,
     bundle: &'static str,
-    bundle_id: &'static str,
     /// The program inside the bundle that takes paths.
     program: &'static str,
 }
@@ -39,28 +37,24 @@ const EDITORS: [Editor; 4] = [
         app: App::Vscode,
         name: "VS Code",
         bundle: "Visual Studio Code.app",
-        bundle_id: "com.microsoft.VSCode",
         program: "Contents/Resources/app/bin/code",
     },
     Editor {
         app: App::VscodeInsiders,
         name: "VS Code Insiders",
         bundle: "Visual Studio Code - Insiders.app",
-        bundle_id: "com.microsoft.VSCodeInsiders",
         program: "Contents/Resources/app/bin/code-insiders",
     },
     Editor {
         app: App::Cursor,
         name: "Cursor",
         bundle: "Cursor.app",
-        bundle_id: "com.todesktop.230313mzl4w4u92",
         program: "Contents/Resources/app/bin/cursor",
     },
     Editor {
         app: App::Zed,
         name: "Zed",
         bundle: "Zed.app",
-        bundle_id: "dev.zed.Zed",
         program: "Contents/MacOS/cli",
     },
 ];
@@ -68,14 +62,13 @@ const EDITORS: [Editor; 4] = [
 /// The apps that are on this computer now. Finder always is.
 #[tauri::command]
 pub async fn installed_apps() -> Vec<App> {
-    let mut found = Vec::new();
-    for editor in &EDITORS {
-        if program_of(editor).await.is_some() {
-            found.push(editor.app);
-        }
-    }
-    found.push(App::Finder);
-    found
+    let folders = app_folders();
+    EDITORS
+        .iter()
+        .filter(|editor| program_in(&folders, editor).is_some())
+        .map(|editor| editor.app)
+        .chain([App::Finder])
+        .collect()
 }
 
 /// Opens a folder in an app, or a file of that folder. The file's path starts at the folder.
@@ -87,17 +80,39 @@ pub async fn open_in(app: App, folder: String, file: Option<String>) -> Result<(
         return Err("The folder is not there.".to_owned());
     }
     let Some(editor) = EDITORS.iter().find(|editor| editor.app == app) else {
-        // Shown instead of opened, because opening a folder whose name ends in `.app` would run it.
         let mut finder = Command::new("/usr/bin/open");
-        finder.arg("-R").arg(file.as_deref().unwrap_or(folder));
-        return run(finder, "Finder").await;
+        finder.args(finder_arguments(folder, file.as_deref()));
+        return run(finder, "Finder", START_TIMEOUT).await;
     };
-    let program = program_of(editor)
-        .await
+    let program = program_in(&app_folders(), editor)
         .ok_or_else(|| format!("{} is not installed.", editor.name))?;
     let mut command = Command::new(program);
-    command.arg(folder).args(file);
-    run(command, editor.name).await
+    command.args(editor_arguments(editor, folder, file.as_deref())?);
+    run(command, editor.name, START_TIMEOUT).await
+}
+
+/// Finder shows a folder instead of opening it, because opening one whose name ends in `.app`
+/// would run it.
+fn finder_arguments<'a>(folder: &'a Path, file: Option<&'a Path>) -> [&'a Path; 2] {
+    [Path::new("-R"), file.unwrap_or(folder)]
+}
+
+fn editor_arguments<'a>(
+    editor: &Editor,
+    folder: &'a Path,
+    file: Option<&'a Path>,
+) -> Result<Vec<&'a Path>, String> {
+    // VS Code and its forks would load the folders that such a file names, which can be anywhere.
+    let is_workspace = file
+        .and_then(Path::extension)
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("code-workspace"));
+    if is_workspace && editor.app != App::Zed {
+        return Err(format!(
+            "{} would open this file as a workspace. Open the worktree instead.",
+            editor.name
+        ));
+    }
+    Ok([folder].into_iter().chain(file).collect())
 }
 
 /// The full path of a file. The agent writes the worktree, so a link there can lead to a private
@@ -113,15 +128,14 @@ fn file_inside(folder: &Path, file: &str) -> Result<PathBuf, String> {
     }
 }
 
-async fn program_of(editor: &Editor) -> Option<PathBuf> {
+/// Where apps are looked for. Not with Spotlight: it also finds an app that a repository brings
+/// along, which only pretends to be an editor.
+fn app_folders() -> Vec<PathBuf> {
     let mut folders = vec![PathBuf::from("/Applications")];
     if let Some(home) = std::env::home_dir() {
         folders.push(home.join("Applications"));
     }
-    match program_in(&folders, editor) {
-        Some(program) => Some(program),
-        None => search(editor).await,
-    }
+    folders
 }
 
 fn program_in(folders: &[PathBuf], editor: &Editor) -> Option<PathBuf> {
@@ -131,25 +145,8 @@ fn program_in(folders: &[PathBuf], editor: &Editor) -> Option<PathBuf> {
         .find(|program| program.is_file())
 }
 
-/// Asks Spotlight, for an app that is somewhere else.
-async fn search(editor: &Editor) -> Option<PathBuf> {
-    let mut command = Command::new("/usr/bin/mdfind");
-    command
-        .arg(format!(
-            "kMDItemCFBundleIdentifier == '{}'",
-            editor.bundle_id
-        ))
-        .stdin(Stdio::null())
-        .kill_on_drop(true);
-    let output = timeout(SEARCH_TIMEOUT, command.output()).await.ok()?.ok()?;
-    String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(|bundle| Path::new(bundle).join(editor.program))
-        .find(|program| program.is_file())
-}
-
 /// Starts a program. One that takes long is left to go on.
-async fn run(mut command: Command, name: &str) -> Result<(), String> {
+async fn run(mut command: Command, name: &str, limit: Duration) -> Result<(), String> {
     let problem = || format!("{name} could not be opened.");
     let mut child = command
         .stdin(Stdio::null())
@@ -157,7 +154,7 @@ async fn run(mut command: Command, name: &str) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| problem())?;
-    match timeout(START_TIMEOUT, child.wait()).await {
+    match timeout(limit, child.wait()).await {
         Ok(Ok(status)) if !status.success() => Err(problem()),
         Ok(Err(_)) => Err(problem()),
         _ => Ok(()),
@@ -234,12 +231,48 @@ mod tests {
     }
 
     #[test]
-    fn a_program_that_fails_is_reported() {
-        let run = |program: &str| tauri::async_runtime::block_on(run(Command::new(program), "Zed"));
-        assert_eq!(run("/usr/bin/true"), Ok(()));
+    fn finder_shows_and_never_opens() {
+        let (folder, file) = (Path::new("/w/x.app"), Path::new("/w/x.app/a"));
+        assert_eq!(finder_arguments(folder, None), [Path::new("-R"), folder]);
+        assert_eq!(
+            finder_arguments(folder, Some(file)),
+            [Path::new("-R"), file]
+        );
+    }
+
+    #[test]
+    fn an_editor_gets_the_worktree_and_the_file() {
+        let (vscode, zed) = (&EDITORS[0], &EDITORS[3]);
+        let (folder, file) = (Path::new("/w"), Path::new("/w/a.ts"));
+        assert_eq!(editor_arguments(vscode, folder, None).unwrap(), [folder]);
+        assert_eq!(
+            editor_arguments(vscode, folder, Some(file)).unwrap(),
+            [folder, file]
+        );
+
+        let workspace = Path::new("/w/a.Code-Workspace");
+        assert!(editor_arguments(vscode, folder, Some(workspace)).is_err());
+        assert!(editor_arguments(zed, folder, Some(workspace)).is_ok());
+    }
+
+    #[test]
+    fn a_program_that_fails_is_reported_and_a_slow_one_goes_on() {
+        let run = |program: &str, argument: &str, limit: Duration| {
+            let mut command = Command::new(program);
+            command.arg(argument);
+            tauri::async_runtime::block_on(run(command, "Zed", limit))
+        };
+        assert_eq!(run("/usr/bin/true", "", START_TIMEOUT), Ok(()));
         for wrong in ["/usr/bin/false", "/minke-test/none"] {
-            assert_eq!(run(wrong).unwrap_err(), "Zed could not be opened.");
+            assert_eq!(
+                run(wrong, "", START_TIMEOUT).unwrap_err(),
+                "Zed could not be opened."
+            );
         }
+
+        let started = std::time::Instant::now();
+        assert_eq!(run("/bin/sleep", "5", Duration::from_millis(50)), Ok(()));
+        assert!(started.elapsed() < Duration::from_secs(4));
     }
 
     #[test]

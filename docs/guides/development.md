@@ -15,7 +15,9 @@ Each worktree can run its own copy in the background.
 
 `make status` shows the URLs, health, and log files again.
 
-This runs in a browser, without the Tauri shell, and [without a token](../reference/api/local-api.md#development-mode).
+To use a copy from the command line, as a coding agent does, see [App CLI](../reference/codebase/app-cli.md).
+
+`make up` runs in a browser, without the Tauri shell, and [without a token](../reference/api/local-api.md#development-mode).
 
 ## Run the desktop app
 

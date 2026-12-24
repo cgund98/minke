@@ -20,7 +20,7 @@ Before you change code, read the instructions for its area:
 ## Finishing a change
 
 1. **Tested.** A test fails without your change. Which kind goes where: [Testing](docs/guides/testing.md).
-2. **Seen working.** Run your own copy with `make up`, use it, look at `make shot`, read the log, then `make down`.
+2. **Seen working.** Run your own copy with `scripts/app up`, use it with [its commands](docs/reference/codebase/app-cli.md), look at a screenshot, read the log, then `scripts/app down`.
 3. **Documented.** The page that owns the area is still true, and a new page is in the right module: [Documentation](docs/guides/documentation.md).
 4. **Clean.** `make fix`, `make lint`, and `make test` pass. Run single layers while you work: `make test-api`, `make test-e2e`.
 5. **Reported.** Say what you ran, what you saw, and what you did not check.

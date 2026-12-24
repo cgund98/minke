@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Runs a copy of Minke for this worktree, uses it, and records it. "app help" lists the commands.
+# How it works: docs/reference/codebase/app-cli.md
+set -euo pipefail
+frontend="$(cd "$(dirname "${BASH_SOURCE[0]}")/../frontend" && pwd)"
+[ -d "$frontend/node_modules/@playwright/test" ] || { echo "app: run 'make setup' first" >&2; exit 1; }
+exec node "$frontend/app-cli/main.ts" "$@"

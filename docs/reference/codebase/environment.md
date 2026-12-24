@@ -7,6 +7,7 @@ The ports, logs, and generated files behind the Make targets. `make help` lists 
 | Started by | UI | API |
 | --- | --- | --- |
 | `make up` | Free port, then kept for this worktree | Free port, then kept for this worktree |
+| `scripts/app up` | Free port at every start | Free port at every start |
 | `make dev` | 1440 | Free port at every start |
 | `make dev-web`, `make dev-api` | 1440 | 1441 |
 | `make test-e2e` | Free port | Free port for every test |
@@ -30,6 +31,7 @@ MINKE_CLAUDE_COMMAND=/opt/homebrew/bin/claude
 | Started by | Where |
 | --- | --- |
 | `make up` | `.stack/api.log` and `.stack/web.log` |
+| `scripts/app up` | `.stack/app/`. See [App CLI](app-cli.md#processes-and-files) |
 | `make dev` | The terminal, and `~/Library/Logs/com.github.cgund98.minke/minke-api-dev.log` |
 | Packaged app | `~/Library/Logs/com.github.cgund98.minke/minke-api.log` |
 | `make test-e2e`, for a failed test | `minke-api.log` in the test's report |

@@ -23,4 +23,4 @@ The Svelte UI in `src/`, and the Tauri shell in `src-tauri/`. The [root instruct
 
 - Unit tests sit beside the code as `*.test.ts`. End-to-end tests go in `e2e/`, and import `test` from [e2e/test.ts](e2e/test.ts). See [End-to-end tests](../docs/guides/testing.md#end-to-end-tests).
 - While you work: `make test-web`, and `make test-e2e ARGS="-g 'part of the name'"`. Before you finish: `make lint-web` and `make test-e2e`, which CI does not run. For Rust: `make lint-rust` and `make test-rust`.
-- Look at what you changed: `make up`, then `make shot`.
+- Look at what you changed: `scripts/app up`, then `scripts/app snapshot`, `click`, and `screenshot`. See [App CLI](../docs/reference/codebase/app-cli.md).

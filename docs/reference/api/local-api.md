@@ -17,7 +17,7 @@ The shell and the API speak one JSON object per line over stdin and stdout.
 - When the API stops by itself, the shell emits `api-stopped` with the reason, and the UI offers to start it again.
 - After step 2, stdout is unused. Logs go to stderr and a file.
 
-The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar.rs`. `frontend/e2e/shell.ts` imitates the second.
+The two ends are `backend/internal/sidecar/` and `frontend/src-tauri/src/sidecar.rs`. `frontend/e2e/shell.ts` imitates the second, for the end-to-end tests and the [app CLI](../codebase/app-cli.md).
 
 ## Quitting
 

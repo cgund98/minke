@@ -9,6 +9,7 @@ Where code goes, and what may depend on what. [Architecture](../../concepts/arch
 | `backend/` | The Go API |
 | `frontend/src/` | The UI |
 | `frontend/src-tauri/` | The Tauri shell |
+| `frontend/app-cli/` | The [app CLI](app-cli.md), which `scripts/app` starts |
 | `openapi/` | The generated API description |
 | `scripts/` | What the Make targets run |
 | `resources/docker/` | The images for agents, in [containers](../sandboxes/sandbox.md#the-image) and [VMs](../sandboxes/sandbox.md#the-image-for-vms), and the Compose file that builds and pushes them |

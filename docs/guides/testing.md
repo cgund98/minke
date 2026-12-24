@@ -40,10 +40,15 @@ A failed run has the report and traces attached as `playwright`.
 
 ## See it work
 
-1. `make up`, and open the UI's URL in a browser tool, or take a screenshot with `make shot` and look at it.
-2. Do what the user would do. Then try it going wrong.
-3. Read `.stack/api.log` for errors you did not expect.
-4. `make down`.
+1. `scripts/app up` starts a copy with a fake agent, and a browser for it.
+2. Do what the user would do. `scripts/app snapshot` shows the page as text, and `click` and `fill` use what is on it. `scripts/app api` asks the API what it has stored.
+3. Try it going wrong. Errors of the page and the API are printed before the result of the next command.
+4. Take a screenshot with `scripts/app screenshot`, and look at it.
+5. `scripts/app down`.
+
+To show a change to others, [record a script](../reference/codebase/app-cli.md#recordings). All commands are in [App CLI](../reference/codebase/app-cli.md).
+
+What only the real Claude, Docker, or a VM can show needs `make up`. Use it in a browser, or with `scripts/app up --attach`. Its log is `.stack/api.log`.
 
 In your summary, say what you ran and what you saw, and what you did not check.
 
@@ -127,7 +132,7 @@ Run them when you change `backend/internal/adapters/microsandbox/`, or what the 
 
 Import `test` and `expect` from `frontend/e2e/test.ts`, not from Playwright.
 
-- Playwright cannot drive a Tauri window on macOS. `frontend/e2e/shell.ts` stands in for the Rust shell: it starts the real API with the real handshake and token, and answers the page's Tauri calls. When a Tauri command is added or changed, change it there too.
+- Playwright cannot drive a Tauri window on macOS. `frontend/e2e/shell.ts` stands in for the Rust shell: it starts the real API with the real handshake and token, and answers the page's Tauri calls. The [app CLI](../reference/codebase/app-cli.md) uses it too, in plain Node, so it cannot use syntax that has to be compiled. When a Tauri command is added or changed, change it there too.
 - The `shell` fixture can break things on purpose: `shell.crashApi()`, `shell.failToStart()`.
 - The agent is `backend/internal/adapters/fakeagent/`, which does what the first word of a message says, such as `say`, `ask`, or a failure like `busy` or `crash`. The list is in its `runtime.go`. Add a word when a test needs it.
 - The build tag `fakeagent` puts it into the API of these tests, in place of Claude. The app is built without the tag, so it cannot run the fake, and the tests cannot run the real one. `test.use({ agentInstalled: false })` starts without an agent.

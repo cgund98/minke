@@ -42,7 +42,8 @@
     return () => clearInterval(timer)
   })
 
-  const SAFE = 'Your changes are safe in the worktree.'
+  const folder = $derived(session.hasWorktree ? 'worktree' : 'project folder')
+  const SAFE = $derived(`Your changes are safe in the ${folder}.`)
   const about = $derived.by((): EnvironmentAbout => {
     const up = sandbox?.since ? ` · up ${longer(Date.parse(sandbox.since))}` : ''
     switch (phase) {
@@ -211,6 +212,7 @@
     log={['setup_failed', 'failed'].includes(sandbox.phase) ? sandbox.failure?.log : undefined}
     problem={environment.problem || refused}
     path={session.info.folder}
+    {folder}
     ports={details?.ports ?? []}
     onfix={() =>
       void environment.run(
@@ -220,7 +222,7 @@
     apps={session.worktree.condition === 'ready' ? installedApps.shown : []}
     onopen={(app) => void open(openIn(app, session.info.folder))}
     runtime={session.info.runtime}
-    onruntime={(next) => void environment.switchTo(next)}
+    onruntime={session.hasWorktree ? (next) => void environment.switchTo(next) : undefined}
     whyUnavailable={(one) => workspace.whyUnavailable(one)}
     hasTerminals={!!sidebar.terminals.length}
     onport={canOpenApps() ? (port) => void open(openServer(port)) : undefined}
@@ -290,19 +292,21 @@
           <dd>{cpu}</dd>
         </Facts>
       </Fold>
-      <Fold
-        {sidebar}
-        id="branch"
-        title="Branch"
-        note="{session.info.branch} from {session.info.baseBranch}"
-      >
-        <Facts>
-          <dt>Branch</dt>
-          <dd><Copyable text={session.info.branch} what="branch name" /></dd>
-          <dt>From</dt>
-          <dd>{session.info.baseBranch}</dd>
-        </Facts>
-      </Fold>
+      {#if session.info.branch}
+        <Fold
+          {sidebar}
+          id="branch"
+          title="Branch"
+          note="{session.info.branch} from {session.info.baseBranch}"
+        >
+          <Facts>
+            <dt>Branch</dt>
+            <dd><Copyable text={session.info.branch} what="branch name" /></dd>
+            <dt>From</dt>
+            <dd>{session.info.baseBranch}</dd>
+          </Facts>
+        </Fold>
+      {/if}
       <Fold
         {sidebar}
         id="reach"
@@ -338,8 +342,13 @@
         </Facts>
         {#if !isolated}
           <p class="notice">
-            A container or a VM sees only the worktree and what Claude needs. You can move this
-            session to one above, under Sandbox.
+            {#if session.hasWorktree}
+              A container or a VM sees only the worktree and what Claude needs. You can move this
+              session to one above, under Sandbox.
+            {:else}
+              Claude works directly in your project folder. Only a session with a worktree can work
+              in a container or a VM.
+            {/if}
           </p>
         {/if}
       </Fold>

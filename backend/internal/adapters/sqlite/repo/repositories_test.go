@@ -31,14 +31,14 @@ func open(t *testing.T, dir string) *sqlite.Database {
 var (
 	created = time.Date(2026, 1, 2, 3, 4, 5, 6e6, time.UTC)
 	work    = project.Project{ID: "p1", Folder: "/work", CreatedAt: created, LastUsedAt: created}
-	one     = session.Session{ID: "s1", ProjectID: "p1", Name: "one", CreatedAt: created, Worktree: worktree.Worktree{
+	one     = session.Session{ID: "s1", ProjectID: "p1", Name: "one", CreatedAt: created, ProjectFolder: "/work", Worktree: &worktree.Worktree{
 		SessionID: "s1", Repository: "/work", Folder: "/work/.minke/worktrees/one", State: worktree.StateCreating,
 		Branch: "one", BaseBranch: "main", BaseCommit: "c0",
 	}}
 )
 
 // unnamed is for sessions whose worktree does not matter.
-var unnamed = worktree.Worktree{State: worktree.StateCreated}
+var unnamed = &worktree.Worktree{State: worktree.StateCreated}
 
 func openWithProject(t *testing.T, dir string) *sqlite.Database {
 	t.Helper()
@@ -140,7 +140,9 @@ func TestSessionNames(t *testing.T) {
 	_, err = sessions.Update(ctx, "s1", session.Changes{Name: new("other")})
 	require.NoError(t, err)
 	again := one
-	again.ID, again.Worktree.Branch = "s4", "ONE"
+	other := *one.Worktree
+	other.Branch = "ONE"
+	again.ID, again.Worktree = "s4", &other
 	_, err = sessions.Create(ctx, again)
 	require.ErrorIs(t, err, session.ErrNameTaken)
 	_, err = sessions.Update(ctx, "s1", session.Changes{Name: new("one")})
@@ -282,7 +284,7 @@ func TestWorktrees(t *testing.T) {
 	_, err := sessions.Create(ctx, one)
 	require.NoError(t, err)
 
-	want := one.Worktree
+	want := *one.Worktree
 	want.State, want.Registration, want.Restored = worktree.StateCreated, "/work/.git/worktrees/one", true
 	require.NoError(t, worktrees.UpdateState(ctx, want))
 	got, err := worktrees.GetByID(ctx, "s1")
@@ -419,4 +421,47 @@ func TestBranches(t *testing.T) {
 	unfinished, err = branches.ListUnfinished(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, unfinished)
+}
+
+func TestSessionsWithoutAWorktree(t *testing.T) {
+	d := openWithProject(t, t.TempDir())
+	ctx, sessions, worktrees := t.Context(), NewSessionRepository(d), NewWorktreeRepository(d)
+	_, err := sessions.Create(ctx, one)
+	require.NoError(t, err)
+	var want []session.Session
+	for i, id := range []string{"s2", "s3"} {
+		s := session.Session{ID: id, ProjectID: "p1", Name: "in the project " + id, CreatedAt: created.Add(time.Duration(i+1) * time.Hour), ProjectFolder: "/work"}
+		got, err := sessions.Create(ctx, s)
+		require.NoError(t, err, "any number of them can be without a branch")
+		assert.Equal(t, s, got)
+		assert.Equal(t, "/work", got.Folder())
+		want = append(want, s)
+	}
+	all, err := sessions.List(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, append([]session.Session{one}, want...), all)
+
+	_, err = worktrees.GetByID(ctx, "s2")
+	require.ErrorIs(t, err, worktree.ErrNoWorktree)
+	_, err = worktrees.GetByID(ctx, "none")
+	require.ErrorIs(t, err, worktree.ErrNotFound)
+	listed, err := worktrees.List(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []worktree.Worktree{*one.Worktree}, listed)
+	folders, err := worktrees.ListProjectFolders(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []worktree.ProjectFolder{{SessionID: "s2", Folder: "/work"}, {SessionID: "s3", Folder: "/work"}}, folders)
+	_, err = sessions.Update(ctx, "s2", session.Changes{Archived: new(true)})
+	require.NoError(t, err)
+	stored, err := sessions.StartDeletion(ctx, "s3", session.DeletionRemoving, worktree.RemovalRemove)
+	require.NoError(t, err)
+	assert.True(t, stored)
+	folders, err = worktrees.ListProjectFolders(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, folders)
+
+	for _, column := range []string{"worktree_state", "worktree_folder", "branch", "base_branch", "base_commit"} {
+		_, err = d.Connection(ctx).ExecContext(ctx, "UPDATE sessions SET "+column+" = NULL WHERE id = 's1'") //nolint:gosec // One of these names.
+		require.ErrorContains(t, err, "CHECK", "half a worktree: "+column)
+	}
 }

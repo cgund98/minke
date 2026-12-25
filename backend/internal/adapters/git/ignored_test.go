@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 )
 
 func TestIgnored(t *testing.T) {
@@ -20,11 +22,11 @@ func TestIgnored(t *testing.T) {
 	write(t, w.Folder, ":x.log", "x")
 	write(t, w.Folder, ":x.txt", "x")
 
-	ignored, err := IgnoreChecker{}.Ignored(t.Context(), w, []string{"tracked.log", "build", "new.txt", "a b\n.log", ":x.log", ":x.txt"})
+	ignored, err := IgnoreChecker{}.Ignored(t.Context(), worktreefiles.Place{Folder: w.Folder, Worktree: &w}, []string{"tracked.log", "build", "new.txt", "a b\n.log", ":x.log", ":x.txt"})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]bool{"build": true, "a b\n.log": true, ":x.log": true}, ignored)
 
-	ignored, err = IgnoreChecker{}.Ignored(t.Context(), w, []string{"new.txt"})
+	ignored, err = IgnoreChecker{}.Ignored(t.Context(), worktreefiles.Place{Folder: w.Folder, Worktree: &w}, []string{"new.txt"})
 	require.NoError(t, err)
 	assert.Empty(t, ignored)
 }
@@ -60,7 +62,7 @@ func TestNothingInASubmoduleIsIgnored(t *testing.T) {
 	git(t, w.Folder, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", library, "lib")
 	write(t, w.Folder, ".gitignore", "*.log\n")
 
-	ignored, err := IgnoreChecker{}.Ignored(t.Context(), w, []string{"lib/a.log"})
+	ignored, err := IgnoreChecker{}.Ignored(t.Context(), worktreefiles.Place{Folder: w.Folder, Worktree: &w}, []string{"lib/a.log"})
 	require.NoError(t, err)
 	assert.Empty(t, ignored)
 }
@@ -74,8 +76,16 @@ func TestLookingForIgnoredFilesRunsNothingOfAPlantedRepository(t *testing.T) {
 	require.NoError(t, os.RemoveAll(trap.mark)) // Planting may have run it.
 
 	for _, path := range []string{"planted", "planted/inside.txt", "library", "library/inside.txt"} {
-		_, err := IgnoreChecker{}.Ignored(t.Context(), w, []string{path})
+		_, err := IgnoreChecker{}.Ignored(t.Context(), worktreefiles.Place{Folder: w.Folder, Worktree: &w}, []string{path})
 		require.NoError(t, err)
 		trap.requireNotRun(t, path)
 	}
+}
+
+func TestIgnoredInTheProjectFolder(t *testing.T) {
+	project := newRepository(t)
+	write(t, project, ".gitignore", "*.log\n")
+	ignored, err := IgnoreChecker{}.Ignored(t.Context(), worktreefiles.Place{Folder: project}, []string{"a.log", "a.txt"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"a.log": true}, ignored)
 }

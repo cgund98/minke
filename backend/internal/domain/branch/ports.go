@@ -33,6 +33,8 @@ type Repository interface {
 // Worktrees is the worktree.Service.
 type Worktrees interface {
 	Check(ctx context.Context, sessionID string) (worktree.Worktree, worktree.Status, error)
+	// LastKnown does not ask Git.
+	LastKnown(ctx context.Context, sessionID string) (worktree.Worktree, worktree.Status, error)
 	SetSummary(sessionID string, summary worktree.Summary)
 }
 

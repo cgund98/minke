@@ -21,14 +21,14 @@ func newMockWorld(t *testing.T) *mockWorld {
 	return m
 }
 
-func (m *mockWorld) Check(_ context.Context, id string) (worktree.Worktree, worktree.Status, error) {
+func (m *mockWorld) Check(_ context.Context, id string) (Place, worktree.Status, error) {
 	args := m.Called(id)
-	return worktree.Worktree{SessionID: id, Folder: "/w"}, worktree.Status{Condition: args.Get(0).(worktree.Condition)}, args.Error(1)
+	return Place{Folder: "/w"}, worktree.Status{Condition: args.Get(0).(worktree.Condition)}, args.Error(1)
 }
 
-func (m *mockWorld) LastKnown(_ context.Context, id string) (worktree.Worktree, worktree.Status, error) {
+func (m *mockWorld) LastKnown(_ context.Context, id string) (Place, worktree.Status, error) {
 	args := m.Called(id)
-	return worktree.Worktree{SessionID: id, Folder: "/w"}, worktree.Status{Condition: args.Get(0).(worktree.Condition)}, args.Error(1)
+	return Place{Folder: "/w"}, worktree.Status{Condition: args.Get(0).(worktree.Condition)}, args.Error(1)
 }
 
 func (m *mockWorld) ReadFile(folder, path string) (filecontent.Content, error) {
@@ -46,7 +46,7 @@ func (m *mockWorld) ReadFolder(folder, path string) ([]Entry, error) {
 	return args.Get(0).([]Entry), args.Error(1)
 }
 
-func (m *mockWorld) Ignored(_ context.Context, _ worktree.Worktree, paths []string) (map[string]bool, error) {
+func (m *mockWorld) Ignored(_ context.Context, _ Place, paths []string) (map[string]bool, error) {
 	args := m.Called(paths)
 	return args.Get(0).(map[string]bool), args.Error(1)
 }

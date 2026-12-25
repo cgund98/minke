@@ -23,6 +23,8 @@ const (
 	TypeBaseBranchMissing       = documentation + "base-branch-missing"
 	TypeWorktreeHasChanges      = documentation + "worktree-has-changes"
 	TypeWorktreeNotReady        = documentation + "worktree-not-ready"
+	TypeSessionHasNoWorktree    = documentation + "session-has-no-worktree"
+	TypeRuntimeNeedsWorktree    = documentation + "runtime-needs-worktree"
 	TypeWorktreeInUse           = documentation + "worktree-in-use"
 	TypeBranchChanged           = documentation + "branch-changed"
 	TypeBranchStepImpossible    = documentation + "branch-step-impossible"

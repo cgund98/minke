@@ -31,14 +31,23 @@ type Session struct {
 	// Removal is what becomes of the worktree when it is deleted.
 	Removal   worktree.Removal
 	CreatedAt time.Time
-	Worktree  worktree.Worktree
+	// ProjectFolder is the project's own.
+	ProjectFolder string
+	// Worktree is nil for a session that works in the project's folder. Then nothing of the
+	// folder is Minke's: it is never deleted, and its branch is the user's.
+	Worktree *worktree.Worktree
 }
 
 // Deleting says whether the session is being deleted.
 func (s Session) Deleting() bool { return s.DeletionPhase != DeletionNone }
 
 // Folder is where the agent works.
-func (s Session) Folder() string { return s.Worktree.Folder }
+func (s Session) Folder() string {
+	if s.Worktree == nil {
+		return s.ProjectFolder
+	}
+	return s.Worktree.Folder
+}
 
 // Changes are what a person can change of a session. A nil field stays as it is.
 type Changes struct {
@@ -51,7 +60,9 @@ var (
 	ErrNotFound     = errors.New("no such session")
 	ErrOtherProject = errors.New("the session is in another project")
 	ErrInvalidID    = errors.New("a session's ID has 1 to 64 letters, digits, dashes, or underscores")
-	ErrNameTaken    = errors.New("another session in the project has this name")
+	// ErrNeedsWorktree means that a sandbox that isolates was wanted in the project's folder.
+	ErrNeedsWorktree = errors.New("containers and VMs need a session with a worktree")
+	ErrNameTaken     = errors.New("another session in the project has this name")
 )
 
 // Projects finds the project of a new session.
@@ -70,6 +81,9 @@ type Worktrees interface {
 	Check(ctx context.Context, sessionID string) (worktree.Worktree, worktree.Status, error)
 	Restore(ctx context.Context, sessionID string) (worktree.Status, error)
 	Overview(w worktree.Worktree) worktree.Overview
+	CheckProjectFolder(f worktree.ProjectFolder) worktree.Status
+	ProjectFolderOverview(sessionID string) worktree.Overview
+	Forget(sessionID string)
 	CheckRemoval(ctx context.Context, w worktree.Worktree, removal worktree.Removal) error
 	Remove(ctx context.Context, w worktree.Worktree, removal worktree.Removal) error
 }
@@ -213,17 +227,25 @@ type NewSession struct {
 	Name       string
 	BaseBranch string
 	Runtime    sandbox.RuntimeName // Where it works. Empty: where the project's settings say.
+	// InProject means that it gets no worktree, and works in the project's folder. Then there is
+	// no BaseBranch, and it works on this computer.
+	InProject bool
 }
 
 // Add registers a session in a project, and begins to create its worktree from a branch
-// of the project. The first message starts the sandbox and the agent, which wait for
-// it. Adding the session again changes nothing.
+// of the project, unless it is to work in the project's folder. The first message starts
+// the sandbox and the agent, which wait for the worktree. Adding the session again changes
+// nothing.
 func (s *Service) Add(ctx context.Context, wanted NewSession) (Session, error) {
 	id, projectID, name := wanted.ID, wanted.ProjectID, wanted.Name
 	if !validID.MatchString(id) {
 		return Session{}, ErrInvalidID
 	}
-	if err := checkNewName(name); err != nil {
+	check := checkNewName
+	if wanted.InProject {
+		check = checkRename // It names no branch.
+	}
+	if err := check(name); err != nil {
 		return Session{}, err
 	}
 	in, err := s.projects.GetByID(ctx, projectID)
@@ -249,7 +271,9 @@ func (s *Service) Add(ctx context.Context, wanted NewSession) (Session, error) {
 	if err := s.sandboxes.Supervise(ctx, id); err != nil {
 		return Session{}, err
 	}
-	s.worktrees.StartCreating(id)
+	if stored.Worktree != nil {
+		s.worktrees.StartCreating(id)
+	}
 	s.agents.AddSession(id)
 	return stored, nil
 }
@@ -261,6 +285,12 @@ func (s *Service) create(ctx context.Context, in project.Project, wanted NewSess
 	}
 	// Now, while somebody looks, and not only when the sandbox starts.
 	runtime := wanted.Runtime
+	if wanted.InProject {
+		if runtime != "" && runtime.Isolated() {
+			return Session{}, ErrNeedsWorktree
+		}
+		runtime = sandbox.RuntimeHost
+	}
 	if runtime == "" || runtime.Isolated() { // Without isolation, the settings are not used.
 		config, err := s.configs.ForRuntime(ctx, in, runtime)
 		if err != nil {
@@ -272,16 +302,20 @@ func (s *Service) create(ctx context.Context, in project.Project, wanted NewSess
 	if err := s.checkNameFree(ctx, in.ID, wanted.Name); err != nil {
 		return Session{}, err
 	}
-	planned, err := s.worktrees.Plan(ctx, wanted.ID, in.Folder, wanted.Name, wanted.BaseBranch)
-	if errors.Is(err, worktree.ErrBranchName) {
-		return Session{}, &NameError{"Git can't use that name. Try letters, numbers and hyphens."}
-	}
-	if err != nil {
-		return Session{}, err
+	var planned *worktree.Worktree
+	if !wanted.InProject {
+		w, err := s.worktrees.Plan(ctx, wanted.ID, in.Folder, wanted.Name, wanted.BaseBranch)
+		if errors.Is(err, worktree.ErrBranchName) {
+			return Session{}, &NameError{"Git can't use that name. Try letters, numbers and hyphens."}
+		}
+		if err != nil {
+			return Session{}, err
+		}
+		planned = &w
 	}
 	err = s.transactions.WithTransaction(ctx, func(ctx context.Context) error {
 		stored, err = s.repository.Create(ctx, Session{
-			ID: wanted.ID, ProjectID: in.ID, Name: wanted.Name, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), Worktree: planned,
+			ID: wanted.ID, ProjectID: in.ID, Name: wanted.Name, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), ProjectFolder: in.Folder, Worktree: planned,
 		})
 		if err != nil {
 			return err
@@ -297,7 +331,10 @@ func (s *Service) checkNameFree(ctx context.Context, projectID, name string) err
 		return err
 	}
 	for _, other := range sessions {
-		if other.ProjectID == projectID && (strings.EqualFold(other.Name, name) || strings.EqualFold(other.Worktree.Branch, name)) {
+		if other.ProjectID != projectID {
+			continue
+		}
+		if strings.EqualFold(other.Name, name) || other.Worktree != nil && strings.EqualFold(other.Worktree.Branch, name) {
 			return ErrNameTaken
 		}
 	}
@@ -353,7 +390,12 @@ func (s *Service) Sessions(ctx context.Context) ([]Listed, error) {
 // Describe adds what is known about the worktree and the sandbox. It never waits.
 func (s *Service) Describe(session Session) Listed {
 	status, err := s.sandboxes.Status(session.ID)
-	listed := Listed{Session: session, Overview: s.worktrees.Overview(session.Worktree), Deletion: s.deletionOf(session.ID)}
+	listed := Listed{Session: session, Deletion: s.deletionOf(session.ID)}
+	if session.Worktree == nil {
+		listed.Overview = s.worktrees.ProjectFolderOverview(session.ID)
+	} else {
+		listed.Overview = s.worktrees.Overview(*session.Worktree)
+	}
 	if err == nil {
 		listed.Runtime = status.Runtime
 	}
@@ -389,11 +431,15 @@ func (s *Service) Change(ctx context.Context, id string, changes Changes) (Sessi
 }
 
 // RestoreWorktree brings back a worktree that was deleted, as far as that is possible,
-// and returns what is true then.
+// and returns what is true then. It returns worktree.ErrNoWorktree for a session that never had
+// one.
 func (s *Service) RestoreWorktree(ctx context.Context, id string) (Listed, error) {
 	session, err := s.get(ctx, id)
 	if err != nil {
 		return Listed{}, err
+	}
+	if session.Worktree == nil {
+		return Listed{}, worktree.ErrNoWorktree
 	}
 	unblock, ok := s.turns.Block(id)
 	if !ok {
@@ -456,6 +502,9 @@ func (s *Service) SwitchSandbox(ctx context.Context, id string, runtime sandbox.
 	session, err := s.get(ctx, id)
 	if err != nil {
 		return err
+	}
+	if session.Worktree == nil && runtime.Isolated() {
+		return ErrNeedsWorktree
 	}
 	in, err := s.projects.GetByID(ctx, session.ProjectID)
 	if err != nil {

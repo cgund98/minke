@@ -91,7 +91,7 @@ export class LiveSession implements Session {
     this.#host = host
     // eslint-disable-next-line @typescript-eslint/no-this-alias -- for the getters
     const session = this
-    this.branch = new LiveBranch(info.branch, info.baseBranch, {
+    this.branch = new LiveBranch(info.branch ?? '', info.baseBranch ?? '', {
       sessionId: info.id,
       get client() {
         return host.client
@@ -154,7 +154,16 @@ export class LiveSession implements Session {
   readonly working = $derived(['working', 'setting_up'].includes(this.summary?.status ?? ''))
   /** Subagents in the background go on while Claude waits for an answer. */
   readonly #mayWork = $derived.by(() => this.working || !!this.head?.requests?.length)
+  /** Whether the folder is there. Of a session in the project's folder, this says no more. */
   readonly worktree = $derived(this.info.worktree)
+  /**
+   * Otherwise it works in the project's own folder. The branch there is the person's, so Minke shows
+   * neither that nor a code review, and the API refuses to be asked. It does not follow from where
+   * the session runs: one on this computer can have a worktree.
+   */
+  readonly hasWorktree = $derived(this.info.location === 'worktree')
+  /** Counts how often something may have changed the files. */
+  looks = $state(0)
 
   /** What deleting the session would lose, as far as it is known. */
   readonly atRisk = $derived(
@@ -463,6 +472,8 @@ export class LiveSession implements Session {
    */
   readBranch(ask = false): void {
     if (this.worktree.condition !== 'ready') return
+    this.looks++
+    if (!this.hasWorktree) return
     void this.branch.load(this.sidebar.shows('branch'))
     if (ask) void this.branch.codeReview.load(true)
   }

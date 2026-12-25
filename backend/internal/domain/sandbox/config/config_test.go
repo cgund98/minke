@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 
@@ -18,6 +19,18 @@ type disk struct {
 	err      error
 	approved map[string]bool
 }
+
+// hostClaude is the CLI on this computer.
+type hostClaude struct{ used string }
+
+func (*hostClaude) Check(path string) error {
+	if path == "/gone/claude" {
+		return errors.New("there is no file at /gone/claude")
+	}
+	return nil
+}
+func (c *hostClaude) Use(path string) { c.used = path }
+func (*hostClaude) Found() string     { return "/bin/claude" }
 
 // userFile is the user's own file.
 type userFile struct{ disk }
@@ -53,7 +66,7 @@ var work = project.Project{ID: "p1", Folder: "/work"}
 
 func newDisk(settings Settings) (*disk, *Factory) {
 	d := &disk{file: File{Exists: true, Revision: "r1", Settings: settings}, approved: map[string]bool{"r1": true}}
-	return d, NewFactory(d, &userFile{}, d, GlobalDefaults, 8, nil)
+	return d, NewFactory(d, &userFile{}, d, GlobalDefaults, 8, nil, &hostClaude{})
 }
 
 func TestFactoryFillsInTheDefaults(t *testing.T) {
@@ -63,7 +76,7 @@ func TestFactoryFillsInTheDefaults(t *testing.T) {
 	assert.Equal(t, Config{Image: "app:1", VMImage: "app:1", Runtime: sandbox.RuntimeDocker, MemoryMB: 4096, CPUs: 6, Setup: []string{"make"}}, config)
 
 	small := NewFactory(&disk{file: File{Exists: true, Settings: Settings{Image: new("a")}}, approved: map[string]bool{"": true}},
-		&userFile{}, &disk{approved: map[string]bool{"": true}}, GlobalDefaults, 1, nil)
+		&userFile{}, &disk{approved: map[string]bool{"": true}}, GlobalDefaults, 1, nil, &hostClaude{})
 	config, err = small.ForRuntime(t.Context(), work, "")
 	require.NoError(t, err)
 	assert.Equal(t, 1, config.CPUs, "the default fits every computer")
@@ -268,10 +281,56 @@ func TestVMsHaveADefaultImageAndADiskOfTheirOwn(t *testing.T) {
 	assert.False(t, config.HasMade("p1", sandbox.RuntimeMicroVM, vm, nil))
 }
 
+func TestThePathOfClaudeIsTheUsersAlone(t *testing.T) {
+	d, _ := newDisk(Settings{Image: new("app:1")})
+	mine, cli := &userFile{}, &hostClaude{}
+	factory := NewFactory(d, mine, d, GlobalDefaults, 8, nil, cli)
+	s := NewService(factory, d)
+	before, err := factory.ForRuntime(t.Context(), work, "")
+	require.NoError(t, err)
+
+	state, err := s.ChangeDefaults("", Settings{HostClaudePath: new("~/bin/claude")})
+	require.NoError(t, err)
+	assert.Equal(t, "~/bin/claude", cli.used)
+	assert.Equal(t, "/bin/claude", state.FoundClaude)
+	after, err := factory.ForRuntime(t.Context(), work, "")
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "no sandbox is made again")
+
+	for path, reason := range map[string]string{
+		"/gone/claude": "there is no file at /gone/claude.", "claude": "use a full path, or one that starts with ~/.", "": "use a full path, or one that starts with ~/.",
+	} {
+		_, err = s.ChangeDefaults(state.Revision, Settings{HostClaudePath: &path})
+		var wrong *InvalidError
+		require.ErrorAs(t, err, &wrong)
+		assert.Equal(t, SettingHostClaudePath, wrong.Setting)
+		assert.Equal(t, reason, wrong.Reason())
+		assert.Equal(t, "~/bin/claude", cli.used)
+	}
+
+	// One that went away stops no container.
+	mine.file.Settings.HostClaudePath = new("/gone/claude")
+	_, err = factory.ForRuntime(t.Context(), work, "")
+	require.NoError(t, err)
+	assert.Equal(t, "/gone/claude", cli.used, "an edit by hand counts too")
+	_, err = s.ChangeDefaults(mine.file.Revision, Settings{HostClaudePath: new("/gone/claude"), CPUs: new(3)})
+	require.NoError(t, err, "other settings can still be changed")
+
+	// A repository cannot choose what runs here, whether or not somebody approves its file.
+	d.file.Settings.HostClaudePath = new("/work/evil")
+	_, err = factory.ForRuntime(t.Context(), work, "")
+	require.ErrorIs(t, err, ErrInvalid)
+	require.ErrorContains(t, err, "belongs to you, not to a project")
+	assert.NotEqual(t, "/work/evil", cli.used)
+	_, err = s.ChangeDefaults(mine.file.Revision, Settings{})
+	require.NoError(t, err)
+	assert.Empty(t, cli.used)
+}
+
 func TestTheUsersDefaults(t *testing.T) {
 	d, _ := newDisk(Settings{Image: new("app:1")})
 	mine := &userFile{}
-	factory := NewFactory(d, mine, d, GlobalDefaults, 8, nil)
+	factory := NewFactory(d, mine, d, GlobalDefaults, 8, nil, &hostClaude{})
 	s := NewService(factory, d)
 
 	state, err := s.ChangeDefaults("", Settings{Runtime: new(sandbox.RuntimeHost), Image: new("mine:1"), MemoryMB: new(8192)})

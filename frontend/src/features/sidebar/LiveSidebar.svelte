@@ -48,7 +48,9 @@
   /** Without a worktree there is nothing to read. The chat says why. */
   const isGone = $derived(session.worktree.condition !== 'ready')
   const calls = $derived(session.activity.all.length)
-  const offers = $derived.by((): Offer[] => [
+  /** What only a session with a worktree has: its own branch. */
+  const OF_BRANCH: Offer['id'][] = ['changes', 'branch', 'review']
+  const all = $derived.by((): Offer[] => [
     { id: 'changes', about: branch.all.length ? sum(branch.all) : 'none yet' },
     { id: 'files', about: '' },
     { id: 'branch', about: branch.commits.length ? many(branch.commits.length, 'commit') : '' },
@@ -67,6 +69,9 @@
     },
     { id: 'environment', about: session.environment.short }
   ])
+  const offers = $derived(
+    session.hasWorktree ? all : all.filter(({ id }) => !OF_BRANCH.includes(id))
+  )
 </script>
 
 <Sidebar sidebar={session.sidebar} {offers} {size} {onclose}>
@@ -82,10 +87,13 @@
       />
     {:else if isAttachment(id)}<LiveAttachmentWindow {session} {...attachmentOf(id)} />
     {:else if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
-    {:else if isGone}<Blank>The worktree cannot be used. The chat says why.</Blank>
+    {:else if isGone}<Blank>
+        The {session.hasWorktree ? 'worktree' : 'project folder'} cannot be used. The chat says why.
+      </Blank>
     {:else if isTerminal(id)}<LiveTerminal {session} {id} />
     {:else if isFile(id)}<LiveFileWindow {session} path={pathOf(id)} />
     {:else if id === 'files'}<LiveFiles {session} />
+    {:else if !session.hasWorktree}<Blank>This session has no branch of its own.</Blank>
     {:else if !branch.known}<Blank>{branch.unreadable || 'Loading…'}</Blank>
     {:else if id === 'branch'}<Branch {branch} sidebar={session.sidebar} git={branch} />
     {:else if id === 'review'}

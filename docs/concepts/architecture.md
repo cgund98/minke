@@ -30,9 +30,17 @@ Both work the same way. Something may crash between any two steps, so neither re
 
 The CLI's transcript is the only record of a conversation. A copy of our own would be a second truth, and wrong whenever the user continues a session in a terminal.
 
-## A worktree for every session
+## Worktrees
 
-Every session works in a Git worktree and on a branch of its own. Nothing else is offered, so nobody has to choose, and two agents never change the same files. The branch is also what is left when a session is deleted.
+A session works in a Git worktree and on a branch of its own, unless the user chooses otherwise. So two agents never change the same files, and the branch is what is left when a session is deleted.
+
+**The exception is a session in the project's own folder,** for a small task that is not worth a branch. It gives up what a worktree is for: the agent edits beside the user's own uncommitted work, which Minke cannot undo, and two such sessions can edit the same files. So three things follow:
+
+- It runs on this computer only. A sandbox around the user's own checkout would protect little, and the agent [asks before each command](../reference/agents/agent-runner.md#approvals) there.
+- The branch is the user's. Minke neither shows it nor changes it, and the API refuses to, whoever asks.
+- The folder is the user's. For such a session, Minke deletes, restores, and adds nothing in it.
+
+What such a session has is in [Projects and sessions](../reference/projects/projects.md#in-the-project-folder). The rest of this section is about worktrees.
 
 A worktree is an ordinary folder, and people delete folders. So Minke does not trust its own record of one: it looks, stops the agent when the worktree is gone, and says what is lost. It brings nothing back by itself. The person may want the Trash first, and Claude remembers edits that no longer exist. What happens in each case is in [Worktrees](../reference/projects/worktrees.md#conditions).
 
@@ -63,6 +71,8 @@ Each client hears of every session, not only of the one it shows. The list of se
 ## Rejected alternatives
 
 - **Worktrees in a folder of Minke's own,** such as `~/minke`. Inside the project they are where people look for them, on the same disk, and go away with it. The price is that Git must be told to ignore them.
+- **A made-up worktree for a session in the project folder.** Code that deletes or commits would then have to remember that it is not a real one. Without any, it has nothing to work on.
+- **One session at a time in the project folder.** The user works there too, so a lock between sessions would promise more than it holds.
 - **Restoring a deleted worktree without asking.** See above.
 - **Resetting a branch and committing again to squash.** A crash in between would leave the branch without its commits. Minke makes the new commit first, and then moves the branch.
 - **`git rebase --autostash` to pause.** It leaves new files in the worktree, where they end up in the resolved commit.

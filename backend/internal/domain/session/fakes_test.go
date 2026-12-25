@@ -252,7 +252,7 @@ func (w worktrees) Ensure(context.Context, string) error {
 func (w worktrees) Check(_ context.Context, id string) (worktree.Worktree, worktree.Status, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.sessions[id].Worktree, w.status, nil
+	return *w.sessions[id].Worktree, w.status, nil
 }
 
 func (w worktrees) Restore(context.Context, string) (worktree.Status, error) {
@@ -266,6 +266,27 @@ func (w worktrees) Overview(worktree.Worktree) worktree.Overview {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return worktree.Overview{Status: w.status}
+}
+
+func (w worktrees) CheckProjectFolder(f worktree.ProjectFolder) worktree.Status {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.call("look at " + f.Folder)
+	return w.status
+}
+
+func (w worktrees) ProjectFolderOverview(string) worktree.Overview {
+	return w.Overview(worktree.Worktree{})
+}
+
+func (w worktrees) Forget(string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_ = w.call("forget the folder")
+}
+
+func (w worktrees) LastKnown(ctx context.Context, id string) (worktree.Worktree, worktree.Status, error) {
+	return w.Check(ctx, id)
 }
 
 func (w worktrees) CheckRemoval(ctx context.Context, _ worktree.Worktree, _ worktree.Removal) error {

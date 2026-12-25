@@ -83,9 +83,17 @@ A type is an identifier. It does not change, also when this page moves.
 
 409. The session is not being deleted, a step of its deletion runs, or something of it may be gone already.
 
+### session-has-no-worktree
+
+409. The session works [in the project folder](../projects/projects.md#in-the-project-folder), so it has no branch or code review, and no worktree to restore. Do not ask again: a session never gets one later.
+
+### runtime-needs-worktree
+
+422. Containers and VMs work only in a worktree, and the session has none, or is to have none. Nothing was stopped.
+
 ### worktree-not-ready
 
-409. The [worktree](../projects/worktrees.md#conditions) was deleted, replaced, or not created yet. `detail` says which.
+409. The [worktree](../projects/worktrees.md#conditions) was deleted, replaced, or not created yet, or the project folder is gone. `detail` says which.
 
 ### worktree-in-use
 
@@ -205,7 +213,7 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### sandbox-config-invalid
 
-422. The project's [sandbox settings](../sandboxes/sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value.
+422. The project's [sandbox settings](../sandboxes/sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value. When the [path of Claude Code](../sandboxes/sandbox-config.md#the-path-of-claude-code) in a request is refused, `errors[0]` says why, with the `location` `body.settings.hostClaudePath`.
 
 ### sandbox-config-not-approved
 

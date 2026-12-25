@@ -15,6 +15,8 @@ export interface SessionError {
   retry?: { at: number; attempt: number; maxAttempts: number }
   /** The one button. */
   button?: { label: string; does: 'continue' | 'release' | 'restore' }
+  /** The person can solve it in Settings. */
+  inSettings?: boolean
   /** It is about the messages that wait, and so comes after them. */
   afterWaiting?: boolean
 }
@@ -23,6 +25,7 @@ interface Words {
   title: string
   text?: string
   button?: string
+  inSettings?: boolean
   /** For the navbar. */
   short: string
   /** The gray line that stays in the chat. */
@@ -68,7 +71,8 @@ const WORDS: Record<Kind, Words> = {
   },
   not_installed: {
     title: 'Claude Code was not found',
-    text: 'Install it, or set MINKE_CLAUDE_COMMAND to its path and start Minke again.',
+    text: 'Install it. If it is installed, say where it is in Settings.',
+    inSettings: true,
     short: 'Claude Code was not found'
   },
   setup: {
@@ -141,6 +145,7 @@ export function errorOf(
       text: plain ? problem.message : words.text,
       output: problem && outputOf(problem),
       button: does && { label: words.button ?? 'Try again', does },
+      inSettings: words.inSettings,
       afterWaiting: !head.canContinue
     }
   }
@@ -173,6 +178,7 @@ export const shortWorktreeError = (worktree?: Schemas['WorktreeStatus']): string
 export function worktreeError({
   folder,
   branch,
+  location,
   worktree
 }: Schemas['Session']): SessionError | undefined {
   const again = (label: string) => ({ label, does: 'restore' as const })
@@ -209,6 +215,11 @@ export function worktreeError({
         button: again('Check again')
       }
     case 'project_missing':
+      if (location === 'project')
+        return {
+          title: 'The project folder was not found',
+          text: `It is not at \`${folder}\`. Put it back, or connect its disk. Minke notices by itself.`
+        }
       return {
         title: 'The repository was not found',
         text: `It is not at \`${inside < 0 ? folder : folder.slice(0, inside)}\`. Put it back, or connect its disk.`,

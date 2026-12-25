@@ -30,9 +30,11 @@
     /** Opens a window in the sidebar. */
     onwindow: (id: WindowId) => void
     onsidebar: () => void
+    /** Opens the settings of sandboxes, where the path of Claude's CLI is. */
+    onsettings: () => void
   }
 
-  let { workspace, session, onarchive, ondelete, onwindow, onsidebar }: Props = $props()
+  let { workspace, session, onarchive, ondelete, onwindow, onsidebar, onsettings }: Props = $props()
 
   let composer = $state<Composer>()
   let covered = $state(0)
@@ -125,18 +127,20 @@
       class="item"
       onSelect={() => void navigator.clipboard.writeText(session.info.folder)}
     >
-      Copy worktree path
+      Copy {session.hasWorktree ? 'worktree' : 'folder'} path
     </DropdownMenu.Item>
   {/snippet}
   {#snippet consequences()}
-    {#if leaves}
+    {#if !session.hasWorktree}
+      The session disappears from Minke. The project folder and all files in it stay.
+    {:else if leaves}
       The session disappears from Minke. The folder of its worktree and its branch stay.
     {:else}
       This deletes the session and its worktree. The branch and its commits are kept.
     {/if}
     Claude Code's own record of the conversation stays.
     {#if running}<b>Claude is still working and will be stopped.</b>{/if}
-    {#if lost && !leaves}<b>{lost}</b>{/if}
+    {#if lost && !leaves && session.hasWorktree}<b>{lost}</b>{/if}
   {/snippet}
   <SandboxButton onclick={() => onwindow('environment')}>{sandbox}</SandboxButton>
   {#if !session.sidebar.open}
@@ -156,10 +160,11 @@
       onsolve={() => solve(() => workspace.retryIssue())}
     />
   {:else if session.error}
-    {const { button, ...words } = $derived(session.error)}
+    {const { button, inSettings, ...words } = $derived(session.error)}
     <ErrorEntry
       {...words}
       label={button?.label}
+      onsettings={inSettings ? onsettings : undefined}
       onsolve={() =>
         solve(() => {
           if (button?.does === 'restore') return session.restoreWorktree()

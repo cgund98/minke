@@ -64,9 +64,24 @@ var _ sandbox.SessionWorkspace = (*Workspace)(nil)
 // NewWorkspace returns a Workspace.
 func NewWorkspace(opts WorkspaceOptions) *Workspace { return &Workspace{opts} }
 
-// EnsureFolder waits until the worktree was created, or says why it cannot be used.
+// EnsureFolder waits until the worktree was created, or says why it cannot be used. The
+// project's own folder only has to be there.
 func (w *Workspace) EnsureFolder(ctx context.Context, id string) error {
-	return w.Worktrees.Ensure(ctx, id)
+	session, err := w.Repository.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if session.Worktree != nil {
+		return w.Worktrees.Ensure(ctx, id)
+	}
+	if status := w.Worktrees.CheckProjectFolder(projectFolderOf(session)); status.Condition != worktree.ConditionReady {
+		return &worktree.ConditionError{Status: status}
+	}
+	return nil
+}
+
+func projectFolderOf(s Session) worktree.ProjectFolder {
+	return worktree.ProjectFolder{SessionID: s.ID, Folder: s.ProjectFolder}
 }
 
 func (w *Workspace) find(ctx context.Context, id string) (Session, project.Project, error) {
@@ -95,6 +110,12 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
+	if session.Worktree == nil {
+		if runtime.Isolated() {
+			return sandbox.Spec{}, nil, ErrNeedsWorktree
+		}
+		return sandbox.Spec{Dir: session.Folder()}, nil, nil
+	}
 	if !runtime.Isolated() {
 		return sandbox.Spec{
 			Dir: session.Folder(),
@@ -106,7 +127,7 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
-	gitFolder, err := gitFolderOf(session.Worktree)
+	gitFolder, err := gitFolderOf(*session.Worktree)
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
@@ -134,10 +155,10 @@ func (w *Workspace) BeforeStart(ctx context.Context, id string, runtime sandbox.
 		return nil
 	}
 	session, err := w.Repository.GetByID(ctx, id)
-	if err != nil {
+	if err != nil || session.Worktree == nil {
 		return err
 	}
-	return w.GitFiles.LockGitFile(session.Worktree)
+	return w.GitFiles.LockGitFile(*session.Worktree)
 }
 
 // AfterStop unlocks it, so that the user can move and delete the folder.
@@ -146,10 +167,10 @@ func (w *Workspace) AfterStop(ctx context.Context, id string, runtime sandbox.Ru
 		return nil
 	}
 	session, err := w.Repository.GetByID(ctx, id)
-	if err != nil {
+	if err != nil || session.Worktree == nil {
 		return err
 	}
-	_, err = w.GitFiles.UnlockGitFile(session.Worktree)
+	_, err = w.GitFiles.UnlockGitFile(*session.Worktree)
 	return err
 }
 

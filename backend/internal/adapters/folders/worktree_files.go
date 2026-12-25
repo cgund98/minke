@@ -28,7 +28,7 @@ var _ worktreefiles.Disk = WorktreeFiles{}
 func (WorktreeFiles) ReadFile(worktreeFolder, path string) (filecontent.Content, error) {
 	file, err := open(worktreeFolder, path)
 	switch {
-	case errors.Is(err, worktreefiles.ErrNoWorktree):
+	case errors.Is(err, worktreefiles.ErrNoFolder):
 		return filecontent.Content{}, err
 	case isMissing(err):
 		return filecontent.Content{Kind: filecontent.KindMissing}, nil
@@ -45,7 +45,7 @@ func (WorktreeFiles) ReadFile(worktreeFolder, path string) (filecontent.Content,
 // ReadPicture returns the bytes of a picture in a worktree.
 func (WorktreeFiles) ReadPicture(worktreeFolder, path string) ([]byte, error) {
 	file, err := open(worktreeFolder, path)
-	if errors.Is(err, worktreefiles.ErrNoWorktree) {
+	if errors.Is(err, worktreefiles.ErrNoFolder) {
 		return nil, err
 	}
 	if err != nil {
@@ -114,7 +114,7 @@ func (WorktreeFiles) ReadFolder(worktreeFolder, path string) ([]worktreefiles.En
 		path = "."
 	}
 	folder, err := open(worktreeFolder, path)
-	if errors.Is(err, worktreefiles.ErrNoWorktree) {
+	if errors.Is(err, worktreefiles.ErrNoFolder) {
 		return nil, err
 	}
 	if err != nil {
@@ -132,7 +132,7 @@ func (WorktreeFiles) ReadFolder(worktreeFolder, path string) ([]worktreefiles.En
 func open(worktreeFolder, path string) (*os.File, error) {
 	root, err := os.OpenRoot(worktreeFolder)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", worktreefiles.ErrNoWorktree, err)
+		return nil, fmt.Errorf("%w: %w", worktreefiles.ErrNoFolder, err)
 	}
 	defer func() { _ = root.Close() }()
 	// Opening a named pipe would otherwise wait until somebody writes to it.

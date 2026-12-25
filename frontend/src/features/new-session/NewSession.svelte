@@ -25,11 +25,12 @@
     onstart: () => Promise<string>
   }
 
-  /** What the name is for. */
-  const label = 'Worktree name'
-
   let { workspace, project, starting, onproject, onopen, onstart }: Props = $props()
 
+  /** What the name is for. */
+  const label = $derived(starting.inProject ? 'Session name' : 'Worktree name')
+
+  const PLACES = ['New worktree', 'Project folder'] as const
   const RECENT = 5
   /** On sample data, sandboxes always isolate. */
   const runtimes = $derived(
@@ -47,8 +48,12 @@
   let failure = $state('')
   let busy = false
 
-  const same = $derived(starting.name ? workspace.named(project, starting.name) : undefined)
-  const problem = $derived(failure || workspace.nameProblem(starting.name))
+  const same = $derived(
+    starting.name.trim() ? workspace.named(project, starting.name.trim()) : undefined
+  )
+  const problem = $derived(
+    failure || workspace.nameProblem(starting.name.trim(), starting.inProject)
+  )
   const bad = $derived(!!same || (checked && !!problem))
 
   let branches = $state.raw<BranchChoice>({ names: [], byDefault: '' })
@@ -60,7 +65,10 @@
   let noVMs = $state('')
   /** Without isolation, nothing of the settings is used. Who chose that here needs no other question. */
   const asks = $derived(
-    starting.runtime !== 'host' && !!sandbox && (!!sandbox.problem || !sandbox.approved)
+    !starting.inProject &&
+      starting.runtime !== 'host' &&
+      !!sandbox &&
+      (!!sandbox.problem || !sandbox.approved)
   )
 
   onMount(() => field?.focus())
@@ -112,6 +120,15 @@
     void readSandbox()
   }
 
+  /** A worktree's name is that of a branch too, which can have no spaces. */
+  const usable = (name: string) => (starting.inProject ? name : name.trim().replace(/\s/g, '-'))
+
+  function choosePlace(place: string) {
+    failure = ''
+    starting.inProject = place === 'Project folder'
+    starting.name = usable(starting.name)
+  }
+
   async function approve() {
     const wanted = project
     const answer = sandbox && (await workspace.approveSandboxConfig(wanted, sandbox))
@@ -144,7 +161,8 @@
     if (busy || !ready()) return
     busy = true
     await asked // Whoever types fast is done before the branches are there.
-    failure = starting.base ? await onstart() : 'Choose a source branch.'
+    const isReady = starting.inProject || starting.base
+    failure = isReady ? await onstart() : 'Choose a source branch.'
     busy = false
     if (failure) {
       field?.focus()
@@ -188,7 +206,10 @@
       autocapitalize="off"
       spellcheck="false"
       bind:this={field}
-      bind:value={() => starting.name, (name) => (starting.name = name.replace(/\s/g, '-'))}
+      bind:value={
+        () => starting.name,
+        (name) => (starting.name = starting.inProject ? name : name.replace(/\s/g, '-'))
+      }
       oninput={() => {
         checked = false
         failure = ''
@@ -206,6 +227,9 @@
         {same.deletion ? 'is still being deleted' : `already exists in ${project}`}.
         <button type="button" onclick={() => onopen(same)}>Open it</button>
       {:else if bad}{problem}
+      {:else if project && starting.inProject}
+        Claude works directly in your project folder, on this computer. It asks before it runs a
+        command.
       {:else if project}
         Also names the session and its branch.
         {#if runtime === 'host'}Claude works on this computer, without a sandbox. It can reach all
@@ -214,7 +238,7 @@
           computer.{#if noVMs}
             <span class="bad">That cannot start now: {noVMs}.</span>{/if}
         {:else if runtime}Claude works in a container.{/if}
-      {:else}Minke opens Git repositories, because each session gets its own worktree.{/if}
+      {:else}Minke opens Git repositories, so that a session can get a worktree of its own.{/if}
     </p>
     <div class="places">
       <SearchSelect
@@ -228,7 +252,16 @@
         extra={{ label: 'Open Folder…', icon: 'open', run: () => (folder = true) }}
         bind:open={choosing}
       />
-      {#if project}
+      {#if project && !workspace.isSample}
+        <span>in</span>
+        <Select
+          label="Folder"
+          options={PLACES}
+          width={180}
+          bind:value={() => PLACES[starting.inProject ? 1 : 0], choosePlace}
+        />
+      {/if}
+      {#if project && !starting.inProject}
         <span>from</span>
         <SearchSelect
           label="Source branch"

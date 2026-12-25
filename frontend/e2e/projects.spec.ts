@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Locator } from '@playwright/test'
 import {
@@ -213,7 +213,7 @@ test('searches, renames, archives, and deletes sessions', async ({ page, shell, 
 })
 
 test.describe('without Claude', () => {
-  test.use({ agentInstalled: false })
+  test.use({ agentInstalled: false, expectedErrors: /status of 422/ })
 
   test('says that Claude could not start', async ({ page, shell, repository }) => {
     await page.goto('/')
@@ -229,6 +229,22 @@ test.describe('without Claude', () => {
     await expect(strip(page).getByRole('button', { name: 'Send again' })).toBeHidden()
     const row = navbar(page).getByRole('button', { name: /^first Needs you/ })
     await expect(row).toContainText('Claude Code was not found')
+
+    // The way to where the person can say where it is.
+    await error.getByRole('button', { name: 'Open Settings' }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    const path = settings.getByRole('textbox', { name: /^Path to Claude Code/ })
+    await path.fill('/gone/claude')
+    await settings.getByRole('button', { name: 'Save' }).click()
+    await expect(settings.getByRole('alert').first()).toHaveText(
+      'There is no file at /gone/claude.'
+    )
+    await path.fill('/bin/sh')
+    await settings.getByRole('button', { name: 'Save' }).click()
+    await expect(settings.getByText('Saved.')).toBeVisible()
+    expect(await readFile(shell.sandboxDefaults, 'utf8')).toMatch(/host_claude_path = .\/bin\/sh/)
+    await page.keyboard.press('Escape')
+    await expect(settings).toBeHidden()
 
     await error.getByRole('button', { name: 'Try again' }).click()
     await expect(error).toContainText('Claude Code was not found')

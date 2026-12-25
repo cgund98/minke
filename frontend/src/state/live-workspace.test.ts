@@ -19,6 +19,7 @@ const session = (id: string, projectId = 'p1'): Schemas['Session'] => ({
   createdAt: AT,
   branch: id,
   baseBranch: 'main',
+  location: 'worktree',
   worktree: { condition: 'ready' }
 })
 const project = (id: string, folder: string): Schemas['Project'] => ({
@@ -343,4 +344,40 @@ test('a first message that is being changed does not go by itself', async () => 
   expect(sent).toEqual([])
   expect(draft.text).toBe('Look at')
   expect(draft.blocked).toBe(false)
+})
+
+test('asks nothing about a branch without a worktree, and still sees that files changed', async () => {
+  const { branch, baseBranch, ...rest } = session('s1')
+  expect([branch, baseBranch]).toEqual(['s1', 'main'])
+  api.sessions = [{ ...rest, location: 'project' }]
+  api.disconnect()
+  const known = workspace.find('s1')!
+  await vi.waitUntil(() => !known.hasWorktree, { timeout: 3_000 })
+  api.requests.length = 0
+  const close = workspace.show(known)
+  await vi.waitUntil(() => texts().length)
+  const before = known.looks
+  known.readBranch(true)
+  expect(known.looks).toBe(before + 1)
+  api.send('minke.code_review.v1.changed', {}, 's1')
+  api.send('minke.worktree.v1.changed', { condition: 'ready' }, 's1')
+  await vi.waitUntil(() => known.looks > before + 1)
+  expect(api.requests.filter((name) => /branch|changes|code-review/.test(name))).toEqual([])
+  close()
+})
+
+test('starts a session in the project folder without a branch or a sandbox', async () => {
+  let body: Promise<unknown> | undefined
+  api.answer = (request) => {
+    if (request.method !== 'PUT') return undefined
+    body = request.clone().json()
+    return Response.json({ detail: 'no' }, { status: 409 })
+  }
+  const starting = new NewSession()
+  starting.name = ' Tidy up '
+  starting.base = 'main'
+  starting.runtime = 'docker'
+  starting.inProject = true
+  await workspace.start('app', starting)
+  expect(await body).toEqual({ projectId: 'p1', name: 'Tidy up', location: 'project' })
 })

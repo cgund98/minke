@@ -508,3 +508,17 @@ func TestRemoveWithASubmodule(t *testing.T) {
 	require.NoError(t, g.Remove(t.Context(), w, false))
 	assert.NoDirExists(t, w.Folder)
 }
+
+func TestRemoveNeverTakesTheProjectItself(t *testing.T) {
+	t.Parallel()
+	project := newRepository(t)
+	linked := filepath.Join(t.TempDir(), "linked") // Git would remove this one.
+	git(t, project, "worktree", "add", "-q", linked)
+	for _, folder := range []string{project, linked} {
+		for _, force := range []bool{false, true} {
+			err := g.Remove(t.Context(), worktree.Worktree{SessionID: "s1", Repository: folder, Folder: folder + "/."}, force)
+			require.ErrorAs(t, err, new(*worktree.RefusedError))
+		}
+		assert.FileExists(t, filepath.Join(folder, "a.txt"))
+	}
+}

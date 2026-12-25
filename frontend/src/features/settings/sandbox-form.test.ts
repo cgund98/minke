@@ -90,6 +90,23 @@ test('the defaults of all projects have a file of their own', async () => {
   expect(files.file.revision).toBe('r1')
 })
 
+test('what is wrong with the path of Claude goes beside it, and it stays', async () => {
+  files.sandboxDefaults = () => files.file as never
+  files.changeSandboxDefaults = (() => ({ hostClaudePath: 'There is no file.' })) as never
+  form = new SandboxForm(files)
+  await form.load()
+  form.fields.hostClaudePath = ' /gone/claude '
+  expect(settingsFrom(form.fields).hostClaudePath).toBe('/gone/claude')
+  await form.save()
+  expect(form.pathProblem).toBe('There is no file.')
+  expect(form.problem).toBe('')
+  expect(form.isSaved).toBe(false)
+  expect(form.fields.hostClaudePath).toBe(' /gone/claude ')
+  form.discard()
+  expect(form.pathProblem).toBe('')
+  expect(form.fields.hostClaudePath).toBe('')
+})
+
 test('a second load does not overwrite what is typed after the first', async () => {
   const answers: (() => void)[] = []
   files.sandboxConfig = () =>

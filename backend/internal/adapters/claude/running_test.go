@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -332,6 +333,21 @@ func TestStartOfAConversation(t *testing.T) {
 	})
 }
 
+func TestClaudeIsToldThatItWorksInTheUsersOwnFolder(t *testing.T) {
+	starter := answering(nil)
+	runtime := New(func(string) Installation {
+		return Installation{Command: []string{"claude"}, Transcripts: t.TempDir(), Attachments: t.TempDir()}
+	}, starter, slog.New(slog.DiscardHandler))
+	runtime.InProject(func(_ context.Context, sessionID string) (bool, error) { return sessionID == "s1", nil })
+	for i, about := range []string{aboutTheProject, aboutMinke} {
+		a, err := runtime.Start(t.Context(), agent.StartOptions{SessionID: []string{"s1", "s2"}[i]})
+		require.NoError(t, err)
+		args := starter.processes[i].args
+		assert.Equal(t, about, args[slices.Index(args, "--append-system-prompt")+1])
+		require.NoError(t, a.Stop(t.Context()))
+	}
+}
+
 func TestOnlyAnIsolatedAgentUsesToolsWithoutAsking(t *testing.T) {
 	for isolated, mode := range map[bool]string{false: "manual", true: "bypassPermissions"} {
 		starter, attachments := answering(nil), filepath.Join(t.TempDir(), "s1", "attachments")
@@ -345,7 +361,11 @@ func TestOnlyAnIsolatedAgentUsesToolsWithoutAsking(t *testing.T) {
 		// In a container nobody is asked, and the folder is mounted.
 		if isolated {
 			assert.NotContains(t, starter.processes[0].args, "--add-dir")
+			assert.NotContains(t, starter.processes[0].args, "--settings")
 		} else {
+			// The user's or the project's own rules cannot skip the question.
+			assert.Contains(t, strings.Join(starter.processes[0].args, " "),
+				` --settings {"permissions":{"ask":["Bash","Monitor","PowerShell"]},"sandbox":{"autoAllowBashIfSandboxed":false}} `)
 			assert.Contains(t, strings.Join(starter.processes[0].args, " "), " --add-dir "+attachments+" ")
 			assert.DirExists(t, attachments)
 		}

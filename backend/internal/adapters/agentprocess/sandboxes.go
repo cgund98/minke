@@ -48,7 +48,7 @@ func (s *Sandboxes) Status(sessionID string) agent.SandboxStatus {
 }
 
 var stageText = map[sandbox.Stage]string{
-	sandbox.StageFolder:  "Creating the worktree",
+	sandbox.StageFolder:  "Preparing the folder",
 	sandbox.StageSandbox: "Starting the sandbox",
 	sandbox.StageCheck:   "Checking the image",
 	sandbox.StageSetup:   "Running the setup",

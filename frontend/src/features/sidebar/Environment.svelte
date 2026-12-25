@@ -35,7 +35,9 @@
     ports: Port[]
     onfix: () => void
     onact: (act: Act) => void
-    /** The apps that can open the worktree. Without any, there is no menu. */
+    /** What the folder is, for the middle of a sentence. */
+    folder?: string
+    /** The apps that can open the folder. Without any, there is no menu. */
     apps: readonly AppId[]
     onopen: (app: AppId) => void
     /** Opens a server. Without it, the browser follows the link. */
@@ -65,6 +67,7 @@
     log,
     problem,
     path,
+    folder = 'worktree',
     ports,
     apps,
     onfix,
@@ -153,9 +156,9 @@
     {/if}
 
     <section>
-      <h3>Worktree</h3>
+      <h3>{capitalized(folder)}</h3>
       <div class="path">
-        <Copyable text={path} what="worktree path" />
+        <Copyable text={path} what="{folder} path" />
         {#if apps.length}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger class="trigger">
@@ -246,7 +249,7 @@
       <AlertDialog.Description class="dialog-text">
         {#if asking === 'Rebuild'}{@render rebuilding()}{/if}
         {#if busy}Claude is in the middle of something and will be stopped.{/if}
-        Your changes stay in the worktree.
+        Your changes stay in the {folder}.
       </AlertDialog.Description>
       <div class="dialog-actions">
         <AlertDialog.Cancel>

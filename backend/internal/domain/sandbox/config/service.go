@@ -44,12 +44,15 @@ type Factory struct {
 	builtIn      Defaults
 	maxCPUs      int
 	archives     ImageArchives
+	hostClaude   HostClaude
+	// readingDefaults makes the newest path be the one that counts.
+	readingDefaults sync.Mutex
 }
 
 // NewFactory returns a Factory. maxCPUs is how many this computer has.
-func NewFactory(files Files, defaultsFile DefaultsFile, repository Repository, builtIn Defaults, maxCPUs int, archives ImageArchives) *Factory {
+func NewFactory(files Files, defaultsFile DefaultsFile, repository Repository, builtIn Defaults, maxCPUs int, archives ImageArchives, hostClaude HostClaude) *Factory {
 	builtIn.CPUs = min(builtIn.CPUs, maxCPUs)
-	return &Factory{files: files, defaultsFile: defaultsFile, repository: repository, builtIn: builtIn, maxCPUs: maxCPUs, archives: archives}
+	return &Factory{files: files, defaultsFile: defaultsFile, repository: repository, builtIn: builtIn, maxCPUs: maxCPUs, archives: archives, hostClaude: hostClaude}
 }
 
 // usable returns the settings, or an *InvalidError or ErrNotApproved.
@@ -87,6 +90,9 @@ func (f *Factory) look(ctx context.Context, in project.Project) (State, error) {
 			return State{}, err
 		}
 		state.Invalid = err
+	}
+	if file.Settings.HostClaudePath != nil {
+		state.Invalid = invalid("%s belongs to you, not to a project. Set it in Minke's settings, under Sandbox.", SettingHostClaudePath)
 	}
 	if !file.Exists {
 		state.Approved = true

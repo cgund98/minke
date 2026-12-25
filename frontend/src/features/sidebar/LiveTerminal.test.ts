@@ -51,6 +51,7 @@ beforeEach(async () => {
       createdAt: AT,
       branch: 'one',
       baseBranch: 'main',
+      location: 'worktree',
       worktree: { condition: 'ready' }
     }
   ]

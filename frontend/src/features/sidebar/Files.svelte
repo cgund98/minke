@@ -10,8 +10,9 @@
 
   interface Props {
     sidebar: Sidebar
-    /** What the worktree is called. */
+    /** What the folder is called, and what it is. */
     title: string
+    kind?: string
     tree: TreeEntry[]
     /** There is more at the top than `tree` has. */
     truncated?: boolean
@@ -23,7 +24,16 @@
     onfolder?: (path: string) => void
   }
 
-  let { sidebar, title, tree, truncated = false, marks, instead, onfolder }: Props = $props()
+  let {
+    sidebar,
+    title,
+    kind = 'worktree',
+    tree,
+    truncated = false,
+    marks,
+    instead,
+    onfolder
+  }: Props = $props()
 
   const isOpen = (path: string) => sidebar.toggled.has(folderKey(path)) === !!onfolder
 
@@ -77,7 +87,7 @@
 
 <WindowBar>
   <span>{title}</span>
-  {#snippet end()}worktree{/snippet}
+  {#snippet end()}{kind}{/snippet}
 </WindowBar>
 <WindowBody {sidebar} id="files">
   {#if tree.length}

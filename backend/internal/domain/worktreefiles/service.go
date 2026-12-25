@@ -1,4 +1,4 @@
-// Package worktreefiles shows the files of a session's worktree as they are on the disk.
+// Package worktreefiles shows the files of the folder that a session works in, as they are on the disk.
 // It changes nothing, so it does not wait for the agent or for Git steps.
 package worktreefiles
 
@@ -16,8 +16,8 @@ import (
 
 const maxEntries = 5000
 
-// ErrNoWorktree means that the folder of the worktree cannot be opened.
-var ErrNoWorktree = errors.New("the worktree's folder cannot be opened")
+// ErrNoFolder means that the folder that the session works in cannot be opened.
+var ErrNoFolder = errors.New("the session's folder cannot be opened")
 
 // ErrNoPicture means that a path has no picture that Minke can show.
 var ErrNoPicture = errors.New("there is no picture at this path")
@@ -35,7 +35,7 @@ type Folder struct {
 }
 
 // Disk reads below a worktree's folder, and never outside of it, also not through a link.
-// It returns ErrNoWorktree when that folder is gone.
+// It returns ErrNoFolder when that folder is gone.
 type Disk interface {
 	ReadFile(worktreeFolder, path string) (filecontent.Content, error)
 	// ReadPicture returns ErrNoPicture for everything else.
@@ -47,56 +47,64 @@ type Disk interface {
 // IgnoreChecker knows Git's ignore rules.
 type IgnoreChecker interface {
 	// Ignored returns those of the paths that Git ignores.
-	Ignored(ctx context.Context, w worktree.Worktree, paths []string) (map[string]bool, error)
+	Ignored(ctx context.Context, in Place, paths []string) (map[string]bool, error)
 }
 
-// Worktrees is the worktree.Service.
-type Worktrees interface {
-	Check(ctx context.Context, sessionID string) (worktree.Worktree, worktree.Status, error)
-	LastKnown(ctx context.Context, sessionID string) (worktree.Worktree, worktree.Status, error)
+// Place is where a session works.
+type Place struct {
+	Folder string
+	// Worktree is nil when it is the project's own folder.
+	Worktree *worktree.Worktree
+}
+
+// Places knows where the sessions work.
+type Places interface {
+	Check(ctx context.Context, sessionID string) (Place, worktree.Status, error)
+	// LastKnown does not start Git. The folder may be gone since a few seconds.
+	LastKnown(ctx context.Context, sessionID string) (Place, worktree.Status, error)
 }
 
 // Service reads files and folders for people.
 type Service struct {
-	worktrees Worktrees
-	disk      Disk
-	git       IgnoreChecker
+	places Places
+	disk   Disk
+	git    IgnoreChecker
 }
 
 // NewService returns a Service.
-func NewService(worktrees Worktrees, disk Disk, git IgnoreChecker) *Service {
-	return &Service{worktrees: worktrees, disk: disk, git: git}
+func NewService(places Places, disk Disk, git IgnoreChecker) *Service {
+	return &Service{places: places, disk: disk, git: git}
 }
 
 // ReadFile returns what is at a path. A window asks every few seconds, so this starts Git
 // only when the worktree is gone.
 func (s *Service) ReadFile(ctx context.Context, sessionID, path string) (filecontent.Content, error) {
-	w, err := ready(s.worktrees.LastKnown(ctx, sessionID))
+	in, err := ready(s.places.LastKnown(ctx, sessionID))
 	if err != nil {
 		return filecontent.Content{}, err
 	}
-	file, err := s.disk.ReadFile(w.Folder, path)
+	file, err := s.disk.ReadFile(in.Folder, path)
 	return file, s.explain(ctx, sessionID, err)
 }
 
 // ReadPicture returns the bytes of a PNG, JPEG, GIF, or WebP.
 func (s *Service) ReadPicture(ctx context.Context, sessionID, path string) ([]byte, error) {
-	w, err := ready(s.worktrees.LastKnown(ctx, sessionID))
+	in, err := ready(s.places.LastKnown(ctx, sessionID))
 	if err != nil {
 		return nil, err
 	}
-	content, err := s.disk.ReadPicture(w.Folder, path)
+	content, err := s.disk.ReadPicture(in.Folder, path)
 	return content, s.explain(ctx, sessionID, err)
 }
 
 // ReadFolder returns what is in one folder, without what Git ignores. An empty path is
 // the top of the worktree.
 func (s *Service) ReadFolder(ctx context.Context, sessionID, folder string) (Folder, error) {
-	w, err := ready(s.worktrees.Check(ctx, sessionID))
+	in, err := ready(s.places.Check(ctx, sessionID))
 	if err != nil {
 		return Folder{}, err
 	}
-	entries, err := s.disk.ReadFolder(w.Folder, folder)
+	entries, err := s.disk.ReadFolder(in.Folder, folder)
 	if err != nil {
 		return Folder{}, s.explain(ctx, sessionID, err)
 	}
@@ -108,7 +116,7 @@ func (s *Service) ReadFolder(ctx context.Context, sessionID, folder string) (Fol
 	for i, entry := range entries {
 		paths[i] = path.Join(folder, entry.Name)
 	}
-	ignored, err := s.git.Ignored(ctx, w, paths)
+	ignored, err := s.git.Ignored(ctx, in, paths)
 	if err != nil {
 		return Folder{}, err
 	}
@@ -131,18 +139,18 @@ func compare(a, b Entry) int {
 
 // explain finds out why a worktree is gone, which also tells every window.
 func (s *Service) explain(ctx context.Context, sessionID string, err error) error {
-	if !errors.Is(err, ErrNoWorktree) {
+	if !errors.Is(err, ErrNoFolder) {
 		return err
 	}
-	if _, reason := ready(s.worktrees.Check(ctx, sessionID)); reason != nil {
+	if _, reason := ready(s.places.Check(ctx, sessionID)); reason != nil {
 		return reason
 	}
 	return err
 }
 
-func ready(w worktree.Worktree, status worktree.Status, err error) (worktree.Worktree, error) {
+func ready(in Place, status worktree.Status, err error) (Place, error) {
 	if err == nil && status.Condition != worktree.ConditionReady {
 		err = &worktree.ConditionError{Status: status}
 	}
-	return w, err
+	return in, err
 }

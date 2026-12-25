@@ -24,6 +24,10 @@ The conversations of other sessions are not here, but in the CLI's own files. Ca
 
 `backend/internal/adapters/sqlite/` holds the connection, the migrations, and the transaction manager. Migrations run at the start, each once and in a transaction. While nothing is released, there is only one, `0001_initial.sql`. Change it, and [start afresh](../codebase/environment.md#files) with your copy. From the first release on, add another instead. The driver is `modernc.org/sqlite`, which needs no C compiler.
 
+### Sessions
+
+A row in `sessions` also holds the session's [worktree](../projects/worktrees.md). For a session [in the project folder](../projects/projects.md#in-the-project-folder), `worktree_state`, `worktree_folder`, `branch`, `base_branch`, and `base_commit` are all `NULL`, and a `CHECK` allows only all or none. That is the only record of which kind it is: the API derives `location` from it, and the folder is that of the project. In Go, `session.Session.Worktree` is `nil`.
+
 ### Sandboxes
 
 Each session has one row in `sandboxes`, made in the same transaction as the session's own.

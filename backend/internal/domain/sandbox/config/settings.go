@@ -31,6 +31,10 @@ type Settings struct {
 	Copy         []string
 	Caches       []string
 	Env          map[string]string
+	// HostClaudePath is where Claude's CLI is, for sessions that run directly on this computer.
+	// Only the user's own file can have it: a repository must not choose a program that runs
+	// here. No sandbox is made of it.
+	HostClaudePath *string
 }
 
 // Defaults are for what a project does not say.
@@ -87,9 +91,17 @@ type InvalidError struct {
 	Message string
 	// File is the path of the user's defaults, if they are what is wrong.
 	File string
+	// Setting is the key of the one that is wrong, if a client can show the problem beside it.
+	Setting string
 }
 
+// SettingHostClaudePath is the key of Settings.HostClaudePath.
+const SettingHostClaudePath = "host_claude_path"
+
 func (e *InvalidError) Error() string { return cmp.Or(e.File, FilePath) + ": " + e.Message }
+
+// Reason is the message without the name of the setting, to show beside it.
+func (e *InvalidError) Reason() string { return strings.TrimPrefix(e.Message, e.Setting+": ") }
 
 // Is makes errors.Is(err, ErrInvalid) true.
 func (e *InvalidError) Is(target error) bool { return target == ErrInvalid }

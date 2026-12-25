@@ -74,9 +74,14 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	agentFiles := claude.NewSandboxFiles(cfg.AppPath, attachedFiles.SentFolder, userSettings,
 		claude.TokenFile{Path: cfg.ClaudeTokenFile, MayBeMissing: cfg.ClaudeTokenIsDefault}, projectRepository, agentRepository, logger)
 	configFiles := sandboxfile.New(logger)
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, errors.Join(err, database.Close())
+	}
+	hostClaude := claude.NewHostCommand(home, cfg.ClaudeCommand)
 	configs := sandboxconfig.NewFactory(
 		configFiles, sandboxfile.NewDefaults(cfg.SandboxDefaultsFile()), repo.NewSandboxConfigRepository(database), sandboxconfig.GlobalDefaults, goruntime.NumCPU(),
-		imagearchive.NewFinder(goruntime.GOARCH, git.IsTracked))
+		imagearchive.NewFinder(goruntime.GOARCH, git.IsTracked), hostClaude)
 	sessionRepository := repo.NewSessionRepository(database)
 	worktreeRepository := repo.NewWorktreeRepository(database)
 	bus := events.NewBus()
@@ -95,7 +100,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Events:    bus,
 		Logger:    logger,
 	})
-	agentRuntime, err := newAgentRuntime(cfg, engine, agentFiles, attachedFiles, logger)
+	agentRuntime, err := newAgentRuntime(cfg, hostClaude, sessionRepository, engine, agentFiles, attachedFiles, logger)
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
@@ -140,6 +145,11 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	branches.WhenPushed(reviews.Pushed)
 	branches.WhenSourceChanged(reviews.SourceChanged)
 	chats.WhenWithdrawn(reviews.Withdrawn)
+	sandboxConfigs := sandboxconfig.NewService(configs, projectRepository)
+	// Also tells hostClaude where the CLI is.
+	if _, err := sandboxConfigs.Defaults(); err != nil {
+		logger.Error("could not read the user's defaults for sandboxes", "error", err)
+	}
 	app := &App{
 		Services: Services{
 			Chats: chats, Overview: overview, Events: bus,
@@ -148,11 +158,11 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 			Attachments:     attachments,
 			Branches:        branches,
 			Reviews:         reviews,
-			SandboxConfigs:  sandboxconfig.NewService(configs, projectRepository),
+			SandboxConfigs:  sandboxConfigs,
 			SandboxRuntimes: engine,
 			Sandboxes:       engine,
 			Terminals:       terminals,
-			Files:           worktreefiles.NewService(worktrees, folders.WorktreeFiles{}, git.IgnoreChecker{}),
+			Files:           worktreefiles.NewService(session.NewPlaces(sessionRepository, worktrees), folders.WorktreeFiles{}, git.IgnoreChecker{}),
 		},
 		database: database, worktrees: worktrees, sandboxes: engine, supervisors: supervisors,
 	}

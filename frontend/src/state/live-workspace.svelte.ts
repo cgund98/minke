@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import type { ApiClient } from '../api/client'
 import { openEvents, type ApiEvent, type Schemas } from '../api/events'
-import { answerOf } from '../api/request'
+import { answerOf, sentence } from '../api/request'
 import type { NewSession } from './draft.svelte'
 import { deletionStatus } from './deletion'
 import { applyChange, type LiveList } from './live-list'
@@ -16,6 +16,7 @@ import {
   type BranchChoice,
   type FolderAnswer,
   type Found,
+  type PathProblem,
   type SandboxConfig,
   type SandboxSettings
 } from './workspace.svelte'
@@ -192,7 +193,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       if (!session) return
       const { codeReview } = event.data as Schemas['CodeReviewChangedPayload']
       session.info = { ...session.info, codeReview }
-      if (session === this.#shown) void session.branch.codeReview.load()
+      if (session === this.#shown && session.hasWorktree) void session.branch.codeReview.load()
     }
     if (event.type === 'minke.overview.v1.changed') {
       const change = event.data as Schemas['OverviewChangedPayload']
@@ -319,27 +320,40 @@ export class LiveWorkspace extends Workspace<LiveSession> {
 
   async changeSandboxDefaults(
     { revision }: SandboxConfig,
-    { image, runtime, memoryMb, cpus }: SandboxSettings
-  ): Promise<SandboxConfig | string> {
-    const { data, problem } = await answerOf(
+    { image, runtime, memoryMb, cpus, hostClaudePath }: SandboxSettings
+  ): Promise<SandboxConfig | PathProblem | string> {
+    const { data, problem, errors } = await answerOf(
       this.client.PUT('/api/v1/sandbox-defaults', {
-        body: { expectedRevision: revision, settings: { image, runtime, memoryMb, cpus } }
+        body: {
+          expectedRevision: revision,
+          settings: { image, runtime, memoryMb, cpus, hostClaudePath }
+        }
       })
     )
     if (data) this.sandboxChanges++
+    const path = errors?.find(({ location }) => location === 'body.settings.hostClaudePath')
+    if (path?.message) return { hostClaudePath: sentence(path.message) }
     return data ? { ...data, approved: true } : (problem ?? '')
   }
 
   async start(
     project: string,
-    { name, base, runtime, draft }: NewSession
+    { name, inProject, base, runtime, draft }: NewSession
   ): Promise<LiveSession | string> {
     const projectId = this.#idOf(project)
     if (!projectId) return 'Choose a project.'
     const { data, problem } = await answerOf(
       this.client.PUT('/api/v1/sessions/{sessionId}', {
         params: { path: { sessionId: crypto.randomUUID() } },
-        body: { projectId, name, baseBranch: base, runtime: runtime || undefined }
+        body: inProject
+          ? { projectId, name: name.trim(), location: 'project' }
+          : {
+              projectId,
+              name,
+              location: 'worktree',
+              baseBranch: base,
+              runtime: runtime || undefined
+            }
       })
     )
     if (!data) return problem ?? ''
@@ -364,8 +378,9 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     if (session.draft.text === text) await session.send()
   }
 
-  nameProblem(name: string): string {
-    return name ? '' : 'Enter a worktree name to start.' // The API knows the other rules.
+  nameProblem(name: string, inProject = false): string {
+    // The API knows the other rules.
+    return name ? '' : `Enter a ${inProject ? 'session' : 'worktree'} name to start.`
   }
 
   async send(session: LiveSession): Promise<void> {
@@ -407,7 +422,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
 
   // A renamed session still holds the name of its branch.
   protected override namesOf(session: LiveSession): string[] {
-    return [session.name, session.info.branch]
+    return [session.name, session.info.branch ?? session.name]
   }
 
   async search(text: string, project: string, signal: AbortSignal): Promise<Found<LiveSession>[]> {

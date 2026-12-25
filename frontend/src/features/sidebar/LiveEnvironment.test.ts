@@ -61,6 +61,7 @@ beforeEach(async () => {
       createdAt: AT,
       branch: 'one',
       baseBranch: 'main',
+      location: 'worktree',
       worktree: { condition: 'creating' }
     }
   ]
@@ -294,4 +295,21 @@ test('measures only while it is open', async () => {
   await vi.advanceTimersByTimeAsync(60_000)
   expect(api.count(`GET ${DETAILS}`)).toBe(before)
   vi.useRealTimers()
+})
+
+test('in the project folder there is no branch, and no other sandbox to choose', async () => {
+  state = { ...state, phase: 'stopped', runtime: 'host', isolated: false }
+  const known = workspace.find('s1')!
+  known.info = {
+    ...known.info,
+    ...{ location: 'project', branch: undefined, baseBranch: undefined },
+    ...{ runtime: 'host', isolated: false, folder: '/work/app' }
+  }
+  const { container } = await open()
+  expect(screen.getByRole('heading', { name: 'Project folder' })).toBeTruthy()
+  expect(screen.getByRole('status').parentElement?.textContent).toContain('in the project folder')
+  expect(screen.queryByRole('button', { name: 'Change sandbox' })).toBeNull()
+  expect(screen.queryByRole('button', { name: /^Branch/ })).toBeNull()
+  await fireEvent.click(screen.getByRole('button', { name: /What it can reach/ }))
+  expect(container.textContent).toContain('Only a session with a worktree')
 })

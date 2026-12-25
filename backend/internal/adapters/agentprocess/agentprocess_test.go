@@ -74,7 +74,7 @@ func startEngineWithSettings(t *testing.T) (*sandbox.Service, *atomic.Bool) {
 	_, err = repo.NewProjectRepository(database).CreateOrTouch(t.Context(), project.Project{ID: "p1", Folder: "/p", CreatedAt: created, LastUsedAt: created})
 	require.NoError(t, err)
 	_, err = repo.NewSessionRepository(database).Create(t.Context(), session.Session{
-		ID: "s1", ProjectID: "p1", Name: "one", CreatedAt: created, Worktree: worktree.Worktree{State: worktree.StateCreated},
+		ID: "s1", ProjectID: "p1", Name: "one", CreatedAt: created, Worktree: &worktree.Worktree{State: worktree.StateCreated},
 	})
 	require.NoError(t, err)
 	require.NoError(t, engine.Create(t.Context(), "s1", sandbox.RuntimeHost))

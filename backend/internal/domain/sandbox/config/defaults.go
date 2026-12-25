@@ -1,13 +1,29 @@
 package config
 
-import "errors"
+import (
+	"errors"
+	"path/filepath"
+	"strings"
+)
 
 // DefaultsFile is the user's own file with defaults, which every project shares.
 type DefaultsFile interface {
 	Path() string
-	// Read and Write are as those of Files.
+	// Read and Write are as those of Files. With ErrInvalid, Read still returns HostClaudePath
+	// if that can be found.
 	Read() (File, error)
 	Write(expectedRevision string, settings Settings) (File, error)
+}
+
+// HostClaude is Claude's CLI for sessions that run directly on this computer.
+type HostClaude interface {
+	// Check says why the file at a path cannot be started, or nothing.
+	Check(path string) error
+	// Use says where it is from now on. With an empty path, it is the one that Found returns.
+	Use(path string)
+	// Found returns the full path of the one that counts while the user has chosen none. It is
+	// empty when there is none.
+	Found() string
 }
 
 // DefaultsState is what there is to know about the user's defaults.
@@ -17,13 +33,17 @@ type DefaultsState struct {
 	Invalid   error    // An *InvalidError, or nil.
 	BuiltIn   Defaults // For what the file does not say.
 	Effective Defaults // What counts. BuiltIn when Invalid is set.
+	// FoundClaude is the CLI for sessions on this computer, without HostClaudePath.
+	FoundClaude string
 }
 
 // lookAtDefaults reads the user's file. It needs no approval: it is not from a
 // repository, and only the user can write it.
 func (f *Factory) lookAtDefaults() (DefaultsState, error) {
+	f.readingDefaults.Lock()
+	defer f.readingDefaults.Unlock()
 	file, err := f.defaultsFile.Read()
-	state := DefaultsState{File: file, Path: f.defaultsFile.Path(), BuiltIn: f.builtIn, Effective: f.builtIn}
+	state := DefaultsState{File: file, Path: f.defaultsFile.Path(), BuiltIn: f.builtIn, Effective: f.builtIn, FoundClaude: f.hostClaude.Found()}
 	if err != nil && !errors.Is(err, ErrInvalid) {
 		return DefaultsState{}, err
 	}
@@ -31,6 +51,9 @@ func (f *Factory) lookAtDefaults() (DefaultsState, error) {
 		state.Effective, err = f.checkDefaults(file.Settings)
 	}
 	state.Invalid = f.inDefaultsFile(err)
+	// Also when something is wrong, in this line or another one. Sessions on this computer do not
+	// need the rest, and a path that cannot be used is refused where it would be started.
+	f.hostClaude.Use(valueOr(file.Settings.HostClaudePath, ""))
 	return state, nil
 }
 
@@ -45,6 +68,9 @@ func (f *Factory) checkDefaults(settings Settings) (Defaults, error) {
 			return f.builtIn, invalid("%s belongs to one project. Move it to the %s of that project.", name, FilePath)
 		}
 	}
+	if path := settings.HostClaudePath; path != nil && !filepath.IsAbs(*path) && !strings.HasPrefix(*path, "~/") {
+		return f.builtIn, invalidPath("use a full path, or one that starts with ~/.")
+	}
 	config := settings.withDefaults(f.builtIn)
 	if err := config.check(f.maxCPUs); err != nil {
 		return f.builtIn, err
@@ -52,11 +78,15 @@ func (f *Factory) checkDefaults(settings Settings) (Defaults, error) {
 	return Defaults{Image: config.Image, VMImage: config.VMImage, Runtime: config.Runtime, MemoryMB: config.MemoryMB, CPUs: config.CPUs}, nil
 }
 
+func invalidPath(reason string) error {
+	return &InvalidError{Message: SettingHostClaudePath + ": " + reason, Setting: SettingHostClaudePath}
+}
+
 // inDefaultsFile makes an *InvalidError name the user's file and not the project's.
 func (f *Factory) inDefaultsFile(err error) error {
 	var wrong *InvalidError
 	if errors.As(err, &wrong) {
-		return &InvalidError{Message: wrong.Message, File: f.defaultsFile.Path()}
+		return &InvalidError{Message: wrong.Message, File: f.defaultsFile.Path(), Setting: wrong.Setting}
 	}
 	return err
 }
@@ -71,6 +101,17 @@ func (s *Service) ChangeDefaults(expectedRevision string, settings Settings) (De
 	defer s.changingDefaults.Unlock()
 	if _, err := s.factory.checkDefaults(settings); err != nil {
 		return DefaultsState{}, s.factory.inDefaultsFile(err)
+	}
+	// Only now, while somebody looks. Written by hand, or when the program goes away later, it
+	// must not keep containers from starting, or other settings from being changed.
+	before, err := s.factory.defaultsFile.Read()
+	if err != nil && !errors.Is(err, ErrInvalid) {
+		return DefaultsState{}, err
+	}
+	if path := settings.HostClaudePath; path != nil && *path != valueOr(before.Settings.HostClaudePath, "") {
+		if err := s.factory.hostClaude.Check(*path); err != nil {
+			return DefaultsState{}, s.factory.inDefaultsFile(invalidPath(err.Error() + "."))
+		}
 	}
 	if _, err := s.factory.defaultsFile.Write(expectedRevision, settings); err != nil {
 		return DefaultsState{}, s.factory.inDefaultsFile(err)

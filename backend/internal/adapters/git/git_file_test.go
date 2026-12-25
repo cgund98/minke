@@ -10,6 +10,7 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/domain/branch"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
+	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 )
 
 // newMisled is a worktree whose .git file was replaced, as root in a VM can do. It leads to
@@ -56,7 +57,7 @@ func TestNothingFollowsAReplacedGitFile(t *testing.T) {
 			facts := inspect(t, w)
 			s.requireNotRun(t, "Inspect")
 			assert.False(t, facts.Connected)
-			_, _ = IgnoreChecker{}.Ignored(t.Context(), w, []string{"a.txt"})
+			_, _ = IgnoreChecker{}.Ignored(t.Context(), worktreefiles.Place{Folder: w.Folder, Worktree: &w}, []string{"a.txt"})
 			s.requireNotRun(t, "Ignored")
 			assert.Equal(t, head, ask(t, w.Repository, "rev-parse", w.Branch))
 

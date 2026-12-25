@@ -119,6 +119,8 @@ export class Draft {
 /** A session being set up on the new-session screen. Its project is in the address. */
 export class NewSession {
   name = $state('')
+  /** It gets no worktree, and works in the project's own folder, on this computer. */
+  inProject = $state(false)
   /** The source branch. Empty until the project's branches are known. */
   base = $state('')
   /** Where Claude works. Empty: where the project's settings say. */

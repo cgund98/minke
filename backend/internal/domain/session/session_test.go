@@ -11,6 +11,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
+	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 )
 
 func TestAdd(t *testing.T) {
@@ -93,7 +94,7 @@ func TestChange(t *testing.T) {
 func TestNothingTouchesTheWorktreeDuringAGitStep(t *testing.T) {
 	w := newWorld()
 	s := w.service(t)
-	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Name: "one", Worktree: worktree.Worktree{State: worktree.StateCreated}}
+	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Name: "one", Worktree: &worktree.Worktree{State: worktree.StateCreated}}
 	endStep, ok := w.turns.TakeForGit("s1")
 	require.True(t, ok)
 
@@ -110,7 +111,7 @@ func TestNothingTouchesTheWorktreeDuringAGitStep(t *testing.T) {
 
 func TestRestoreStopsTheSandboxFirst(t *testing.T) {
 	w := newWorld()
-	w.sessions["s1"] = Session{ID: "s1", Worktree: worktree.Worktree{State: worktree.StateCreated}}
+	w.sessions["s1"] = Session{ID: "s1", Worktree: &worktree.Worktree{State: worktree.StateCreated}}
 	w.sandboxes["s1"] = sandbox.Status{Phase: sandbox.PhaseRunning}
 	w.status = worktree.Status{Condition: worktree.ConditionMissing}
 	s := w.service(t)
@@ -143,7 +144,7 @@ func TestStoppingTheSandboxHoldsTheMessagesFirst(t *testing.T) {
 }
 
 func newWorkspace(w *world) *Workspace {
-	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Worktree: worktree.Worktree{
+	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Worktree: &worktree.Worktree{
 		Folder: "/work/trees/one", Registration: "/work/.git/worktrees/one",
 	}}
 	return NewWorkspace(WorkspaceOptions{
@@ -316,4 +317,79 @@ func TestTheConversationMovesInAndOutOfIsolation(t *testing.T) {
 		require.NoError(t, workspace.MoveConversation(t.Context(), "s1", way[0], way[1]))
 	}
 	assert.Equal(t, []string{"copy conversation, into a sandbox: true", "copy conversation, into a sandbox: false"}, w.calls)
+}
+
+func TestASessionInTheProjectFolder(t *testing.T) {
+	w := newWorld()
+	w.status = worktree.Status{Condition: worktree.ConditionReady}
+	// Nothing of the project's settings is used, so nobody has to approve them.
+	w.failing["config"] = sandboxconfig.ErrNotApproved
+	s := w.service(t)
+	wanted := NewSession{ID: "s1", ProjectID: "work", Name: "Tidy up: a/b?", InProject: true}
+
+	for _, runtime := range []sandbox.RuntimeName{sandbox.RuntimeDocker, sandbox.RuntimeMicroVM} {
+		isolated := wanted
+		isolated.Runtime = runtime
+		_, err := s.Add(t.Context(), isolated)
+		require.ErrorIs(t, err, ErrNeedsWorktree)
+	}
+	unnamed := wanted
+	unnamed.Name = ""
+	_, err := s.Add(t.Context(), unnamed)
+	require.ErrorAs(t, err, new(*NameError))
+	assert.Empty(t, w.calls)
+
+	added, err := s.Add(t.Context(), wanted)
+	require.NoError(t, err)
+	assert.Nil(t, added.Worktree)
+	assert.Equal(t, "/work", added.Folder())
+	assert.Equal(t, sandbox.RuntimeHost, w.sandboxes["s1"].Runtime)
+	assert.Equal(t, []string{"create session", "create sandbox", "add agent"}, w.calls)
+	assert.Equal(t, worktree.ConditionReady, s.Describe(added).Overview.Condition)
+	again := wanted
+	again.ID, again.Name = "s2", "TIDY UP: a/b?"
+	_, err = s.Add(t.Context(), again)
+	require.ErrorIs(t, err, ErrNameTaken)
+	again.Name = "another"
+	_, err = s.Add(t.Context(), again)
+	require.NoError(t, err, "several work in one folder")
+
+	w.calls = nil
+	for _, runtime := range []sandbox.RuntimeName{sandbox.RuntimeDocker, sandbox.RuntimeMicroVM} {
+		require.ErrorIs(t, s.SwitchSandbox(t.Context(), "s1", runtime), ErrNeedsWorktree)
+	}
+	_, err = s.RestoreWorktree(t.Context(), "s1")
+	require.ErrorIs(t, err, worktree.ErrNoWorktree)
+	assert.Empty(t, w.calls, "nothing is stopped")
+}
+
+func TestWorkspaceInTheProjectFolder(t *testing.T) {
+	w := newWorld()
+	workspace := newWorkspace(w)
+	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", ProjectFolder: "/work"}
+	w.status = worktree.Status{Condition: worktree.ConditionReady}
+	require.NoError(t, workspace.EnsureFolder(t.Context(), "s1"))
+	spec, setup, err := workspace.Plan(t.Context(), "s1", sandbox.RuntimeHost)
+	require.NoError(t, err)
+	assert.Equal(t, sandbox.Spec{Dir: "/work"}, spec)
+	assert.Empty(t, setup)
+	_, _, err = workspace.Plan(t.Context(), "s1", sandbox.RuntimeDocker)
+	require.ErrorIs(t, err, ErrNeedsWorktree)
+
+	places := NewPlaces(repository{w}, worktrees{w})
+	place, status, err := places.Check(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, worktreefiles.Place{Folder: "/work"}, place)
+	assert.Equal(t, worktree.ConditionReady, status.Condition)
+	place, _, err = places.LastKnown(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, worktreefiles.Place{Folder: "/work"}, place)
+
+	w.status = worktree.Status{Condition: worktree.ConditionProjectMissing}
+	require.ErrorAs(t, workspace.EnsureFolder(t.Context(), "s1"), new(*worktree.ConditionError))
+	assert.NotContains(t, w.calls, "ensure worktree")
+
+	w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", ProjectFolder: "/work", DeletionPhase: DeletionRemoving}
+	_, _, err = places.Check(t.Context(), "s1")
+	require.ErrorIs(t, err, ErrDeleting, "as for a worktree")
 }

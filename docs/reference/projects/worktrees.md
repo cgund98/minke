@@ -1,6 +1,6 @@
 # Worktrees
 
-Where each session's Git worktree is, how it is made and removed, and what happens when it disappears. [Architecture](../../concepts/architecture.md#a-worktree-for-every-session) says why every session has one. What is done with the branch is in [Branches](branches.md).
+Where a session's Git worktree is, how it is made and removed, and what happens when it disappears. [Architecture](../../concepts/architecture.md#worktrees) says why sessions have one. Those [in the project folder](projects.md#in-the-project-folder) have none, and nothing here is about them unless it says so. What is done with the branch is in [Branches](branches.md).
 
 ## Where they are
 
@@ -44,7 +44,7 @@ It is not enough that Git answers. Without its `.git` file, Git finds the projec
 
 For the agent's own Git, and for hooks, `GIT_CEILING_DIRECTORIES` keeps Git from looking above the worktree. That does not help where the path of the project has a colon in it.
 
-**When a worktree is gone, its sandbox is stopped.** A folder moved to the Trash takes running programs along: the agent would go on writing there. Up to 7 seconds of work can end up in the Trash. For `project_missing` nothing is stopped.
+**When a worktree is gone, its sandbox is stopped.** A folder moved to the Trash takes running programs along: the agent would go on writing there. Up to 7 seconds of work can end up in the Trash. For `project_missing` nothing is stopped, except for a session [in the project folder](projects.md#in-the-project-folder), which has lost its own.
 
 When the folder comes back by itself, the condition is `ready` again.
 
@@ -87,7 +87,7 @@ Archiving a session leaves its worktree as it is.
 
 ## Open in another app
 
-**Open in** starts another app with the worktree. It is in the session menu and in the [Environment window](../sandboxes/sandbox.md#the-environment-window), while the worktree is `ready`. The [menu of a file](files.md#actions) opens that file in an editor, in the window of its worktree. All of them work only in the desktop app: a browser cannot start apps. There, both menus show a grayed-out item instead, and the Environment window shows nothing.
+**Open in** starts another app with the worktree, or the project folder of a session without one. It is in the session menu and in the [Environment window](../sandboxes/sandbox.md#the-environment-window), while the worktree is `ready`. The [menu of a file](files.md#actions) opens that file in an editor, in the window of its worktree. All of them work only in the desktop app: a browser cannot start apps. There, both menus show a grayed-out item instead, and the Environment window shows nothing.
 
 | App | Found by |
 | --- | --- |

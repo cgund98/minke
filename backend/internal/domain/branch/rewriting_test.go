@@ -416,6 +416,35 @@ func TestRebaseThatSomebodyElseEnded(t *testing.T) {
 	}
 }
 
+// The problem is the only thing that says where the person's changes are.
+func TestNobodyMissesWhatWasNotPutBack(t *testing.T) {
+	w := newWorld(able())
+	w.stored.Paused = &Paused{What: "rebase", Head: "c2", Before: "c2", Onto: "m2", SetAside: "aside"}
+	w.backLeft = []string{"new.txt"}
+	s := w.start(t)
+	var meanwhile []State
+	w.onStep = func() {
+		state, err := s.Get(t.Context(), "s1")
+		require.NoError(t, err)
+		meanwhile = append(meanwhile, state)
+	}
+	state, err := s.Get(t.Context(), "s1")
+	require.NoError(t, err)
+	require.NotNil(t, state.Problem)
+	assert.Contains(t, state.Problem.Message, "refs/aside")
+	assert.Empty(t, state.Busy)
+	require.Len(t, meanwhile, 1)
+	assert.Empty(t, meanwhile[0].Blocked)
+	assert.NotEmpty(t, meanwhile[0].Busy, "the problem is not noted yet")
+
+	_, err = s.settle(t.Context(), "s1") // By somebody who has read the branch before.
+	require.ErrorIs(t, err, errSettled)
+	state, err = s.Get(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.NotNil(t, state.Problem)
+	assert.Empty(t, state.Busy)
+}
+
 func TestRepairAfterACrash(t *testing.T) {
 	then := Rewritten{Undo: Undo{What: "rebase", After: "n2"}, BaseBranch: "dev", BaseCommit: "m2"}
 	w := newWorld(able())

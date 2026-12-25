@@ -37,6 +37,7 @@ type world struct {
 	asked     agent.OneOffQuestion
 	answer    string
 	template  string
+	onStep    func() // Before a step is noted, or that there is none any more.
 	rewrites  [][]Pick
 	conflicts bool // In the next plan.
 	differs   bool // Whether new commits have other files.
@@ -107,6 +108,9 @@ func (w *world) UpdateUndo(_ context.Context, _ string, undo Undo) error {
 func (w *world) UpdateStep(ctx context.Context, _ string, step UnfinishedStep) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if w.onStep != nil {
+		w.onStep()
 	}
 	w.change(func() { w.stored.Step = step })
 	return nil

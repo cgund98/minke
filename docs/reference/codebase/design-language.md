@@ -175,7 +175,8 @@ The chat says what Claude did, and Activity shows how. The words for both are in
 
 In the chat, calls with no text between them are one group:
 
-- A group is closed at first, and is one line: what was changed, then what was looked at, then what ran, and how long it took. A call that runs has its own line below, also while the group is closed.
+- A group is closed at first, and is one line: what was changed, then what was looked at, then what ran, and how long it took. A call that runs has its own line below, also while the group is closed. It keeps the line when it ends, until another call, text, or a note such as "Claude was interrupted." follows, so that quick calls do not move the chat. An error that is still open and a message that waits do not count. Calls that ran at the same time lose their lines together.
+- The time of a group shows once Claude has stopped or gone on to something else.
 - An open group has a line for each call: a verb, what it acts on, how it went, and how long it took if that was a second or more. After 20 calls, a button shows the rest.
 - A failure is red while it stands. When the same command has worked later in the group, it is gray and says "1 failed, then passed".
 - A command of several lines goes by its description, because its first line says little.

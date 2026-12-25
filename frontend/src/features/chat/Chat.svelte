@@ -179,6 +179,7 @@
   bind:this={conversation}
 >
   {#each session.messages as message (message.key)}
+    {const isLast = $derived(message === session.messages.at(-1))}
     <MessageView
       {message}
       activity={session.activity}
@@ -186,7 +187,8 @@
       {picture}
       onattachment={(file) => onwindow(attachmentWindow(file))}
       {worktreePicture}
-      working={session.working && message === session.messages.at(-1)}
+      {isLast}
+      working={session.working && isLast}
       changing={session.working}
       {linkTo}
       folder={session.info.folder}

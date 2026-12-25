@@ -7,7 +7,7 @@
   import { installedApps } from '../../state/installed-apps.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
   import { attachmentWindow, type WindowId } from '../../state/sidebar.svelte'
-  import { many } from '../../state/status'
+  import { lossesOf } from '../../state/deletion'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
   import { issueWords, stoppedBy } from '../../state/session-error'
   import IconButton from '../../components/ui/IconButton.svelte'
@@ -26,7 +26,7 @@
     session: LiveSession
     /** Archives or deletes the session, and shows another. */
     onarchive: () => void
-    ondelete: () => Promise<void> | void
+    ondelete: (signal: AbortSignal) => Promise<void> | void
     /** Opens a window in the sidebar. */
     onwindow: (id: WindowId) => void
     onsidebar: () => void
@@ -55,12 +55,8 @@
 
   /** What deleting would lose. */
   const lost = $derived.by(() => {
-    const { files, commits } = session.atRisk
-    const parts = [
-      files && `${many(files, 'file')} ${files === 1 ? 'is' : 'are'} not committed`,
-      commits && `${many(commits, 'commit')} ${commits === 1 ? 'is' : 'are'} on no branch`
-    ].filter(Boolean)
-    return parts.length ? `${parts.join(', ')}, and will be lost.` : ''
+    const losses = lossesOf(session.atRisk)
+    return losses && `${losses}, and will be lost.`
   })
   /** Minke deletes neither what is not its own, nor what it cannot reach. */
   const leaves = $derived(['unrecognized', 'project_missing'].includes(session.worktree.condition))

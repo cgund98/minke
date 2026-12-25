@@ -257,11 +257,14 @@ func TestModelAndRemoval(t *testing.T) {
 		running := b.CLI.Agent(t)
 		assert.Equal(t, agent.ModelAndEffort{Model: "opus", Effort: "low"}, running.Model)
 
-		require.NoError(t, b.RemoveSession(t.Context(), "s1"))
+		require.NoError(t, b.EndSession(t.Context(), "s1"))
 		<-running.Gone
-		assert.Empty(t, b.Summary().ID)
+		assert.Equal(t, agent.StatusStopped, b.Summary().Status, "it stays on the list until it is deleted")
 		assert.ErrorIs(t, b.Send(t.Context(), "s1", agent.Message{ID: "m2"}), agent.ErrNoSession)
-		assert.NoError(t, b.RemoveSession(t.Context(), "s1"), "again changes nothing")
+		require.NoError(t, b.EndSession(t.Context(), "s1"), "again changes nothing")
+
+		b.ForgetSession("s1")
+		assert.Empty(t, b.Summary().ID)
 	})
 }
 

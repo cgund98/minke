@@ -7,7 +7,9 @@ import (
 	"maps"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
@@ -24,12 +26,18 @@ type world struct {
 	failing   map[string]error
 	turns     *worktree.Turns
 
-	whenAgentRemoved func()
-	status           worktree.Status
-	losses           []worktree.Losses // What each CheckRemoval finds, one after another.
-	config           sandboxconfig.Config
-	details          sandbox.Details
-	switched         bool // Also when "sandbox switch" fails.
+	bus     *events.Bus
+	changes chan string // Sandboxes that have changed.
+	down    bool        // What runs the sandboxes does not answer.
+	// hold keeps the call with this name from returning, until it is closed or given up.
+	hold map[string]chan struct{}
+
+	status   worktree.Status
+	looking  time.Duration     // How long each CheckRemoval takes.
+	losses   []worktree.Losses // What each CheckRemoval finds, one after another.
+	config   sandboxconfig.Config
+	details  sandbox.Details
+	switched bool // Also when "sandbox switch" fails.
 }
 
 // repository is the world's sessions.
@@ -47,14 +55,14 @@ func (projects) GetByID(_ context.Context, id string) (project.Project, error) {
 }
 
 func newWorld() *world {
-	return &world{sessions: map[string]Session{}, sandboxes: map[string]sandbox.Status{}, failing: map[string]error{}, turns: worktree.NewTurns()}
+	return &world{sessions: map[string]Session{}, sandboxes: map[string]sandbox.Status{}, failing: map[string]error{}, turns: worktree.NewTurns(), bus: events.NewBus(), changes: make(chan string), hold: map[string]chan struct{}{}}
 }
 
 // service returns a Service. It is closed at the end of the test.
 func (w *world) service(t *testing.T) *Service {
 	t.Helper()
 	s := NewService(Options{
-		Repository: repository{w}, Transactions: w, Projects: projects{}, Folders: w, Configs: w, Worktrees: worktrees{w}, Attachments: w, AgentSettings: w, Turns: w.turns, Sandboxes: w, Agents: w,
+		Repository: repository{w}, Transactions: w, Projects: projects{}, Folders: w, Configs: w, Worktrees: worktrees{w}, Attachments: w, AgentSettings: w, Turns: w.turns, Sandboxes: w, Agents: w, Events: w.bus,
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(s.Close)
@@ -76,6 +84,43 @@ func (w *world) DeleteSettings(string) error {
 func (w *world) call(name string) error {
 	w.calls = append(w.calls, name)
 	return w.failing[name]
+}
+
+// slow is call for what can take long. It needs no lock.
+func (w *world) slow(ctx context.Context, name string) error {
+	w.mu.Lock()
+	err, held := w.call(name), w.hold[name]
+	w.mu.Unlock()
+	if held != nil {
+		select {
+		case <-held:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return err
+}
+
+func (w *world) change(f func()) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	f()
+}
+
+// made returns the calls since the last time.
+func (w *world) made() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	calls := w.calls
+	w.calls = nil
+	return calls
+}
+
+func (w *world) stored(id string) (Session, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s, ok := w.sessions[id]
+	return s, ok
 }
 
 func (w repository) List(context.Context) (all []Session, err error) {
@@ -123,13 +168,31 @@ func (w repository) Update(_ context.Context, id string, changes Changes) (Sessi
 	return s, nil
 }
 
-func (w repository) MarkDeleting(_ context.Context, id string, removal worktree.Removal) error {
+func (w repository) StartDeletion(_ context.Context, id string, phase DeletionPhase, removal worktree.Removal) (bool, error) {
+	return w.setPhase(id, "start deletion", phase, removal, func(now DeletionPhase) bool { return now == DeletionNone })
+}
+
+func (w repository) StartRemoving(_ context.Context, id string, removal worktree.Removal) (bool, error) {
+	return w.setPhase(id, "start removing", DeletionRemoving, removal, func(now DeletionPhase) bool { return now != DeletionNone })
+}
+
+func (w repository) CancelDeletion(_ context.Context, id string) (bool, error) {
+	return w.setPhase(id, "cancel deletion", DeletionNone, worktree.RemovalNone, func(now DeletionPhase) bool { return now == DeletionStopping })
+}
+
+func (w repository) setPhase(id, name string, phase DeletionPhase, removal worktree.Removal, allowed func(DeletionPhase) bool) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	s := w.sessions[id]
-	s.Deleting, s.Removal = true, removal
+	s, ok := w.sessions[id]
+	if !ok || !allowed(s.DeletionPhase) {
+		return false, nil
+	}
+	if err := w.call(name); err != nil {
+		return false, err
+	}
+	s.DeletionPhase, s.Removal = phase, removal
 	w.sessions[id] = s
-	return w.call("mark deleting")
+	return true, nil
 }
 
 func (w repository) Delete(_ context.Context, id string) error {
@@ -205,7 +268,12 @@ func (w worktrees) Overview(worktree.Worktree) worktree.Overview {
 	return worktree.Overview{Status: w.status}
 }
 
-func (w worktrees) CheckRemoval(context.Context, worktree.Worktree, worktree.Removal) error {
+func (w worktrees) CheckRemoval(ctx context.Context, _ worktree.Worktree, _ worktree.Removal) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(w.looking):
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if len(w.losses) == 0 {
@@ -219,10 +287,8 @@ func (w worktrees) CheckRemoval(context.Context, worktree.Worktree, worktree.Rem
 	return nil
 }
 
-func (w worktrees) Remove(_ context.Context, _ worktree.Worktree, removal worktree.Removal) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.call("worktree " + string(removal))
+func (w worktrees) Remove(ctx context.Context, _ worktree.Worktree, removal worktree.Removal) error {
+	return w.slow(ctx, "worktree "+string(removal))
 }
 
 func (w *world) CheckFolder(path string) (string, error) {
@@ -297,13 +363,13 @@ func (w *world) Switch(_ context.Context, id string, runtime sandbox.RuntimeName
 }
 
 func (w *world) Do(ctx context.Context, id string, kind sandbox.CommandKind) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if err := w.call("sandbox " + string(kind)); err != nil {
+	if err := w.slow(ctx, "sandbox "+string(kind)); err != nil {
 		return err
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.down {
+		return sandbox.ErrUnavailable
 	}
 	if _, ok := w.sandboxes[id]; !ok {
 		return sandbox.ErrNoRecord
@@ -312,6 +378,23 @@ func (w *world) Do(ctx context.Context, id string, kind sandbox.CommandKind) err
 		delete(w.sandboxes, id)
 	}
 	return nil
+}
+
+func (w *world) Runtimes() map[sandbox.RuntimeName]sandbox.Health {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return map[sandbox.RuntimeName]sandbox.Health{"": {Up: !w.down}}
+}
+
+func (w *world) WatchChanges(ctx context.Context, changed func(string)) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case id := <-w.changes:
+			changed(id)
+		}
+	}
 }
 
 func (w *world) Status(id string) (sandbox.Status, error) {
@@ -329,13 +412,12 @@ func (w *world) AddSession(string) {
 	_ = w.call("add agent")
 }
 
-func (w *world) RemoveSession(context.Context, string) error {
+func (w *world) EndSession(ctx context.Context, _ string) error { return w.slow(ctx, "end agent") }
+
+func (w *world) ForgetSession(string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.whenAgentRemoved != nil {
-		w.whenAgentRemoved()
-	}
-	return w.call("remove agent")
+	_ = w.call("forget agent")
 }
 
 func (w *world) Details(context.Context, string) (sandbox.Details, error) {

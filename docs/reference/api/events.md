@@ -30,6 +30,7 @@ The browser's `EventSource` cannot send the [token](local-api.md#who-may-call-it
 | `minke.worktree.v1.changed` | `minke/worktree` | The session's ID | When the [condition](../projects/worktrees.md#conditions) of a worktree or the summary of its [branch](../projects/branches.md) changes |
 | `minke.sandbox.v1.changed` | `minke/sandbox` | The session's ID | When the state of a session's [sandbox](../sandboxes/sandbox.md) changes. Several changes in quick succession become one, with the last state |
 | `minke.code_review.v1.changed` | `minke/codereview` | The session's ID | When the summary of its [code review](../projects/code-reviews.md) changes, or there is none any more |
+| `minke.deletion.v1.changed` | `minke/session` | The session's ID | When the state of a session's [deletion](../projects/projects.md#deletion) changes. Without `deletion` after a cancel. When the session is gone, the overview says so |
 | `minke.events.v1.missed` | `minke/events` | `stream` | To one client that read too slowly, before the events that are left |
 
 The UI reads the stream in `frontend/src/state/live-workspace.svelte.ts`, on one connection for all sessions.

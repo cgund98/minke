@@ -25,6 +25,7 @@ type Bench struct {
 	Events     *events.Bus
 	Turns      *worktree.Turns
 	Notes      *Notes
+	Deleting   bool // The session.
 	*chat.Service
 	*agent.OverviewService
 	*agent.SupervisorService
@@ -62,10 +63,19 @@ func (b *Bench) StartMinke() {
 	})
 	b.Turns.WhenEnded(b.Look, func(string) {})
 	b.Service = chat.NewService(chat.Options{
-		Supervisors: b.SupervisorService, Runtime: b.CLI, Repository: b.Repository, Transactions: b.Repository, Logger: logger,
+		Sessions: sessions{b}, Supervisors: b.SupervisorService, Runtime: b.CLI, Repository: b.Repository, Transactions: b.Repository, Logger: logger,
 	})
 	b.succeed(b.Start(b.T.Context()))
 	synctest.Wait()
+}
+
+type sessions struct{ *Bench }
+
+func (s sessions) CheckExists(context.Context, string) error {
+	if s.Deleting {
+		return worktree.ErrDeleting
+	}
+	return nil
 }
 
 // CloseMinke stops them. StartMinke may follow.

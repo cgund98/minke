@@ -44,8 +44,8 @@ func folderID(id string) (string, error) {
 
 // Sessions is the session.Service.
 type Sessions interface {
-	// CheckExists returns session.ErrNotFound for one that is missing or being deleted, and
-	// other errors when it cannot tell.
+	// CheckExists returns session.ErrNotFound, session.ErrDeleting for one that is being
+	// deleted, and other errors when it cannot tell.
 	CheckExists(ctx context.Context, id string) error
 }
 
@@ -112,8 +112,11 @@ func (s *Service) Copy(ctx context.Context, sessionID, id, name string, content 
 	}
 	// It may have been deleted meanwhile, and then this made its folder again.
 	err = s.sessions.CheckExists(context.WithoutCancel(ctx), sessionID)
-	if errors.Is(err, session.ErrNotFound) {
+	switch {
+	case errors.Is(err, session.ErrNotFound):
 		err = errors.Join(err, s.disk.DeleteAll(sessionID))
+	case errors.Is(err, session.ErrDeleting): // Which can be canceled, so the others stay.
+		err = errors.Join(err, s.disk.DeleteUnsent(sessionID, id))
 	}
 	if err != nil {
 		return Attachment{}, err // The copy stays, for a client that tries again.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -249,20 +248,16 @@ func (Worktrees) CountLosses(ctx context.Context, w worktree.Worktree) (losses w
 		files[path] = " M"
 	}
 	losses.Files = len(files)
-	losses.OnlyDeletions = len(files) > 0 && !slices.ContainsFunc(slices.Collect(maps.Values(files)), func(state string) bool { return state != " D" })
 	// Also when no rebase is paused any more: then they are what could not be put back.
 	setAside, err := setAsideIn(ctx, w)
 	if err != nil {
 		return losses, err
 	}
-	for _, ref := range setAside {
-		changes, err := diffTrees(ctx, w, ref+"^", ref)
-		if err != nil {
-			return losses, err
-		}
-		losses.Files += len(changes)
-		losses.OnlyDeletions = losses.OnlyDeletions && len(changes) == 0
+	inRefs, err := countSetAside(ctx, w, setAside)
+	if err != nil {
+		return losses, err
 	}
+	losses.Files += inRefs
 	tip := "HEAD"
 	if len(setAside) > 0 && operationIn(w) {
 		tip = headRefs + w.Branch // What the paused rebase has made are copies.

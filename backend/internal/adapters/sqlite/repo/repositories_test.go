@@ -196,10 +196,6 @@ func TestSessionsAndSandboxes(t *testing.T) {
 	_, err = NewSandboxRepository(d).GetBySessionID(t.Context(), "s1")
 	require.ErrorIs(t, err, sandbox.ErrNoRecord)
 
-	require.NoError(t, NewSessionRepository(d).MarkDeleting(t.Context(), "s1", worktree.RemovalNone))
-	got, err = NewSessionRepository(d).GetByID(t.Context(), "s1")
-	require.NoError(t, err)
-	assert.True(t, got.Deleting)
 	require.NoError(t, NewSessionRepository(d).Delete(t.Context(), "s1"))
 	_, err = NewSessionRepository(d).GetByID(t.Context(), "s1")
 	require.ErrorIs(t, err, session.ErrNotFound)
@@ -303,15 +299,54 @@ func TestWorktrees(t *testing.T) {
 	all, err := worktrees.List(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, []worktree.Worktree{want}, all)
-	require.NoError(t, sessions.MarkDeleting(ctx, "s1", worktree.RemovalDiscard))
+	stored, err := sessions.StartDeletion(ctx, "s1", session.DeletionRemoving, worktree.RemovalDiscard)
+	require.NoError(t, err)
+	assert.True(t, stored)
+	deleting, err := worktrees.GetByID(ctx, "s1")
+	require.NoError(t, err)
+	assert.True(t, deleting.Deleting)
 	all, err = worktrees.List(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, all)
-	stored, err := sessions.GetByID(ctx, "s1")
-	require.NoError(t, err)
-	assert.Equal(t, worktree.RemovalDiscard, stored.Removal)
 	_, err = worktrees.GetByID(ctx, "none")
 	require.ErrorIs(t, err, worktree.ErrNotFound)
+}
+
+// Of two that want to change the phase, one is too late, and learns it.
+func TestDeletionPhases(t *testing.T) {
+	d := openWithProject(t, t.TempDir())
+	ctx, sessions := t.Context(), NewSessionRepository(d)
+	_, err := sessions.Create(ctx, one)
+	require.NoError(t, err)
+	start := func() (bool, error) {
+		return sessions.StartDeletion(ctx, "s1", session.DeletionStopping, worktree.RemovalRemove)
+	}
+	remove := func() (bool, error) { return sessions.StartRemoving(ctx, "s1", worktree.RemovalDiscard) }
+	cancel := func() (bool, error) { return sessions.CancelDeletion(ctx, "s1") }
+	for i, step := range []struct {
+		change  func() (bool, error)
+		changes bool
+		phase   session.DeletionPhase
+		removal worktree.Removal
+	}{
+		{cancel, false, session.DeletionNone, worktree.RemovalNone},
+		{remove, false, session.DeletionNone, worktree.RemovalNone},
+		{start, true, session.DeletionStopping, worktree.RemovalRemove},
+		{start, false, session.DeletionStopping, worktree.RemovalRemove},
+		{cancel, true, session.DeletionNone, worktree.RemovalNone},
+		{start, true, session.DeletionStopping, worktree.RemovalRemove},
+		{remove, true, session.DeletionRemoving, worktree.RemovalDiscard},
+		{cancel, false, session.DeletionRemoving, worktree.RemovalDiscard},
+		{start, false, session.DeletionRemoving, worktree.RemovalDiscard},
+	} {
+		changed, err := step.change()
+		require.NoError(t, err)
+		assert.Equal(t, step.changes, changed, i)
+		got, err := sessions.GetByID(ctx, "s1")
+		require.NoError(t, err)
+		assert.Equal(t, step.phase, got.DeletionPhase, i)
+		assert.Equal(t, step.removal, got.Removal, i)
+	}
 }
 
 func TestBranches(t *testing.T) {

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import Chat from '../features/chat/Chat.svelte'
+  import DeletionPage from '../features/chat/DeletionPage.svelte'
   import SampleChat from '../features/chat/SampleChat.svelte'
   import IssuePopup from '../features/issues/IssuePopup.svelte'
   import Navbar from '../features/navbar/Navbar.svelte'
@@ -42,7 +43,7 @@
     return found && { workspace, session: found }
   })
   const live = $derived(session instanceof LiveSession ? session : undefined)
-  const sidebar = $derived((sample?.session ?? live)?.sidebar)
+  const sidebar = $derived(live?.deletion ? undefined : (sample?.session ?? live)?.sidebar)
   const project = $derived.by(() => {
     const wanted = route.page.kind === 'new' ? route.page.project : ''
     return workspace.projects.includes(wanted) ? wanted : ''
@@ -91,8 +92,8 @@
     if (await workspace.archive(gone)) leave(gone)
   }
 
-  async function remove(gone: Session) {
-    if (await workspace.remove(gone)) leave(gone)
+  async function remove(gone: Session, signal: AbortSignal) {
+    if (await workspace.remove(gone, signal)) leave(gone)
   }
 
   /** Starts the session that is being set up, or returns why it cannot start. */
@@ -134,7 +135,11 @@
     onsearch={search}
     onsettings={() => route.openSettings()}
   />
-  {#if session}
+  {#if live?.deletion}
+    <div class="page">
+      {#key live.id}<DeletionPage session={live} />{/key}
+    </div>
+  {:else if session}
     <!-- Hidden, not gone, so that it keeps its place. -->
     <div class="page chat" hidden={covered}>
       {#key session.id}
@@ -144,7 +149,7 @@
             onwindow={show}
             onsidebar={() => toggleSidebar(true)}
             onarchive={() => archive(session)}
-            ondelete={() => remove(session)}
+            ondelete={(signal) => remove(session, signal)}
           />
         {:else if workspace instanceof LiveWorkspace && live}
           <Chat
@@ -153,7 +158,7 @@
             onwindow={show}
             onsidebar={() => toggleSidebar(true)}
             onarchive={() => archive(session)}
-            ondelete={() => remove(session)}
+            ondelete={(signal) => remove(session, signal)}
           />
         {/if}
       {/key}

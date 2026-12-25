@@ -75,6 +75,14 @@ A type is an identifier. It does not change, also when this page moves.
 
 409. Deleting the session would lose something. In `errors`, `files` counts what is not committed, and `commits` what no branch holds.
 
+### session-deleting
+
+409. The session is being [deleted](../projects/projects.md#deletion), so nothing else can be done with it.
+
+### deletion-not-cancelable
+
+409. The session is not being deleted, a step of its deletion runs, or something of it may be gone already.
+
 ### worktree-not-ready
 
 409. The [worktree](../projects/worktrees.md#conditions) was deleted, replaced, or not created yet. `detail` says which.

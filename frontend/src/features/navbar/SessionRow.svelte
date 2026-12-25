@@ -17,7 +17,7 @@
   const ago = $derived(age(session.updatedAt))
   // What it is doing matters more than when it last did something.
   const when = $derived(
-    status.mark && status.mark !== 'done'
+    (status.mark && status.mark !== 'done') || session.deletion
       ? ''
       : ago
         ? `${ago} ago`
@@ -40,7 +40,7 @@
     {#if status.label}<span class="sr">{status.label}</span>{/if}
   </span>
   <span class="facts">
-    {#if session.archived}Archived{:else}
+    {#if session.archived && !session.deletion}Archived{:else}
       {#if status.changes}<Counts {...status.changes} /> ·{/if}
       {[status.text, when].filter(Boolean).join(' · ')}
     {/if}

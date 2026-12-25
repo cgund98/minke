@@ -259,7 +259,7 @@ export interface paths {
         /** Add a session to a project */
         put: operations["add-session"];
         post?: never;
-        /** Stop and forget a session. Its branch and the agent's own files stay */
+        /** Begin to delete a session, or go on with it. Its branch and the agent's own files stay */
         delete: operations["delete-session"];
         options?: never;
         head?: never;
@@ -604,6 +604,23 @@ export interface paths {
         put?: never;
         /** Try again to point the code review at the source branch */
         post: operations["retarget-code-review"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/deletion/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Keep a session after all, if nothing of it is deleted yet */
+        post: operations["cancel-deletion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1464,6 +1481,39 @@ export interface components {
             /** Format: int64 */
             tokens: number;
         };
+        Deletion: {
+            /** @description Nothing is deleted yet, and no step runs */
+            canCancel: boolean;
+            /** @description Only with needs_you */
+            problem?: components["schemas"]["DeletionProblem"];
+            /**
+             * @description waiting is for what runs its sandbox to answer
+             * @enum {string}
+             */
+            state: "working" | "waiting" | "needs_you";
+        };
+        DeletionChangedPayload: {
+            /** @description Missing once it was canceled */
+            deletion?: components["schemas"]["Deletion"];
+        };
+        DeletionProblem: {
+            /**
+             * Format: int64
+             * @description That no branch holds. Only for changes
+             */
+            commits?: number;
+            /**
+             * Format: int64
+             * @description Not committed. Only for changes
+             */
+            files?: number;
+            /** @description What is left, and where */
+            folder?: string;
+            /** @enum {string} */
+            kind: "changes" | "project_missing" | "sandbox" | "worktree" | "files";
+            /** @description For people */
+            message: string;
+        };
         DiffFile: {
             /** Format: int64 */
             added: number;
@@ -1529,6 +1579,28 @@ export interface components {
         EnvelopeCodeReviewChangedPayload: {
             /** @description The details, which depend on the type */
             data: components["schemas"]["CodeReviewChangedPayload"];
+            /** @description Unique to this event */
+            id: string;
+            /** @description The part of Minke that published it */
+            source: string;
+            /**
+             * @description Version of CloudEvents
+             * @enum {string}
+             */
+            specversion: "1.0";
+            /** @description What it happened to */
+            subject: string;
+            /**
+             * Format: date-time
+             * @description When it happened, in UTC
+             */
+            time: string;
+            /** @description What happened. The same as the name of the server-sent event */
+            type: string;
+        };
+        EnvelopeDeletionChangedPayload: {
+            /** @description The details, which depend on the type */
+            data: components["schemas"]["DeletionChangedPayload"];
             /** @description Unique to this event */
             id: string;
             /** @description The part of Minke that published it */
@@ -2199,6 +2271,8 @@ export interface components {
             codeReview?: components["schemas"]["CodeReviewSummary"];
             /** Format: date-time */
             createdAt: string;
+            /** @description Missing unless it is being deleted. Then nothing else can be done with it */
+            deletion?: components["schemas"]["Deletion"];
             /** @description Absolute path of the folder that the agent works in */
             folder: string;
             id: string;
@@ -2383,6 +2457,17 @@ export interface operations {
                          * @constant
                          */
                         event: "minke.code_review.v1.changed";
+                        /** @description The event ID. */
+                        id?: number | string;
+                        /** @description The retry time in milliseconds. */
+                        retry?: number;
+                    } | {
+                        data: components["schemas"]["EnvelopeDeletionChangedPayload"];
+                        /**
+                         * @description The event name.
+                         * @constant
+                         */
+                        event: "minke.deletion.v1.changed";
                         /** @description The event ID. */
                         id?: number | string;
                         /** @description The retry time in milliseconds. */
@@ -2989,7 +3074,7 @@ export interface operations {
     "delete-session": {
         parameters: {
             query?: {
-                /** @description remove refuses when something would be lost. discard removes the worktree with its changes */
+                /** @description remove refuses when something would be lost. discard removes the worktree with its changes. keep leaves it */
                 worktree?: "remove" | "discard" | "keep";
             };
             header?: never;
@@ -3001,8 +3086,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3854,6 +3939,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CodeReviewState"];
                 };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "cancel-deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Error */
             default: {

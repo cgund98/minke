@@ -51,7 +51,12 @@ type Git interface {
 	Glance(w Worktree) Glance
 	Inspect(ctx context.Context, w Worktree) (Facts, error)
 	CountLosses(ctx context.Context, w Worktree) (Losses, error)
-	// Remove deletes the worktree and its registration. Without force, Git refuses when
-	// it holds changes.
+	// CountSetAside counts what CountLosses finds outside of the worktree, which may be gone.
+	CountSetAside(ctx context.Context, w Worktree) (Losses, error)
+	// Remove deletes the worktree and its registration, or goes on with that. Without force,
+	// it returns a *LossesError when it holds changes.
 	Remove(ctx context.Context, w Worktree, force bool) error
+	// LeaveAside does the same once Remove was cut off, but leaves the files that are still
+	// there. It does nothing to a worktree in its place.
+	LeaveAside(ctx context.Context, w Worktree) error
 }

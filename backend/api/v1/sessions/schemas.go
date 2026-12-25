@@ -20,6 +20,23 @@ type Session struct {
 	Isolated   bool               `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
 	Runtime    string             `json:"runtime,omitempty" doc:"What runs its sandbox: host, docker, or microvm. The user can change it"`
 	Terminals  []SessionTerminal  `json:"terminals" nullable:"false" doc:"Those that are open, by number"`
+	Deletion   *Deletion          `json:"deletion,omitempty" doc:"Missing unless it is being deleted. Then nothing else can be done with it"`
+}
+
+// Deletion is how far the deletion of a session is.
+type Deletion struct {
+	State     string           `json:"state" enum:"working,waiting,needs_you" doc:"waiting is for what runs its sandbox to answer"`
+	CanCancel bool             `json:"canCancel" doc:"Nothing is deleted yet, and no step runs"`
+	Problem   *DeletionProblem `json:"problem,omitempty" doc:"Only with needs_you"`
+}
+
+// DeletionProblem is what a person has to decide or solve.
+type DeletionProblem struct {
+	Kind    string `json:"kind" enum:"changes,project_missing,sandbox,worktree,files"`
+	Message string `json:"message" doc:"For people"`
+	Folder  string `json:"folder,omitempty" doc:"What is left, and where"`
+	Files   int    `json:"files,omitempty" doc:"Not committed. Only for changes"`
+	Commits int    `json:"commits,omitempty" doc:"That no branch holds. Only for changes"`
 }
 
 // SessionTerminal is a terminal of a session.
@@ -98,7 +115,7 @@ type PatchInput struct {
 // DeleteInput is the request of DELETE /api/v1/sessions/{sessionId}.
 type DeleteInput struct {
 	SessionInput
-	Worktree string `query:"worktree" enum:"remove,discard,keep" default:"remove" doc:"remove refuses when something would be lost. discard removes the worktree with its changes"`
+	Worktree string `query:"worktree" enum:"remove,discard,keep" default:"remove" doc:"remove refuses when something would be lost. discard removes the worktree with its changes. keep leaves it"`
 }
 
 // SessionOutput is a response with one session.

@@ -158,9 +158,9 @@ func TestDeletingASessionRemovesOnlyItsWorktree(t *testing.T) {
 	assert.FileExists(t, filepath.Join(folder, "b.txt"))
 
 	res := s.do(t, http.MethodDelete, session+"?worktree=discard", nil, nil)
-	require.Equal(t, http.StatusNoContent, res.status, string(res.body))
-	assert.Empty(t, s.list(t))
-	require.Eventually(t, func() bool { _, err := os.Stat(folder); return os.IsNotExist(err) }, 10*time.Second, 20*time.Millisecond)
+	require.Equal(t, http.StatusAccepted, res.status, string(res.body))
+	s.untilGone(t)
+	assert.NoDirExists(t, folder)
 	assert.Equal(t, commit, askGit(t, repository, "rev-parse", "one"))
 
 	// Its branch is left over, so its name cannot be used.
@@ -175,7 +175,7 @@ func TestDeletingASessionRemovesOnlyItsWorktree(t *testing.T) {
 	require.NoError(t, os.RemoveAll(second.Folder))
 	writeFile(t, second.Folder, "mine/notes.txt", "keep")
 	runGit(t, second.Folder, "init", "-q")
-	require.Equal(t, http.StatusNoContent, s.do(t, http.MethodDelete, "/api/v1/sessions/s2?worktree=discard", nil, nil).status)
+	require.Equal(t, http.StatusAccepted, s.do(t, http.MethodDelete, "/api/v1/sessions/s2?worktree=discard", nil, nil).status)
 	require.Eventually(t, func() bool { return strings.Contains(string(add("two").body), "branch-exists") }, 10*time.Second, 20*time.Millisecond)
 	assert.FileExists(t, filepath.Join(second.Folder, "mine/notes.txt"))
 }

@@ -262,6 +262,9 @@ func (s *Service) Check(ctx context.Context, sessionID string) (Worktree, Status
 	if err != nil {
 		return Worktree{}, Status{}, err
 	}
+	if w.Deleting {
+		return Worktree{}, Status{}, ErrDeleting
+	}
 	status, err := s.inspect(ctx, w)
 	return w, status, err
 }
@@ -422,10 +425,24 @@ func (s *Service) CheckRemoval(ctx context.Context, w Worktree, removal Removal)
 			return err
 		}
 	case ConditionReady:
-	case ConditionCreating, ConditionCreateFailed, ConditionProjectMissing, ConditionMissing, ConditionUnrecognized:
+	case ConditionMissing:
+		return s.checkSetAside(ctx, w)
+	case ConditionCreating, ConditionCreateFailed, ConditionProjectMissing, ConditionUnrecognized:
 		return nil // Remove does not touch what is there.
 	}
-	losses, err := s.git.CountLosses(ctx, w)
+	return asLosses(s.git.CountLosses(ctx, w))
+}
+
+// checkSetAside returns a LossesError when changes of a worktree that is gone are still in
+// the repository. Once Remove has moved the folder aside, they were checked with the rest.
+func (s *Service) checkSetAside(ctx context.Context, w Worktree) error {
+	if s.git.Occupied(w.AsideFolder()) {
+		return nil
+	}
+	return asLosses(s.git.CountSetAside(ctx, w))
+}
+
+func asLosses(losses Losses, err error) error {
 	if err == nil && losses.Any() {
 		return &LossesError{Losses: losses}
 	}
@@ -434,7 +451,11 @@ func (s *Service) CheckRemoval(ctx context.Context, w Worktree, removal Removal)
 
 // Remove ends the session's job, and deletes its worktree. Only what Minke has made is
 // deleted: anything else in its place stays, and so do the branch and its commits. The
-// caller has stopped everything that runs in it.
+// caller has stopped everything that runs in it. Calling it again goes on with what was cut
+// off.
+//
+// It returns a *LossesError when RemovalRemove would lose something, and a *ConditionError
+// when the repository is not at its place.
 func (s *Service) Remove(ctx context.Context, w Worktree, removal Removal) error {
 	s.mu.Lock()
 	running := s.jobs[w.SessionID]
@@ -454,38 +475,40 @@ func (s *Service) Remove(ctx context.Context, w Worktree, removal Removal) error
 	}
 	w = stored // The job may have finished just now.
 	if removal == RemovalKeep {
-		return nil
-	}
-	if w.State != StateCreated {
-		return s.git.Remove(ctx, w, true) // Nobody has worked in it.
+		if !s.git.Glance(w).RepositoryPresent {
+			return nil
+		}
+		return s.git.LeaveAside(ctx, w)
 	}
 	facts, err := s.git.Inspect(ctx, w)
 	if err != nil {
 		return err
 	}
+	if !facts.RepositoryPresent {
+		return &ConditionError{Status: Status{Condition: ConditionProjectMissing}}
+	}
+	if w.State != StateCreated {
+		return s.git.Remove(ctx, w, true) // Nobody has worked in it.
+	}
 	switch conditionOf(facts) {
-	case ConditionMissing:
-		if !facts.Registered {
-			return nil
+	case ConditionMissing: // Its folder may be aside.
+		if removal == RemovalRemove {
+			if err := s.checkSetAside(ctx, w); err != nil {
+				return err
+			}
 		}
-		return s.git.Remove(ctx, w, true)
 	case ConditionDisconnected:
 		if err := s.git.WriteGitFile(w); err != nil {
 			return err
 		}
 	case ConditionReady:
-	case ConditionCreating, ConditionCreateFailed, ConditionProjectMissing, ConditionUnrecognized:
-		return nil
-	}
-	force := removal == RemovalDiscard
-	if !force {
-		losses, err := s.git.CountLosses(ctx, w)
-		if err != nil {
-			return err
+	case ConditionUnrecognized:
+		if !s.git.Occupied(w.AsideFolder()) {
+			return nil
 		}
-		force = losses.OnlyDeletions && losses.Commits == 0
+	case ConditionCreating, ConditionCreateFailed, ConditionProjectMissing:
 	}
-	return s.git.Remove(ctx, w, force)
+	return s.git.Remove(ctx, w, removal == RemovalDiscard)
 }
 
 // Forget drops what is remembered about a session.

@@ -293,6 +293,22 @@ func (s *Service) Runtimes() map[RuntimeName]Health {
 // caller must close it.
 func (s *Service) Subscribe() *ChangeSubscription { return s.feed.subscribe() }
 
+// WatchChanges passes on which sandboxes have changed, until ctx ends.
+func (s *Service) WatchChanges(ctx context.Context, changed func(id string)) {
+	changes := s.Subscribe()
+	defer changes.Close()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-changes.Wake():
+			for _, id := range changes.Take() {
+				changed(id)
+			}
+		}
+	}
+}
+
 // Close stops every sandbox and ends all goroutines. It takes about 3 seconds at
 // most. What does not fit stays in its row, and the next start finishes it.
 func (s *Service) Close(ctx context.Context) {

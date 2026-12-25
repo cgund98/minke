@@ -358,7 +358,7 @@ func testIsolatedAgent(t *testing.T, runtime isolatingRuntime) []string {
 	assert.Contains(t, w.texts(), "outside")
 	assert.Contains(t, w.texts(), "Linux "+worktree+" yes")
 
-	require.Equal(t, http.StatusNoContent, s.do(t, http.MethodDelete, session+"?worktree=discard", nil, nil).status)
+	require.Equal(t, http.StatusAccepted, s.do(t, http.MethodDelete, session+"?worktree=discard", nil, nil).status)
 	require.Eventually(t, func() bool {
 		left, err := runtime.list(next, false)
 		return err == nil && left == ""

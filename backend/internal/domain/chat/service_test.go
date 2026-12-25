@@ -11,6 +11,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/agent/agenttest"
 	"github.com/cgund98/minke/backend/internal/domain/chat"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
 func TestSendRunsATurn(t *testing.T) {
@@ -189,5 +190,25 @@ func TestAnEffortThatTheModelDoesNotKnowIsLeftToIt(t *testing.T) {
 		require.NoError(t, b.SetModelAndEffort(t.Context(), "s1", new("old"), nil))
 		_, head = b.ReadChat()
 		assert.Equal(t, agent.ModelAndEffort{Model: "old"}, head.ModelAndEffort)
+	})
+}
+
+func TestNothingIsAcceptedDuringADeletion(t *testing.T) {
+	agenttest.InBench(t, func(b *agenttest.Bench) {
+		t := b.T
+		b.SendAndSettle("m1")
+		b.Deleting = true
+		for name, err := range map[string]error{
+			"send":     b.Send(t.Context(), "s1", agent.Message{ID: "m2", Text: "do m2"}),
+			"release":  b.Release(t.Context(), "s1"),
+			"withdraw": b.Withdraw(t.Context(), "s1", "m1"),
+			"stop":     b.StopTurn(t.Context(), "s1"),
+			"answer":   b.Answer(t.Context(), "s1", "r1", agent.Answer{}),
+			"model":    b.SetModelAndEffort(t.Context(), "s1", new("opus"), nil),
+		} {
+			require.ErrorIs(t, err, worktree.ErrDeleting, name)
+		}
+		b.Settle()
+		assert.Equal(t, []agent.MessageID{"m1"}, b.CLI.Messages)
 	})
 }

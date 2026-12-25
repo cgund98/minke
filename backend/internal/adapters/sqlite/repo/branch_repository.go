@@ -229,5 +229,5 @@ func (r BranchRepository) ListUnfinished(ctx context.Context) ([]string, error) 
 	return query(ctx, r.database, func(row *sql.Rows) (id string, err error) {
 		err = row.Scan(&id)
 		return id, err
-	}, "SELECT id FROM sessions WHERE git_step <> '' AND NOT deleting ORDER BY created_at, id")
+	}, "SELECT id FROM sessions WHERE git_step <> '' AND deletion_phase = '' ORDER BY created_at, id")
 }

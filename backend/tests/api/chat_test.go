@@ -186,8 +186,8 @@ func TestChat(t *testing.T) {
 	row := decode[chat.ChatRow](t, s.do(t, http.MethodGet, session+"/chat/"+found.Matches[0].Key, nil, nil), http.StatusOK)
 	assert.Equal(t, "Hello there", row.Item.Text)
 
-	res = s.do(t, http.MethodDelete, session, nil, nil)
-	require.Equal(t, http.StatusNoContent, res.status, string(res.body))
+	s.startDeletion(t, "remove")
+	s.untilGone(t)
 	assert.Equal(t, http.StatusNotFound, s.do(t, http.MethodGet, session+"/sandbox", nil, nil).status)
 	assert.Equal(t, http.StatusNotFound, s.do(t, http.MethodGet, session+"/chat", nil, nil).status)
 	assert.Empty(t, decode[sessions.SessionList](t, s.do(t, http.MethodGet, "/api/v1/sessions", nil, nil), http.StatusOK).Sessions)

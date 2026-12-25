@@ -63,15 +63,25 @@ Commits are always safe. **Changes that were neither committed nor staged are lo
 
 ## Deletion
 
-`DELETE /api/v1/sessions/{sessionId}` removes the worktree, and keeps the branch and its commits.
+`DELETE /api/v1/sessions/{sessionId}` removes the worktree in the [background](projects.md#deletion), and keeps the branch and its commits.
 
 | `worktree=` | Does |
 | --- | --- |
 | `remove`, the default | Refuses with [worktree-has-changes](../api/problems.md#worktree-has-changes) if something would be lost |
 | `discard` | Removes it with its changes |
-| `keep` | Leaves the folder. The only way for `unrecognized` and `project_missing` |
+| `keep` | Leaves the folder |
 
-The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. So do changes in a submodule, which count as one file. A repository that Git did not make itself for a submodule [is not entered](branches.md#submodules), and counts as a change. Ignored files do not count, but are deleted. Minke looks once more right before, when nothing runs there any more. If there is something new, the folder stays, and only the log says so. Git itself then looks for nothing, as it would follow the `.git` file for that. The folder is removed in the background; the next start goes on with what was cut off.
+The UI sends `discard` only for exactly the losses that its dialog has named. Commits that only a submodule in the worktree has count too: its repository is deleted with the worktree. So do changes in a submodule, which count as one file. A repository that Git did not make itself for a submodule [is not entered](branches.md#submodules), and counts as a change. Ignored files do not count, but are deleted. Minke looks once more right before, when nothing runs there any more. If there is something new, the deletion stops and asks.
+
+Changes that a rebase has [set aside](branches.md#when-commits-conflict) are in the repository. They count also when the worktree is `missing`.
+
+A folder that is `unrecognized` always stays. For `project_missing`, the deletion waits until the repository is back, or for `keep`.
+
+Then, in this order, so that a deletion that was cut off can always go on:
+
+1. The folder is renamed to `.minke/worktrees/..deleting-<session ID>`. From there on, everything in it goes. `keep` now only leaves that folder where it is.
+2. Git forgets the worktree. It looks for nothing itself, as it would follow the `.git` file for that.
+3. The folder is deleted, also what is read-only. A link in it is deleted, and never followed.
 
 Archiving a session leaves its worktree as it is.
 
@@ -97,8 +107,9 @@ Archiving a session leaves its worktree as it is.
 
 ## Verification
 
-- `backend/internal/domain/worktree/` has tests for the conditions, what Restore does, the jobs, and removals that were cut off.
+- `backend/internal/domain/worktree/` has tests for the conditions, what Restore does, the jobs, and removals.
 - `backend/internal/adapters/git/worktrees_test.go` covers the same with a real Git, among it a `kill -9` during the checkout.
+- `backend/internal/adapters/git/remove_test.go` covers a removal that was cut off after each step, links that lead outside, and read-only folders.
 - `backend/internal/adapters/git/git_file_test.go` puts another repository in place of the `.git` file, with settings that start a program, and checks that nothing runs.
 - `backend/tests/api/worktrees_test.go` covers the real API: deleted, restored, refused, and removed worktrees.
 - `frontend/e2e/worktrees.spec.ts` covers the screens.

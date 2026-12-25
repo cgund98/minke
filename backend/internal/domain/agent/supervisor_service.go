@@ -110,9 +110,9 @@ func (s *SupervisorService) AddSession(id string) {
 	s.dependencies.overview.addSummary(SessionSummary{ID: id, Status: StatusStopped, Since: wallClock()})
 }
 
-// RemoveSession stops the session's agent for good. The caller then deletes the
-// session from the repository.
-func (s *SupervisorService) RemoveSession(ctx context.Context, id string) error {
+// EndSession stops the session's agent for good. The session stays on the list until
+// ForgetSession.
+func (s *SupervisorService) EndSession(ctx context.Context, id string) error {
 	s.mu.Lock()
 	s.removed[id] = true // No new Supervisor from here on.
 	s.mu.Unlock()
@@ -132,9 +132,13 @@ func (s *SupervisorService) RemoveSession(ctx context.Context, id string) error 
 			return ctx.Err()
 		}
 	}
-	s.dependencies.overview.removeSummary(id)
+	s.dependencies.overview.endSummary(id)
 	return nil
 }
+
+// ForgetSession takes a session off the list. The caller has deleted it from the
+// repository.
+func (s *SupervisorService) ForgetSession(id string) { s.dependencies.overview.removeSummary(id) }
 
 // PrepareSandboxStop makes sure that no waiting message starts the sandbox again,
 // and gives a running turn a moment to end. The caller then stops the sandbox.

@@ -14,6 +14,8 @@ const (
 	TypeRowNotFound             = documentation + "row-not-found"
 	TypeIssueNotFound           = documentation + "issue-not-found"
 	TypeProjectNotFound         = documentation + "project-not-found"
+	TypeSessionDeleting         = documentation + "session-deleting"
+	TypeDeletionNotCancelable   = documentation + "deletion-not-cancelable"
 	TypeSessionProjectDiffers   = documentation + "session-project-differs"
 	TypeSessionNameTaken        = documentation + "session-name-taken"
 	TypeSessionNameUnusable     = documentation + "session-name-unusable"

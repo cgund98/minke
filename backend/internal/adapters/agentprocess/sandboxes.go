@@ -56,16 +56,5 @@ var stageText = map[sandbox.Stage]string{
 
 // WatchChanges passes on which sandboxes have changed, until ctx ends.
 func (s *Sandboxes) WatchChanges(ctx context.Context, changed func(sessionID string)) {
-	changes := s.engine.Subscribe()
-	defer changes.Close()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-changes.Wake():
-			for _, id := range changes.Take() {
-				changed(id)
-			}
-		}
-	}
+	s.engine.WatchChanges(ctx, changed)
 }

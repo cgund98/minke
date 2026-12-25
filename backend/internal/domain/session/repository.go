@@ -17,8 +17,13 @@ type Repository interface {
 	Create(ctx context.Context, s Session) (Session, error)
 	// Update returns the session as it is then, ErrNotFound, or ErrNameTaken.
 	Update(ctx context.Context, id string, changes Changes) (Session, error)
-	// MarkDeleting is called before anything of the session is deleted.
-	MarkDeleting(ctx context.Context, id string, removal worktree.Removal) error
+	// StartDeletion returns false when there is no ordinary session with this ID.
+	StartDeletion(ctx context.Context, id string, phase DeletionPhase, removal worktree.Removal) (bool, error)
+	// StartRemoving is called before anything of a session in deletion is deleted. It returns
+	// false when it is not in deletion.
+	StartRemoving(ctx context.Context, id string, removal worktree.Removal) (bool, error)
+	// CancelDeletion returns false unless the phase is DeletionStopping.
+	CancelDeletion(ctx context.Context, id string) (bool, error)
 	// Delete also deletes what is stored about the session's agent.
 	Delete(ctx context.Context, id string) error
 }

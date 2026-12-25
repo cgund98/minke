@@ -456,7 +456,7 @@ func TestRemove(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(w.Folder, "a.txt")))
 	losses, err = g.CountLosses(t.Context(), w)
 	require.NoError(t, err)
-	assert.Equal(t, worktree.Losses{Files: 1, OnlyDeletions: true}, losses)
+	assert.Equal(t, worktree.Losses{Files: 1}, losses)
 
 	write(t, w.Folder, "new/one.txt", "")
 	write(t, w.Folder, "new/two.txt", "")
@@ -466,7 +466,7 @@ func TestRemove(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, worktree.Losses{Files: 3, Commits: 1}, losses)
 
-	require.ErrorAs(t, g.Remove(t.Context(), w, false), new(*worktree.RefusedError))
+	require.ErrorAs(t, g.Remove(t.Context(), w, false), new(*worktree.LossesError))
 	assert.FileExists(t, filepath.Join(w.Folder, "new/one.txt"))
 	assert.FileExists(t, filepath.Join(w.Registration, "locked"))
 

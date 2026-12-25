@@ -33,6 +33,8 @@ var known = []struct {
 	typ, title string
 }{
 	{session.ErrNotFound, http.StatusNotFound, apiv1.TypeSessionNotFound, "Session not found"},
+	{session.ErrDeleting, http.StatusConflict, apiv1.TypeSessionDeleting, "Session is being deleted"},
+	{session.ErrNotCancelable, http.StatusConflict, apiv1.TypeDeletionNotCancelable, "Deletion cannot be canceled"},
 	{agent.ErrNoSession, http.StatusNotFound, apiv1.TypeSessionNotFound, "Session not found"},
 	{agent.ErrNoEntry, http.StatusNotFound, apiv1.TypeRowNotFound, "Chat row not found"},
 	{agent.ErrNoIssue, http.StatusNotFound, apiv1.TypeIssueNotFound, "Issue not found"},

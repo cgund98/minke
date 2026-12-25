@@ -1439,6 +1439,81 @@
         ],
         "type": "object"
       },
+      "Deletion": {
+        "additionalProperties": false,
+        "properties": {
+          "canCancel": {
+            "description": "Nothing is deleted yet, and no step runs",
+            "type": "boolean"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/DeletionProblem",
+            "description": "Only with needs_you"
+          },
+          "state": {
+            "description": "waiting is for what runs its sandbox to answer",
+            "enum": [
+              "working",
+              "waiting",
+              "needs_you"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "canCancel"
+        ],
+        "type": "object"
+      },
+      "DeletionChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "deletion": {
+            "$ref": "#/components/schemas/Deletion",
+            "description": "Missing once it was canceled"
+          }
+        },
+        "type": "object"
+      },
+      "DeletionProblem": {
+        "additionalProperties": false,
+        "properties": {
+          "commits": {
+            "description": "That no branch holds. Only for changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "Not committed. Only for changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "folder": {
+            "description": "What is left, and where",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "changes",
+              "project_missing",
+              "sandbox",
+              "worktree",
+              "files"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "description": "For people",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "message"
+        ],
+        "type": "object"
+      },
       "DiffFile": {
         "additionalProperties": false,
         "properties": {
@@ -1612,6 +1687,53 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/CodeReviewChangedPayload",
+            "description": "The details, which depend on the type"
+          },
+          "id": {
+            "description": "Unique to this event",
+            "type": "string"
+          },
+          "source": {
+            "description": "The part of Minke that published it",
+            "type": "string"
+          },
+          "specversion": {
+            "description": "Version of CloudEvents",
+            "enum": [
+              "1.0"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "What it happened to",
+            "type": "string"
+          },
+          "time": {
+            "description": "When it happened, in UTC",
+            "format": "date-time",
+            "type": "string"
+          },
+          "type": {
+            "description": "What happened. The same as the name of the server-sent event",
+            "type": "string"
+          }
+        },
+        "required": [
+          "specversion",
+          "id",
+          "source",
+          "type",
+          "subject",
+          "time",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EnvelopeDeletionChangedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DeletionChangedPayload",
             "description": "The details, which depend on the type"
           },
           "id": {
@@ -3382,6 +3504,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "deletion": {
+            "$ref": "#/components/schemas/Deletion",
+            "description": "Missing unless it is being deleted. Then nothing else can be done with it"
+          },
           "folder": {
             "description": "Absolute path of the folder that the agent works in",
             "type": "string"
@@ -3914,6 +4040,39 @@
                           "event"
                         ],
                         "title": "Event minke.code_review.v1.changed",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EnvelopeDeletionChangedPayload"
+                          },
+                          "event": {
+                            "const": "minke.deletion.v1.changed",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event minke.deletion.v1.changed",
                         "type": "object"
                       },
                       {
@@ -4736,13 +4895,13 @@
             }
           },
           {
-            "description": "remove refuses when something would be lost. discard removes the worktree with its changes",
+            "description": "remove refuses when something would be lost. discard removes the worktree with its changes. keep leaves it",
             "explode": false,
             "in": "query",
             "name": "worktree",
             "schema": {
               "default": "remove",
-              "description": "remove refuses when something would be lost. discard removes the worktree with its changes",
+              "description": "remove refuses when something would be lost. discard removes the worktree with its changes. keep leaves it",
               "enum": [
                 "remove",
                 "discard",
@@ -4753,8 +4912,8 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "No Content"
+          "202": {
+            "description": "Accepted"
           },
           "default": {
             "content": {
@@ -4767,7 +4926,7 @@
             "description": "Error"
           }
         },
-        "summary": "Stop and forget a session. Its branch and the agent's own files stay",
+        "summary": "Begin to delete a session, or go on with it. Its branch and the agent's own files stay",
         "tags": [
           "Sessions"
         ]
@@ -6136,6 +6295,43 @@
         "summary": "Try again to point the code review at the source branch",
         "tags": [
           "Code reviews"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/deletion/cancel": {
+      "post": {
+        "operationId": "cancel-deletion",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Keep a session after all, if nothing of it is deleted yet",
+        "tags": [
+          "Sessions"
         ]
       }
     },

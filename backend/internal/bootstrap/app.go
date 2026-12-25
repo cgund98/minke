@@ -119,12 +119,13 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	turns.WhenEnded(supervisors.Look, branches.AgentEnded)
 	sessions := session.NewService(session.Options{
 		Repository: sessionRepository, Transactions: sqlite.TransactionManager{Database: database}, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
-		Worktrees: worktrees, Attachments: attachedFiles, AgentSettings: agentFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
+		Worktrees: worktrees, Attachments: attachedFiles, AgentSettings: agentFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Events: bus, Logger: logger,
 	})
 	terminals := terminal.NewService(sessions, terminal.NewSandboxes(engine))
 	sessions.WhenDeleted(terminals.Forget)
 	attachments := attachment.NewService(sessions, attachedFiles, logger)
 	chats := chat.NewService(chat.Options{
+		Sessions:     sessions,
 		Supervisors:  supervisors,
 		Runtime:      agentRuntime,
 		Repository:   agentRepository,
@@ -161,6 +162,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	}
 	attachments.Repair()
 	branches.ReadAll(worktreeRepository)
+	sessions.ResumeDeletions() // Last: they take things away from all others.
 	return app, nil
 }
 

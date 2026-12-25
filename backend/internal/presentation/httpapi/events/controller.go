@@ -17,6 +17,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/events"
 	"github.com/cgund98/minke/backend/internal/domain/health"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	"github.com/cgund98/minke/backend/internal/domain/session"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/observability"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/chat"
@@ -30,13 +31,14 @@ const keepAliveInterval = 15 * time.Second
 // eventTypes maps the name of each server-sent event to what it carries. A new
 // event needs an entry here and a case in toMessage.
 var eventTypes = map[string]any{
-	health.TypeChecked:        apiv1.Envelope[apiv1.HealthCheckedPayload]{},
-	domainchat.TypeChanged:    apiv1.Envelope[chatv1.ChatChangedPayload]{},
-	agent.TypeOverviewChanged: apiv1.Envelope[chatv1.OverviewChangedPayload]{},
-	worktree.TypeChanged:      apiv1.Envelope[apiv1.WorktreeChangedPayload]{},
-	sandbox.TypeChanged:       apiv1.Envelope[apiv1.SandboxChangedPayload]{},
-	codereview.TypeChanged:    apiv1.Envelope[apiv1.CodeReviewChangedPayload]{},
-	events.TypeMissed:         apiv1.Envelope[apiv1.EventsMissedPayload]{},
+	health.TypeChecked:          apiv1.Envelope[apiv1.HealthCheckedPayload]{},
+	domainchat.TypeChanged:      apiv1.Envelope[chatv1.ChatChangedPayload]{},
+	agent.TypeOverviewChanged:   apiv1.Envelope[chatv1.OverviewChangedPayload]{},
+	worktree.TypeChanged:        apiv1.Envelope[apiv1.WorktreeChangedPayload]{},
+	sandbox.TypeChanged:         apiv1.Envelope[apiv1.SandboxChangedPayload]{},
+	codereview.TypeChanged:      apiv1.Envelope[apiv1.CodeReviewChangedPayload]{},
+	session.TypeDeletionChanged: apiv1.Envelope[apiv1.DeletionChangedPayload]{},
+	events.TypeMissed:           apiv1.Envelope[apiv1.EventsMissedPayload]{},
 }
 
 type subscriptionKey struct{}
@@ -123,6 +125,8 @@ func toMessage(event events.Event) (sse.Message, bool) {
 		return envelope(event, apiv1.SandboxChangedPayload(sessions.ToSandboxState(data.Status))), true
 	case codereview.ChangedPayload:
 		return envelope(event, apiv1.CodeReviewChangedPayload{CodeReview: sessions.ToCodeReviewSummary(data.Summary)}), true
+	case session.DeletionChangedPayload:
+		return envelope(event, apiv1.DeletionChangedPayload{Deletion: sessions.ToDeletion(data.Deletion)}), true
 	case events.MissedPayload:
 		return envelope(event, apiv1.EventsMissedPayload{}), true
 	default:

@@ -48,7 +48,7 @@ Jobs in the background are left out because some setups of `zsh` always have one
 | --- | --- | --- |
 | `--app-path` | `MINKE_APP_PATH` | The folder for everything Minke [stores](storage.md). Required |
 | `--db-subpath` | `MINKE_DB_SUBPATH` | The database's folder inside it. `db` by default |
-| `--claude-command` | `MINKE_CLAUDE_COMMAND` | Name or path of Claude's CLI. `claude` by default |
+| `--claude-command` | `MINKE_CLAUDE_COMMAND` | Name or path of Claude's CLI on this computer. `claude` by default. The [user's setting](../sandboxes/sandbox-config.md#the-path-of-claude-code) wins over it |
 | `--claude-token-file` | `MINKE_CLAUDE_TOKEN_FILE` | Full path of your file with a token of Claude, for [containers and VMs](../sandboxes/sandbox.md#signing-in). `~/.minke/secrets/claude-token` by default, which may be missing |
 | `--microsandbox-home` | `MINKE_MICROSANDBOX_HOME` | Full path of the folder with the program that runs [VMs](../sandboxes/sandbox.md#vms), their images, and their disks. `~/.minke/microsandbox` by default, which may be missing |
 | `--gh-command` | `MINKE_GH_COMMAND` | Name or path of GitHub's CLI, for [code reviews](../projects/code-reviews.md#the-host). `gh` by default |

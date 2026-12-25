@@ -36,6 +36,11 @@
   })
   const place = $derived(places[fields.runtime as keyof typeof places] ?? places[''])
   let variables = $state<HTMLElement>()
+  let pathProblem = $state<HTMLElement>()
+  $effect(() => {
+    // It can be below what is visible, and Save is at the bottom of the window.
+    if (form.pathProblem) pathProblem?.scrollIntoView?.({ block: 'nearest' })
+  })
   /** What is in the image file, if it can be used. */
   const found = $derived(config?.imageArchive)
   const size = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
@@ -260,6 +265,35 @@
             </div>
           {/if}
         {/if}
+        {#if !isProject}
+          <h4 class="apart">Sessions on this computer</h4>
+          <div class="row">
+            <label for="{id}-claude">
+              Path to Claude Code
+              <small>
+                For sessions that run directly on this computer. Leave it empty to find
+                <code>claude</code> on the PATH.
+              </small>
+            </label>
+            <input
+              id="{id}-claude"
+              class="image"
+              type="text"
+              placeholder={config.foundClaudePath || 'Not found'}
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              aria-invalid={!!form.pathProblem}
+              aria-describedby={form.pathProblem ? `${id}-claude-problem` : undefined}
+              bind:value={fields.hostClaudePath}
+            />
+          </div>
+          {#if form.pathProblem}
+            <p bind:this={pathProblem} id="{id}-claude-problem" class="bad beside" role="alert">
+              {form.pathProblem}
+            </p>
+          {/if}
+        {/if}
       </fieldset>
       {#if form.newer}
         <div class="bar" role="alert">
@@ -344,6 +378,18 @@
   .none {
     display: block;
     margin-top: 4px;
+  }
+
+  form :global(.apart) {
+    margin-top: 24px;
+    font-weight: 550;
+  }
+
+  section .beside {
+    margin: 8px 0 0;
+    scroll-margin-bottom: 64px; /* Above the bar with Save, which covers the end. */
+    max-width: none;
+    text-align: right;
   }
 
   section .when {

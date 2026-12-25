@@ -1876,9 +1876,15 @@ export interface components {
             title: string;
         };
         NewSession: {
-            /** @description The local branch to start from */
-            baseBranch: string;
-            /** @description A name that a Git branch can have. Used once per project. Names the branch and worktree too */
+            /** @description The local branch to start from. Required for a worktree, and only used there */
+            baseBranch?: string;
+            /**
+             * @description Where it works: in a worktree of its own, or in the project's own folder. There, runtime is host
+             * @default worktree
+             * @enum {string}
+             */
+            location: "worktree" | "project";
+            /** @description Used once per project. With a worktree, one that a Git branch can have: it names the branch and worktree too */
             name: string;
             projectId: string;
             /**
@@ -2080,6 +2086,8 @@ export interface components {
         SandboxDefaultSettings: {
             /** Format: int64 */
             cpus?: number;
+            /** @description Where Claude's CLI is, for sessions that run directly on this computer. A full path, or one that starts with ~/. Counts from its next start on */
+            hostClaudePath?: string;
             image?: string;
             /** Format: int64 */
             memoryMb?: number;
@@ -2107,6 +2115,8 @@ export interface components {
             /** @description Minke's own, for a setting that is missing */
             defaults: components["schemas"]["SandboxDefaults"];
             exists: boolean;
+            /** @description The CLI for sessions on this computer when hostClaudePath is missing. Missing when there is none */
+            foundClaudePath?: string;
             /** @description Absolute path of the file, also when there is none */
             path: string;
             /** @description Why the file cannot be used. No project can start a sandbox until it is repaired */
@@ -2263,10 +2273,10 @@ export interface components {
         };
         Session: {
             archived: boolean;
-            /** @description The branch that it started from */
-            baseBranch: string;
-            /** @description The branch that was made for it */
-            branch: string;
+            /** @description The branch that it started from. Missing without a worktree */
+            baseBranch?: string;
+            /** @description The branch that was made for it. Missing without a worktree */
+            branch?: string;
             /** @description Missing when none is known */
             codeReview?: components["schemas"]["CodeReviewSummary"];
             /** Format: date-time */
@@ -2278,12 +2288,18 @@ export interface components {
             id: string;
             /** @description False: the agent works on this computer itself, and can do all that the user can do */
             isolated: boolean;
+            /**
+             * @description project: it works in the project's own folder, on this computer. It has no worktree and no branch, and all requests about its branch and code review are refused
+             * @enum {string}
+             */
+            location: "worktree" | "project";
             name: string;
             projectId: string;
             /** @description What runs its sandbox: host, docker, or microvm. The user can change it */
             runtime?: string;
             /** @description Those that are open, by number */
             terminals: components["schemas"]["SessionTerminal"][];
+            /** @description In the project's folder, only whether that is there: ready or project_missing */
             worktree: components["schemas"]["WorktreeStatus"];
         };
         SessionChanges: {

@@ -40,6 +40,13 @@ type Worktree struct {
 	Restored bool
 }
 
+// ProjectFolder is where a session without a worktree works: its project's own folder. It
+// belongs to the user. Minke deletes and restores nothing there.
+type ProjectFolder struct {
+	SessionID string
+	Folder    string
+}
+
 // foldersPath is where a project's worktrees are, inside the project.
 var foldersPath = filepath.Join(".minke", "worktrees")
 
@@ -57,7 +64,10 @@ func (w Worktree) AsideFolder() string {
 
 // Errors of the Service.
 var (
-	ErrNotFound     = errors.New("no such worktree")
+	ErrNotFound = errors.New("no such worktree")
+	// ErrNoWorktree means that the session works in the project's folder. The branch there is
+	// the user's, so Minke neither shows nor changes it.
+	ErrNoWorktree   = errors.New("this session works in the project folder. Git and code review actions need a session with a worktree")
 	ErrBranchName   = errors.New("git can't use that name for a branch")
 	ErrBranchExists = errors.New("a branch with this name exists")
 	ErrNoBaseBranch = errors.New("the source branch does not exist, or has no commit")

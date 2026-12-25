@@ -118,9 +118,9 @@ Minke pulls it when it is missing. `make microvm-image` builds it from the Docke
 
 This is `backend/internal/adapters/hostsandbox/`. **It restricts nothing.** Programs run on this computer as the user, with all of the user's files, network, and credentials. `GET /api/v1/sessions/{sessionId}/sandbox` says so with `isolated: false`.
 
-It gives a session the same life cycle as the others. What it does do:
+What protects the computer is that Claude Code [asks before each command](../agents/agent-runner.md#approvals). It gives a session the same life cycle as the others. What it does do:
 
-- Programs start in the session's [worktree](../projects/worktrees.md).
+- Programs start in the session's [worktree](../projects/worktrees.md), or [in the project folder](../projects/projects.md#in-the-project-folder). Only this kind of sandbox works there.
 - `MINKE_` variables are taken out of their environment.
 - Stopping the sandbox ends every program in it, with what those started.
 
@@ -163,7 +163,7 @@ Every start goes through these, and the state names the one at work: the worktre
 
 If several Dockers are on this computer, Minke uses the one that has its containers. When another one answers, or Docker was reset, a session's container is out of reach, and the state says so with `elsewhere`. `rebuild` then makes a new one where Docker answers, and deleting the session works too. If the old Docker comes back, Minke removes what is left there.
 
-The folder is the session's [worktree](../projects/worktrees.md). Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session [deletes its sandbox](../projects/projects.md#deletion). While Docker or the VMs do not answer, that waits for them.
+The folder is the session's [worktree](../projects/worktrees.md), or the project's own. Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session [deletes its sandbox](../projects/projects.md#deletion). While Docker or the VMs do not answer, that waits for them.
 
 ### Another kind of sandbox
 
@@ -171,7 +171,7 @@ The folder is the session's [worktree](../projects/worktrees.md). Commands wait 
 
 - **What stays:** the worktree, the conversation, and the [files attached](../agents/attachments.md) to it. The transcript is copied to where the CLI looks for it in the new place, and the old one is left there.
 - **What is lost:** all else in the old sandbox, as with a `rebuild`. The images and volumes of a VM's own Docker go too. A working agent is stopped, and the [shells](terminal.md) end.
-- **When it is refused:** if the new kind does not answer, or the project's settings cannot be used for it or wait for [approval](sandbox-config.md#approval). The session then keeps its sandbox. This computer needs no settings, so that is always possible.
+- **When it is refused:** if the new kind does not answer, or the project's settings cannot be used for it or wait for [approval](sandbox-config.md#approval). The session then keeps its sandbox. This computer needs no settings, so that is always possible. A session [in the project folder](../projects/projects.md#in-the-project-folder) cannot leave this computer.
 - If the old kind does not answer, the session moves all the same. Minke removes what is left there when it answers again.
 - With the kind that the session has already, it is a `start`.
 
@@ -193,7 +193,7 @@ A program that listens in a container or VM, such as a development server, is re
 
 ## The Environment window
 
-It is in the sidebar, and the button in the top bar that names the sandbox opens it. It shows the state, the [commands](#commands), a failed setup with the end of its output, servers as links, and what is measured. Settings that were edited can be [approved](sandbox-config.md#approval) there too. **Change** moves the session to [another kind of sandbox](#another-kind-of-sandbox), and says first what is lost. For a session on this computer, it says that every file of the user is within reach. Stop and Restart ask first while Claude works, and Rebuild always does.
+It is in the sidebar, and the button in the top bar that names the sandbox opens it. It shows the state, the [commands](#commands), a failed setup with the end of its output, servers as links, and what is measured. Settings that were edited can be [approved](sandbox-config.md#approval) there too. **Change** moves the session to [another kind of sandbox](#another-kind-of-sandbox), and says first what is lost. For a session on this computer, it says that every file of the user is within reach. One [in the project folder](../projects/projects.md#in-the-project-folder) has no **Change**. Stop and Restart ask first while Claude works, and Rebuild always does.
 
 The state follows the event [`minke.sandbox.v1.changed`](../api/events.md#event-types). The rest is read every 3 seconds while the window is open. "Open in" [starts an editor or Finder](../projects/worktrees.md#open-in-another-app) with the worktree.
 

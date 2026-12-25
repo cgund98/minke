@@ -1,6 +1,6 @@
 # Files
 
-How Minke shows the files of a session's worktree, and which texts in a chat open one. The windows are described in [Design language](../codebase/design-language.md#the-sidebar), the routes in `openapi/openapi.json`. [Security](../../concepts/security.md#what-a-path-can-reach) says what a path can reach.
+How Minke shows the files of a session's worktree, and which texts in a chat open one. For a session [in the project folder](projects.md#in-the-project-folder), that folder takes the place of the worktree. The windows are described in [Design language](../codebase/design-language.md#the-sidebar), the routes in `openapi/openapi.json`. [Security](../../concepts/security.md#what-a-path-can-reach) says what a path can reach.
 
 ## Reading a file
 

@@ -1,4 +1,9 @@
-import type { SandboxConfig, SandboxSettings, Workspace } from '../../state/workspace.svelte'
+import type {
+  PathProblem,
+  SandboxConfig,
+  SandboxSettings,
+  Workspace
+} from '../../state/workspace.svelte'
 
 /** The settings as fields. An empty one is not in the file, and has the default. */
 export interface Fields {
@@ -13,6 +18,8 @@ export interface Fields {
   copy: string[]
   caches: string[]
   env: { name: string; value: string }[]
+  /** Only of the person: where Claude's CLI is, for sessions on this computer. */
+  hostClaudePath: string
 }
 
 export const fieldsFrom = (settings: SandboxSettings): Fields => ({
@@ -24,7 +31,8 @@ export const fieldsFrom = (settings: SandboxSettings): Fields => ({
   setup: [...(settings.setup ?? [])],
   copy: [...(settings.copy ?? [])],
   caches: [...(settings.caches ?? [])],
-  env: Object.entries(settings.env ?? {}).map(([name, value]) => ({ name, value }))
+  env: Object.entries(settings.env ?? {}).map(([name, value]) => ({ name, value })),
+  hostClaudePath: settings.hostClaudePath ?? ''
 })
 
 /** Rows that were added and left empty do not count. */
@@ -45,7 +53,8 @@ export function settingsFrom(fields: Fields): SandboxSettings {
     setup: list(fields.setup),
     copy: list(fields.copy.map((name) => name.trim())),
     caches: list(fields.caches.map((name) => name.trim())),
-    env: env.length ? Object.fromEntries(env) : undefined
+    env: env.length ? Object.fromEntries(env) : undefined,
+    hostClaudePath: fields.hostClaudePath.trim() || undefined
   }
 }
 
@@ -59,6 +68,8 @@ export class SandboxForm {
   /** Reading or writing. */
   busy = $state(false)
   problem = $state('')
+  /** What is wrong with the path of Claude's CLI. */
+  pathProblem = $state('')
   /** The file as somebody else has changed it since. */
   newer = $state.raw<SandboxConfig>()
   isSaved = $state(false)
@@ -117,18 +128,22 @@ export class SandboxForm {
   async #write(settings: SandboxSettings): Promise<void> {
     if (!this.config || this.busy) return
     this.busy = true
-    this.problem = ''
+    this.problem = this.pathProblem = ''
     await this.#take(
       this.project === undefined
         ? await this.#workspace.changeSandboxDefaults(this.config, settings)
         : await this.#workspace.changeSandboxConfig(this.project, this.config, settings)
     )
-    this.isSaved = !this.problem && !this.newer
+    this.isSaved = !this.problem && !this.pathProblem && !this.newer
     this.busy = false
   }
 
-  async #take(answer: SandboxConfig | string): Promise<void> {
-    if (typeof answer !== 'string') return this.#show(answer)
+  async #take(answer: SandboxConfig | PathProblem | string): Promise<void> {
+    if (typeof answer !== 'string') {
+      if ('hostClaudePath' in answer) this.pathProblem = answer.hostClaudePath
+      else this.#show(answer)
+      return
+    }
     const now = await this.#read()
     if (now && now.revision !== this.config?.revision) {
       if (this.isChanged) {
@@ -143,7 +158,7 @@ export class SandboxForm {
   #show(config: SandboxConfig): void {
     this.config = config
     this.fields = fieldsFrom(config.settings)
-    this.problem = ''
+    this.problem = this.pathProblem = ''
     this.newer = undefined
     this.isSaved = false
   }

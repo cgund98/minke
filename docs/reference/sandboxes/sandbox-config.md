@@ -35,7 +35,7 @@ The defaults are `GlobalDefaults` in `backend/internal/domain/sandbox/config/set
 
 ## The user's defaults
 
-`sandbox.toml` in the [app path](../api/storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, and `cpus`. The other settings belong to one project, and are an error here.
+`sandbox.toml` in the [app path](../api/storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, `cpus`, and [`host_claude_path`](#the-path-of-claude-code). The other settings belong to one project, and are an error here.
 
 Each setting is looked up on its own: first in the project's file, then in the user's, and then in Minke's own defaults. So a project that only names an `image` still gets the user's `memory_mb`.
 
@@ -44,9 +44,22 @@ Each setting is looked up on its own: first in the project's file, then in the u
 - It can be a link, for example into a repository of settings. A change through Minke keeps the link.
 - Each development copy has its own, since it has an app path of its own.
 
+### The path of Claude Code
+
+`host_claude_path` says where Claude's CLI is, for sessions [on this computer](sandbox.md#the-host-sandbox) only. An app started from Finder gets the `PATH` `/usr/bin:/bin:/usr/sbin:/sbin`, on which one from Homebrew or npm is not found. In Settings, it is **Path to Claude Code** under **Sandbox**, and the message that Claude Code was not found has a button that leads there.
+
+- This setting counts first, then [`--claude-command`](../api/local-api.md#files-and-programs), then `claude` on the `PATH`. While the field is empty, it shows what would be found without it.
+- It is a full path, or starts with `~/`. A new path is refused by the API if there is no program there. One that has gone since does not keep other settings from being changed.
+- Written by hand, a path that cannot be used is an error when the CLI starts: Minke takes no other `claude` instead. A mistake in another line of the file does not matter.
+- A link is kept as a link, so Homebrew's stays right after an update.
+- It counts from the next start of the CLI on, without a restart of Minke. One that runs goes on. After an edit by hand, it counts once Minke has read the file again: when Settings or the new-session screen opens, or at the next start of Minke.
+- The program's folder comes first in its `PATH`. A CLI that npm installed is a script, and usually finds `node` there.
+- **It is an error in a project's file,** or a `git pull` could choose a program that runs on this computer.
+- It is no part of what a container or VM is made of, so changing it rebuilds none.
+
 ## When it is read
 
-Minke reads both files each time it starts a sandbox or an agent, and when a session is created. It does not watch it. Work that is under way goes on with the old settings.
+Minke reads both files each time it starts a container, a VM, or an agent in one, and when a session is created. It does not watch them. Sessions on this computer use nothing of them but the [path of Claude Code](#the-path-of-claude-code). Work that is under way goes on with the old settings.
 
 When the result differs from what the sandbox was made of, the sandbox is deleted and made again, and `setup` runs again. The worktree, the conversation, and the caches stay. What else was in the sandbox is lost, except for the images and volumes of a VM's [own Docker](sandbox.md#docker-in-a-vm). Its [shells](terminal.md) end.
 
@@ -56,7 +69,7 @@ When the result differs from what the sandbox was made of, the sandbox is delete
 
 The file names an image and commands that run with the user's token of Claude in reach, and it can arrive with a `git pull`. So nothing runs until the user has approved its exact content. The new-session screen, [Settings](#in-settings), and the [Environment window](sandbox.md#the-environment-window) show what is in it, and ask.
 
-- That goes for `runtime = "host"` too, so a `git pull` cannot take the sandbox away unseen. A user who chooses this computer for one session needs no approval, since nothing of the file is used then.
+- That goes for `runtime = "host"` too, so a `git pull` cannot take the sandbox away unseen. A user who chooses this computer or the [project folder](../projects/projects.md#in-the-project-folder) for one session needs no approval, since nothing of the file is used then.
 - An approval counts for one content in one project. Any edit, also to a comment, needs a new one. Going back to an approved content does not.
 - A change through the API, which Settings uses, is approved at once, since the user made it.
 - An approval names the `revision` that the user has seen. If the file is another by then, the answer is [`sandbox-config-changed`](../api/problems.md#sandbox-config-changed).
@@ -105,6 +118,7 @@ Settings edits the files through these routes: the user's defaults under **Sandb
 - "MicroVM" cannot be chosen while this computer [cannot run any](sandbox.md#vms). The reason is beside it.
 - An empty field is not in the file, and shows the default that counts.
 - When the file has changed since it was opened, nothing is written. What was typed stays until the user discards it.
+- A path of Claude Code that cannot be used is refused, with the reason beside its field.
 - Closing Settings with changes that are not saved asks first.
 
 ## Verification
@@ -112,7 +126,8 @@ Settings edits the files through these routes: the user's defaults under **Sandb
 - `backend/internal/domain/sandbox/config/` has tests for the rules, defaults, approvals, and what a sandbox is made of.
 - `backend/internal/adapters/sandboxfile/` has tests with real files: links that lead out of the project, comments, and copies.
 - `backend/internal/adapters/imagearchive/` has tests for each way in which Docker writes an image, and for files that cannot be used. An import into a real VM is among the [tests with VMs](../../guides/testing.md#tests-with-vms).
-- `backend/tests/api/sandbox_config_test.go` covers the routes. `docker_test.go` beside it changes the settings of a running container and VM.
+- `backend/tests/api/sandbox_config_test.go` covers the routes, and the path of Claude Code down to the next start. `docker_test.go` beside it changes the settings of a running container and VM.
 - `frontend/e2e/projects.spec.ts` covers a broken file and its approval on the new-session screen.
 - `frontend/src/features/settings/sandbox-form.test.ts` and `frontend/e2e/settings.spec.ts` cover Settings, down to the file on the disk.
-- Not covered: archives from Podman, and two programs that write the file in the same instant.
+- `backend/internal/adapters/claude/host_command_test.go` covers which program is started, and what is said when it cannot be.
+- Not covered: a CLI from npm with a real `node`, and the packaged app started from Finder. Also archives from Podman, and two programs that write the file in the same instant.

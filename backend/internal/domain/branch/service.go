@@ -274,7 +274,7 @@ func (s *Service) AgentEnded(sessionID string) {
 	delete(s.problems, sessionID)
 	s.mu.Unlock()
 	s.start(func() {
-		if err := s.noteLooked(s.ctx, sessionID); err != nil && s.ctx.Err() == nil && !errors.Is(err, worktree.ErrNotFound) {
+		if err := s.noteLooked(s.ctx, sessionID); err != nil && s.ctx.Err() == nil && !hasNoBranch(err) {
 			s.logger.Error("could not note that the agent looked at a conflict", "session", sessionID, "error", err)
 		}
 		s.Refresh(sessionID)
@@ -315,9 +315,14 @@ func (s *Service) Refresh(sessionID string) {
 func (s *Service) refresh(sessionID string) {
 	_, err := s.Get(s.ctx, sessionID)
 	var condition *worktree.ConditionError
-	if err != nil && s.ctx.Err() == nil && !errors.As(err, &condition) && !errors.Is(err, worktree.ErrNotFound) && !errors.Is(err, worktree.ErrDeleting) {
+	if err != nil && s.ctx.Err() == nil && !errors.As(err, &condition) && !hasNoBranch(err) && !errors.Is(err, worktree.ErrDeleting) {
 		s.logger.Warn("could not read a branch", "session", sessionID, "error", err)
 	}
+}
+
+// hasNoBranch is for work that no person asked for: there is nothing to do, and nothing wrong.
+func hasNoBranch(err error) bool {
+	return errors.Is(err, worktree.ErrNotFound) || errors.Is(err, worktree.ErrNoWorktree)
 }
 
 // Get reads the branch. It returns a *worktree.ConditionError when there is no worktree
@@ -424,6 +429,10 @@ func (s *Service) Do(ctx context.Context, sessionID string, steps Steps) (State,
 // change runs work while the agent waits. It belongs to the Service, so it goes on when
 // ctx ends.
 func (s *Service) change(ctx context.Context, sessionID string, check func(State) error, work func(context.Context, worktree.Worktree, State) error) (State, error) {
+	// Also while the agent works, no turn would help a session without a branch of its own.
+	if _, _, err := s.worktrees.LastKnown(ctx, sessionID); err != nil {
+		return State{}, err
+	}
 	end, ok := s.turns.TakeForGit(sessionID)
 	if !ok {
 		if _, err := s.ready(ctx, sessionID); errors.Is(err, worktree.ErrDeleting) {

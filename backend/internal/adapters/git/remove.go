@@ -17,6 +17,9 @@ import (
 //
 // Calling it again goes on with what was cut off.
 func (g Worktrees) Remove(ctx context.Context, w worktree.Worktree, force bool) error {
+	if samePath(w.Folder, w.Repository) { // These are the user's files, also when Git would let them go.
+		return &worktree.RefusedError{Reason: w.Folder + " is the project itself, not a worktree."}
+	}
 	err := g.moveAside(ctx, w, force)
 	if err == nil {
 		err = g.unregister(ctx, w)

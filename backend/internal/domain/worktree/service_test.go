@@ -19,9 +19,11 @@ import (
 
 // world is the disk, Git, and the database around a Service. It outlives one.
 type world struct {
-	mu    sync.Mutex
-	rows  map[string]Worktree
-	facts Facts
+	mu           sync.Mutex
+	rows         map[string]Worktree
+	folders      []ProjectFolder
+	wroteIgnored bool
+	facts        Facts
 	// calls are what changed something, in order.
 	calls []string
 	// blocked keeps Create and AddFromBranch from returning until they are given up.
@@ -79,6 +81,9 @@ func (w *world) GetByID(_ context.Context, id string) (Worktree, error) {
 	if row, ok := w.rows[id]; ok {
 		return row, nil
 	}
+	if slices.ContainsFunc(w.folders, func(f ProjectFolder) bool { return f.SessionID == id }) {
+		return Worktree{}, ErrNoWorktree
+	}
 	return Worktree{}, ErrNotFound
 }
 
@@ -86,6 +91,12 @@ func (w *world) List(context.Context) ([]Worktree, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return slices.Collect(maps.Values(w.rows)), nil
+}
+
+func (w *world) ListProjectFolders(context.Context) ([]ProjectFolder, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.folders), nil
 }
 
 func (w *world) UpdateState(ctx context.Context, row Worktree) error {
@@ -120,7 +131,11 @@ func (w *world) Branches(context.Context, string) (names []string, byDefault str
 	return nil, "", nil
 }
 func (w *world) PrepareFolders(context.Context, string) error { return nil }
-func (w *world) KeepIgnored(string) error                     { return nil }
+func (w *world) KeepIgnored(string) error {
+	w.change(func() { w.wroteIgnored = true })
+	return nil
+}
+
 func (w *world) Occupied(path string) bool {
 	return path == "/work/.minke/worktrees/occupied" || path == w.occupied
 }
@@ -491,5 +506,49 @@ func TestRemove(t *testing.T) {
 		s := NewService(w, w, events.NewBus(), slog.New(slog.DiscardHandler))
 		require.NoError(t, s.Remove(t.Context(), w.row(), RemovalRemove))
 		assert.Equal(t, []string{"write .git", "remove"}, w.calls, "without the file, Git would refuse")
+	})
+}
+
+// Without its folder, a session in the project has nothing: the agent would go on in the Trash.
+func TestAProjectFolderThatIsGoneStopsTheSandbox(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		folder := ProjectFolder{SessionID: "s2", Folder: "/work"}
+		w := &world{running: true, facts: readyFacts, folders: []ProjectFolder{folder}}
+		s := w.start(t)
+		defer s.Close()
+		synctest.Wait()
+		condition := func() Condition { return s.ProjectFolderOverview("s2").Condition }
+		runs := func() (running bool) {
+			w.change(func() { running = w.running })
+			return running
+		}
+		assert.Equal(t, ConditionReady, condition())
+		note, err := s.Note(t.Context(), "s2")
+		require.NoError(t, err)
+		assert.Empty(t, note)
+
+		// Gone for a moment.
+		gone := Facts{Glance: Glance{Content: ContentNothing}}
+		w.change(func() { w.facts = gone })
+		time.Sleep(lookInterval + confirmDelay/2)
+		w.change(func() { w.facts = readyFacts })
+		time.Sleep(lookInterval)
+		assert.True(t, runs())
+
+		// Somebody else finds out first, and it cannot be stopped at once.
+		w.change(func() { w.facts, w.stuck = gone, true })
+		assert.Equal(t, ConditionProjectMissing, s.CheckProjectFolder(folder).Condition)
+		time.Sleep(lookInterval + confirmDelay + time.Second)
+		assert.True(t, runs())
+		w.change(func() { w.stuck = false })
+		time.Sleep(lookInterval + confirmDelay + time.Second)
+		assert.False(t, runs())
+		assert.Equal(t, ConditionProjectMissing, condition())
+
+		w.change(func() { w.facts = readyFacts })
+		time.Sleep(lookInterval + confirmDelay + time.Second)
+		assert.Equal(t, ConditionReady, condition())
+		assert.Empty(t, w.made())
+		w.change(func() { assert.False(t, w.wroteIgnored, "nothing is written into the project") })
 	})
 }

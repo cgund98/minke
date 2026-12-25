@@ -119,6 +119,36 @@ test('the defaults count for every project that says nothing else', async ({
   await expect(page.getByText('Claude works in a container.')).toBeVisible()
 })
 
+test('a path to Claude Code is saved, and one that leads nowhere says so in view', async ({
+  page,
+  shell
+}) => {
+  await page.goto('/#/settings/Sandbox')
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const path = settings.getByRole('textbox', { name: /^Path to Claude Code/ })
+  await path.fill('/nowhere/claude')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  const problem = settings.getByText(/no file at \/nowhere\/claude/)
+  // Not behind the bar with Save, which stays at the bottom.
+  const bar = await settings.getByRole('button', { name: 'Save' }).boundingBox()
+  await expect
+    .poll(async () => {
+      const box = await problem.boundingBox()
+      return box && bar && box.y + box.height < bar.y
+    })
+    .toBe(true)
+  await expect(path).toHaveValue('/nowhere/claude')
+  expect(await readFile(shell.sandboxDefaults, 'utf8')).not.toContain('nowhere')
+
+  await path.fill('/bin/sh')
+  await settings.getByRole('button', { name: 'Save' }).click()
+  await expect(settings.getByText('Saved.')).toBeVisible()
+  await expect(problem).toBeHidden()
+  expect(await readFile(shell.sandboxDefaults, 'utf8')).toMatch(
+    /host_claude_path = ['"]\/bin\/sh['"]/
+  )
+})
+
 test('a VM cannot be chosen where none can run, and the reason is there', async ({
   page,
   shell,

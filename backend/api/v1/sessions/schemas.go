@@ -12,10 +12,11 @@ type Session struct {
 	Folder    string    `json:"folder" doc:"Absolute path of the folder that the agent works in"`
 	Archived  bool      `json:"archived"`
 	CreatedAt time.Time `json:"createdAt"`
+	Location  string    `json:"location" enum:"worktree,project" doc:"project: it works in the project's own folder, on this computer. It has no worktree and no branch, and all requests about its branch and code review are refused"`
 	// Branch does not change when the session is renamed.
-	Branch     string             `json:"branch" doc:"The branch that was made for it"`
-	BaseBranch string             `json:"baseBranch" doc:"The branch that it started from"`
-	Worktree   WorktreeStatus     `json:"worktree"`
+	Branch     string             `json:"branch,omitempty" doc:"The branch that was made for it. Missing without a worktree"`
+	BaseBranch string             `json:"baseBranch,omitempty" doc:"The branch that it started from. Missing without a worktree"`
+	Worktree   WorktreeStatus     `json:"worktree" doc:"In the project's folder, only whether that is there: ready or project_missing"`
 	CodeReview *CodeReviewSummary `json:"codeReview,omitempty" doc:"Missing when none is known"`
 	Isolated   bool               `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
 	Runtime    string             `json:"runtime,omitempty" doc:"What runs its sandbox: host, docker, or microvm. The user can change it"`
@@ -79,8 +80,9 @@ type CodeReviewSummary struct {
 // NewSession says what a new session is.
 type NewSession struct {
 	ProjectID  string `json:"projectId" minLength:"1" maxLength:"64"`
-	Name       string `json:"name" doc:"A name that a Git branch can have. Used once per project. Names the branch and worktree too"`
-	BaseBranch string `json:"baseBranch" minLength:"1" maxLength:"1024" doc:"The local branch to start from"`
+	Name       string `json:"name" doc:"Used once per project. With a worktree, one that a Git branch can have: it names the branch and worktree too"`
+	Location   string `json:"location,omitempty" enum:"worktree,project" default:"worktree" doc:"Where it works: in a worktree of its own, or in the project's own folder. There, runtime is host"`
+	BaseBranch string `json:"baseBranch,omitempty" maxLength:"1024" doc:"The local branch to start from. Required for a worktree, and only used there"`
 	Runtime    string `json:"runtime,omitempty" enum:"host,docker,microvm" doc:"What runs its sandbox. Missing: what the project's settings say. host is this computer itself, where the agent can do all that the user can do"`
 }
 

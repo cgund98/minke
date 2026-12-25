@@ -27,8 +27,16 @@ export interface BranchChoice {
 export type SandboxConfig = Omit<Schemas['SandboxConfig'], 'imageArchiveCommand'> & {
   /** Only of a project. */
   imageArchiveCommand?: string
+  /** Only of the person: the CLI for sessions on this computer, if they do not say where it is. */
+  foundClaudePath?: string
 }
-export type SandboxSettings = Schemas['SandboxSettings']
+export type SandboxSettings = Schemas['SandboxSettings'] &
+  Pick<Schemas['SandboxDefaultSettings'], 'hostClaudePath'>
+
+/** Why the path of Claude's CLI cannot be used, to show beside it. */
+export interface PathProblem {
+  hostClaudePath: string
+}
 
 export interface Found<S extends Session = Session> {
   session: S
@@ -88,9 +96,9 @@ export abstract class Workspace<S extends Session = Session> {
   abstract changeSandboxDefaults(
     seen: SandboxConfig,
     settings: SandboxSettings
-  ): Now<SandboxConfig | string>
+  ): Now<SandboxConfig | PathProblem | string>
   /** Why a new session cannot have this name, or nothing. */
-  abstract nameProblem(name: string): string
+  abstract nameProblem(name: string, inProject?: boolean): string
   /** Renames, or says what is wrong. */
   abstract rename(session: S, name: string): Now<string>
   /** These say whether it was done. */

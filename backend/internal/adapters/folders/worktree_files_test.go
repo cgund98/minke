@@ -61,7 +61,7 @@ func TestReadFile(t *testing.T) {
 	assert.Len(t, full.Text, filecontent.MaxTextBytes)
 
 	_, err = WorktreeFiles{}.ReadFile(filepath.Join(parent, "gone"), "a.txt")
-	require.ErrorIs(t, err, worktreefiles.ErrNoWorktree)
+	require.ErrorIs(t, err, worktreefiles.ErrNoFolder)
 }
 
 func TestReadsPicturesOfAWorktree(t *testing.T) {
@@ -87,7 +87,7 @@ func TestReadsPicturesOfAWorktree(t *testing.T) {
 		require.ErrorIs(t, err, worktreefiles.ErrNoPicture, path)
 	}
 	_, err = WorktreeFiles{}.ReadPicture(filepath.Join(parent, "gone"), "a.png")
-	require.ErrorIs(t, err, worktreefiles.ErrNoWorktree)
+	require.ErrorIs(t, err, worktreefiles.ErrNoFolder)
 
 	first, err := WorktreeFiles{}.ReadFile(folder, "shots/a.txt")
 	require.NoError(t, err)
@@ -122,5 +122,5 @@ func TestReadFolder(t *testing.T) {
 		assert.Empty(t, entries, path)
 	}
 	_, err = WorktreeFiles{}.ReadFolder(filepath.Join(parent, "gone"), "")
-	require.ErrorIs(t, err, worktreefiles.ErrNoWorktree)
+	require.ErrorIs(t, err, worktreefiles.ErrNoFolder)
 }

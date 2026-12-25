@@ -54,7 +54,9 @@
     {actions}
     onproblem={(problem) => (session.problem = problem)}
     file={textOf(view)}
-    instead={insteadOf(view) || live.problem || 'Loading…'}
+    instead={insteadOf(view, session.hasWorktree ? 'worktree' : 'project folder') ||
+      live.problem ||
+      'Loading…'}
     refresh={() => live.refresh()}
   />
 {/if}

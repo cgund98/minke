@@ -38,7 +38,7 @@ Its caches and Claude settings belong to its session alone.
 
 **On this computer,** which the user or a project has to [choose](../reference/sandboxes/sandbox-config.md#the-file), for all sessions or [for one](../reference/sandboxes/sandbox.md#another-kind-of-sandbox), nothing is isolated. An agent runs as the user. It can read and change all that the user can, and reach the network.
 
-There, what stands between an agent and the computer is the CLI's own rules and the user's approval of each call. That protects from mistakes one can see, not from a program that hides what it does. An approval for the session therefore covers only exactly the same call: a pattern that is a little too wide would approve what nobody has read.
+There, what stands between an agent and the computer is the CLI's own rules and the user's approval of each call. Minke only tells the CLI to [ask before every shell command](../reference/agents/agent-runner.md#approvals), also one that the user's or the project's settings allow. The CLI enforces that, and not Minke. Hooks, MCP servers, and an `apiKeyHelper` that these settings name start without a question, **also those that a repository brings.** So start no session on this computer in a repository that you do not trust. That protects from mistakes one can see, not from a program that hides what it does. An approval for the session therefore covers only exactly the same call: a pattern that is a little too wide would approve what nobody has read.
 
 **Git hooks run on the computer too.** Minke commits and pushes with the project's hooks, and an agent can change those. `.git/hooks` is read-only in a container or VM. But a project can keep its hooks in the worktree, as Husky does, and an agent can edit those. **That is a way out of the sandbox** which is still open. Look at changes to hooks before you commit.
 
@@ -46,9 +46,13 @@ There, what stands between an agent and the computer is the CLI's own rules and 
 
 The API's token does not reach agents. But on this computer they run as the same user, so nothing keeps them from looking for it.
 
+**In the [project's own folder](../reference/projects/projects.md#in-the-project-folder),** which is always on this computer, an agent also works beside changes that nobody has committed, and next to the worktrees of other sessions. What it overwrites there is gone.
+
 ## What a repository can do
 
 A project's `.minke/sandbox.toml` comes with the repository, and names an image and commands. It can also ask to work without a container. Either counts only after the user has [approved](../reference/sandboxes/sandbox-config.md#approval) that exact content.
+
+It cannot say which program is Claude's CLI on this computer. That is a [setting of the user](../reference/sandboxes/sandbox-config.md#the-path-of-claude-code), and an error in a project's file, approved or not.
 
 ## What a path can reach
 

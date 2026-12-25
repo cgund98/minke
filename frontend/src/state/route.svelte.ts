@@ -3,12 +3,15 @@ export type Page =
 
 /**
  * Which screen shows, kept in the address after the #, so that a reload and `make shot` can reach it:
- * `#/new/<project>`, `#/sessions/<project>/<worktree>`, and `#/settings`.
+ * `#/new/<project>`, `#/sessions/<project>/<worktree>`, and
+ * `#/settings`, which a place in them can follow.
  */
 export class Route {
   page = $state.raw<Page>({ kind: 'home' })
   /** Settings open over the page and leave it as it was. */
   settings = $state(false)
+  /** Where they open. Empty is the first place. */
+  settingsPlace = $state('')
 
   constructor() {
     this.#read()
@@ -29,8 +32,8 @@ export class Route {
     this.#go(`#/new/${encode(project)}`)
   }
 
-  openSettings(): void {
-    this.#go('#/settings')
+  openSettings(place = ''): void {
+    this.#go(place ? `#/settings/${encode(place)}` : '#/settings')
   }
 
   closeSettings(): void {
@@ -49,8 +52,11 @@ export class Route {
   #read(): void {
     const [name = '', ...rest] = window.location.hash.replace(/^#\/?/, '').split('/')
     this.settings = name === 'settings'
-    if (this.settings) return
     const id = rest.map(decode).join('/')
+    if (this.settings) {
+      this.settingsPlace = id
+      return
+    }
     if (name === 'sessions' && id) this.page = { kind: 'session', id }
     else if (name === 'new') this.page = { kind: 'new', project: id }
     else this.page = { kind: 'home' }

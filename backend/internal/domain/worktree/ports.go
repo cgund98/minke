@@ -4,11 +4,15 @@ import "context"
 
 // Repository keeps what Minke knows about the worktrees.
 type Repository interface {
-	// GetByID returns ErrNotFound when there is no such session.
+	// GetByID returns ErrNotFound when there is no such session, and ErrNoWorktree when it works
+	// in the project's folder.
 	GetByID(ctx context.Context, sessionID string) (Worktree, error)
 	// List returns those of sessions that are neither archived nor being deleted, and
 	// have one.
 	List(ctx context.Context) ([]Worktree, error)
+	// ListProjectFolders returns the sessions without a worktree that are neither archived nor
+	// being deleted.
+	ListProjectFolders(ctx context.Context) ([]ProjectFolder, error)
 	// UpdateState also stores the registration and the failure. A worktree that was
 	// restored stays marked so until ClearRestored.
 	UpdateState(ctx context.Context, w Worktree) error

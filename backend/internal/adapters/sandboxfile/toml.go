@@ -26,9 +26,37 @@ type document struct {
 	Copy         []string          `toml:"copy"`
 	Caches       []string          `toml:"caches"`
 	Env          map[string]string `toml:"env"`
+
+	HostClaudePath *string `toml:"host_claude_path"`
 }
 
+// decode also returns the path of Claude's CLI with an error: sessions on this computer need
+// nothing else of the file, and should not start another CLI because of a mistake in it.
 func decode(content []byte) (sandboxconfig.Settings, error) {
+	settings, err := decodeAll(content)
+	if err != nil {
+		settings.HostClaudePath = findHostClaudePath(string(content))
+	}
+	return settings, err
+}
+
+// findHostClaudePath looks at one line at a time, since the others cannot always be read.
+func findHostClaudePath(content string) *string {
+	for line := range strings.Lines(content) {
+		if strings.HasPrefix(strings.TrimSpace(line), "[") {
+			return nil // The rest belongs to a table.
+		}
+		var d struct {
+			HostClaudePath *string `toml:"host_claude_path"`
+		}
+		if toml.Unmarshal([]byte(line), &d) == nil && d.HostClaudePath != nil {
+			return d.HostClaudePath
+		}
+	}
+	return nil
+}
+
+func decodeAll(content []byte) (sandboxconfig.Settings, error) {
 	var d document
 	err := toml.NewDecoder(bytes.NewReader(content)).DisallowUnknownFields().Decode(&d)
 	var unknown *toml.StrictMissingError
@@ -46,7 +74,7 @@ func decode(content []byte) (sandboxconfig.Settings, error) {
 	}
 	return sandboxconfig.Settings{
 		Image: d.Image, Runtime: (*sandbox.RuntimeName)(d.Runtime), MemoryMB: d.MemoryMB, CPUs: d.CPUs,
-		ImageArchive: d.ImageArchive, Setup: d.Setup, Copy: d.Copy, Caches: d.Caches, Env: d.Env,
+		ImageArchive: d.ImageArchive, Setup: d.Setup, Copy: d.Copy, Caches: d.Caches, Env: d.Env, HostClaudePath: d.HostClaudePath,
 	}, nil
 }
 
@@ -73,6 +101,7 @@ func edit(content []byte, before, after sandboxconfig.Settings) ([]byte, error) 
 		{"setup", before.Setup, after.Setup},
 		{"copy", before.Copy, after.Copy},
 		{"caches", before.Caches, after.Caches},
+		{sandboxconfig.SettingHostClaudePath, before.HostClaudePath, after.HostClaudePath},
 	} {
 		if sameValue(value.before, value.after) {
 			continue
@@ -235,5 +264,5 @@ func sameValue(a, b any) bool {
 func sameSettings(a, b sandboxconfig.Settings) bool {
 	return sameValue(a.Image, b.Image) && sameValue(a.ImageArchive, b.ImageArchive) && sameValue(a.Runtime, b.Runtime) && sameValue(a.MemoryMB, b.MemoryMB) &&
 		sameValue(a.CPUs, b.CPUs) && slices.Equal(a.Setup, b.Setup) && slices.Equal(a.Copy, b.Copy) &&
-		slices.Equal(a.Caches, b.Caches) && maps.Equal(a.Env, b.Env)
+		slices.Equal(a.Caches, b.Caches) && maps.Equal(a.Env, b.Env) && sameValue(a.HostClaudePath, b.HostClaudePath)
 }

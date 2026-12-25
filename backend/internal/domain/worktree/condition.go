@@ -45,6 +45,14 @@ func (g Glance) looksReady() bool {
 	return g.RepositoryPresent && g.Content == ContentFiles && g.HasGitFile
 }
 
+// projectFolderStatus is for a session that works in the project's own folder.
+func (g Glance) projectFolderStatus() Status {
+	if !g.RepositoryPresent {
+		return Status{Condition: ConditionProjectMissing}
+	}
+	return Status{Condition: ConditionReady}
+}
+
 // Facts are what Git and the disk say about a worktree.
 type Facts struct {
 	Glance

@@ -215,12 +215,12 @@ func (s *Service) setBusy(sessionID string, sent map[string]agent.MessageID, wor
 // Create opens a code review for exactly the commit that was on the screen. If the host
 // has one already, that one is shown.
 func (s *Service) Create(ctx context.Context, sessionID string, text Text, draft bool, expected branch.Expected) (State, error) {
-	if strings.TrimSpace(text.Title) == "" {
-		return State{}, &branch.ImpossibleError{Message: "A code review needs a title."}
-	}
 	w, err := s.sessions.GetByID(ctx, sessionID)
 	if err != nil {
 		return State{}, err
+	}
+	if strings.TrimSpace(text.Title) == "" {
+		return State{}, &branch.ImpossibleError{Message: "A code review needs a title."}
 	}
 	current, err := s.branches.Get(ctx, sessionID)
 	if err != nil {

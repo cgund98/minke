@@ -156,6 +156,7 @@
             {workspace}
             session={live}
             onwindow={show}
+            onsettings={() => route.openSettings('Sandbox')}
             onsidebar={() => toggleSidebar(true)}
             onarchive={() => archive(session)}
             ondelete={(signal) => remove(session, signal)}
@@ -199,7 +200,7 @@
   onopen={open}
 />
 {#if route.settings}
-  <Settings {workspace} {version} onclose={() => route.closeSettings()} />
+  <Settings {workspace} {version} at={route.settingsPlace} onclose={() => route.closeSettings()} />
 {/if}
 
 <style>

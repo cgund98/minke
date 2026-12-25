@@ -1,5 +1,6 @@
 <script lang="ts">
   import { AlertDialog, Dialog, Tabs } from 'bits-ui'
+  import { onMount } from 'svelte'
   import { SvelteMap } from 'svelte/reactivity'
   import Button from '../../components/ui/Button.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
@@ -15,10 +16,12 @@
     workspace: Workspace
     /** The version of the local API. */
     version: string
+    /** Where to open. Empty is the first place. */
+    at?: string
     onclose: () => void
   }
 
-  let { workspace, version, onclose }: Props = $props()
+  let { workspace, version, at = '', onclose }: Props = $props()
 
   const projects = $derived(workspace.projects)
 
@@ -38,6 +41,10 @@
     // Again, too: the defaults may be others by now.
     if (!form.isChanged) void form.load()
   }
+
+  onMount(() => {
+    if (SECTIONS.some(({ title }) => title === at)) go(at)
+  })
 
   function close() {
     if ([...forms.values()].some((form) => form.isChanged)) leaving = true

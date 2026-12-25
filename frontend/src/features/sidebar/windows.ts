@@ -33,8 +33,9 @@ const TOOLS: Record<ToolId, Tool> = {
   environment: { title: 'Environment', icon: 'sandbox' }
 }
 
-export const MISSING =
-  'This file is not in the worktree. It may have been moved or deleted, or not written yet.'
+const missingIn = (place: string) =>
+  `This file is not in the ${place}. It may have been moved or deleted, or not written yet.`
+export const MISSING = missingIn('worktree')
 
 export const base = (path: string): string => path.split('/').pop()!
 export const folder = (path: string): string => path.split('/').slice(0, -1).join('/')
@@ -58,10 +59,10 @@ export function textOf(content?: Schemas['FileContent']): FileText | undefined {
 }
 
 /** What to say in place of a file that has no text. */
-export function insteadOf(content?: Schemas['FileContent']): string {
+export function insteadOf(content?: Schemas['FileContent'], place = 'worktree'): string {
   switch (content?.kind) {
     case 'missing':
-      return MISSING
+      return missingIn(place)
     case 'binary':
       return 'Minke cannot show this kind of file.'
     case 'too_large':

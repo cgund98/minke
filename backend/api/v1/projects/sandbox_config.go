@@ -69,6 +69,8 @@ type SandboxDefaultsFile struct {
 	Problem  string                 `json:"problem,omitempty" doc:"Why the file cannot be used. No project can start a sandbox until it is repaired"`
 	Settings SandboxDefaultSettings `json:"settings" doc:"What the file says. Empty when it cannot be read"`
 	Defaults SandboxDefaults        `json:"defaults" doc:"Minke's own, for a setting that is missing"`
+
+	FoundClaudePath string `json:"foundClaudePath,omitempty" doc:"The CLI for sessions on this computer when hostClaudePath is missing. Missing when there is none"`
 }
 
 // SandboxDefaultSettings are the settings that make sense for every project.
@@ -77,6 +79,8 @@ type SandboxDefaultSettings struct {
 	Runtime  *string `json:"runtime,omitempty" doc:"docker, microvm, or host"`
 	MemoryMB *int    `json:"memoryMb,omitempty"`
 	CPUs     *int    `json:"cpus,omitempty"`
+
+	HostClaudePath *string `json:"hostClaudePath,omitempty" doc:"Where Claude's CLI is, for sessions that run directly on this computer. A full path, or one that starts with ~/. Counts from its next start on"`
 }
 
 // SandboxDefaultsChange replaces the user's defaults.

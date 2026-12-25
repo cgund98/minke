@@ -168,7 +168,7 @@ func (s *Service) fetchBase(ctx context.Context, w worktree.Worktree, base strin
 // not done lately. It does not wait.
 func (s *Service) Opened(sessionID string) {
 	s.start(func() {
-		if err := s.fetchBaseOf(s.ctx, sessionID, ""); err != nil && s.ctx.Err() == nil {
+		if err := s.fetchBaseOf(s.ctx, sessionID, ""); err != nil && s.ctx.Err() == nil && !hasNoBranch(err) {
 			s.logger.Info("could not fetch the source branch", "session", sessionID, "error", err)
 		}
 	})

@@ -114,7 +114,8 @@ func signal(c chan struct{}) {
 
 // Delete forgets a session, with its attachments and its agent's settings. The branch and
 // the conversations stay. With worktree.RemovalRemove, it returns a *worktree.LossesError and
-// changes nothing when something would be lost.
+// changes nothing when something would be lost. The folder of a project is never touched,
+// whatever removal says.
 //
 // It returns once the deletion is stored. A job does the rest, and the next start goes on
 // with it. For a session in deletion, it tries again now, and a removal that asks for less
@@ -139,14 +140,14 @@ func (s *Service) Delete(ctx context.Context, id string, removal worktree.Remova
 			unblock()
 		}
 	}()
-	if err := s.worktrees.CheckRemoval(ctx, session.Worktree, removal); err != nil {
+	if err := s.checkRemoval(ctx, session, removal); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	phase := DeletionRemoving
-	if removal == worktree.RemovalRemove {
+	if removal == worktree.RemovalRemove && session.Worktree != nil {
 		phase = DeletionStopping
 	}
 	s.changing.Lock()
@@ -206,7 +207,7 @@ func (s *Service) refuseToKeep(ctx context.Context, id string, removal worktree.
 		return nil
 	}
 	session, err := s.repository.GetByID(ctx, id)
-	if err == nil && session.Removal != worktree.RemovalKeep {
+	if err == nil && session.Worktree != nil && session.Removal != worktree.RemovalKeep {
 		return worktree.ErrInUse
 	}
 	return err
@@ -219,7 +220,7 @@ func (s *Service) askAgain(ctx context.Context, d *deletion, session Session) er
 	if shown == nil || shown.Problem == nil || shown.Problem.Kind != ProblemChanges {
 		return nil
 	}
-	err := s.worktrees.CheckRemoval(ctx, session.Worktree, worktree.RemovalRemove)
+	err := s.checkRemoval(ctx, session, worktree.RemovalRemove)
 	var losses *worktree.LossesError
 	if !errors.As(err, &losses) {
 		return err
@@ -468,8 +469,8 @@ func (s *Service) stopForDeletion(session Session) *failedStep {
 	ctx, cancelLook := context.WithTimeout(s.ctx, lookTimeout)
 	defer cancelLook()
 	// Again, now that nothing can write any more.
-	if err := s.worktrees.CheckRemoval(ctx, session.Worktree, session.Removal); err != nil {
-		return ofWorktree("look for changes", session.Worktree, err)
+	if err := s.checkRemoval(ctx, session, session.Removal); err != nil {
+		return ofWorktree("look for changes", session.Folder(), err)
 	}
 	if _, err := s.repository.StartRemoving(ctx, session.ID, session.Removal); err != nil {
 		return ownFiles("store the phase", err)
@@ -489,7 +490,7 @@ func (s *Service) deleteEverything(session Session) *failedStep {
 		return ofSandbox("delete the sandbox", err)
 	}
 	s.deleted(id)
-	err := s.worktrees.Remove(ctx, session.Worktree, session.Removal)
+	err := s.removeWorktree(ctx, session)
 	var refused *worktree.RefusedError
 	if session.Removal == worktree.RemovalKeep && errors.As(err, &refused) {
 		// The person has taken the folder over, and Git's own list is no reason to ask again.
@@ -497,7 +498,7 @@ func (s *Service) deleteEverything(session Session) *failedStep {
 		err = nil
 	}
 	if err != nil {
-		return ofWorktree("delete the worktree", session.Worktree, err)
+		return ofWorktree("delete the worktree", session.Folder(), err)
 	}
 	if err := errors.Join(s.attachments.DeleteAll(id), s.agentSettings.DeleteSettings(id)); err != nil {
 		return ownFiles("delete the session's files", err)
@@ -508,6 +509,22 @@ func (s *Service) deleteEverything(session Session) *failedStep {
 	return nil
 }
 
+// checkRemoval finds nothing to lose in a project's folder, because nothing there is deleted.
+func (s *Service) checkRemoval(ctx context.Context, session Session, removal worktree.Removal) error {
+	if session.Worktree == nil {
+		return nil
+	}
+	return s.worktrees.CheckRemoval(ctx, *session.Worktree, removal)
+}
+
+func (s *Service) removeWorktree(ctx context.Context, session Session) error {
+	if session.Worktree == nil { // The folder is the user's.
+		s.worktrees.Forget(session.ID)
+		return nil
+	}
+	return s.worktrees.Remove(ctx, *session.Worktree, session.Removal)
+}
+
 func ofSandbox(step string, err error) *failedStep {
 	return &failedStep{step, DeletionProblem{Kind: ProblemSandbox, Message: messageOf(err)}, err}
 }
@@ -516,8 +533,8 @@ func ownFiles(step string, err error) *failedStep {
 	return &failedStep{step, DeletionProblem{Kind: ProblemFiles, Message: messageOf(err)}, err}
 }
 
-func ofWorktree(step string, w worktree.Worktree, err error) *failedStep {
-	problem := DeletionProblem{Kind: ProblemWorktree, Message: messageOf(err), Folder: w.Folder}
+func ofWorktree(step, folder string, err error) *failedStep {
+	problem := DeletionProblem{Kind: ProblemWorktree, Message: messageOf(err), Folder: folder}
 	var losses *worktree.LossesError
 	var condition *worktree.ConditionError
 	var leftover *worktree.LeftoverError

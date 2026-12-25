@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ type Runtime struct {
 	installed func(sessionID string) Installation
 	processes agentprocess.Starter
 	logger    *slog.Logger
+	inProject func(ctx context.Context, sessionID string) (bool, error)
 }
 
 var _ agent.Runtime = (*Runtime)(nil)
@@ -45,7 +45,13 @@ type Installation struct {
 
 // New returns a Runtime. installed must not wait.
 func New(installed func(sessionID string) Installation, processes agentprocess.Starter, logger *slog.Logger) *Runtime {
-	return &Runtime{installed: installed, processes: processes, logger: logger}
+	return &Runtime{installed: installed, processes: processes, logger: logger, inProject: func(context.Context, string) (bool, error) { return false, nil }}
+}
+
+// InProject sets how to find out whether a session works in the project's own folder. Call it
+// before the first start.
+func (r *Runtime) InProject(f func(ctx context.Context, sessionID string) (bool, error)) {
+	r.inProject = f
 }
 
 // Name returns the name that is stored with a session.
@@ -95,36 +101,53 @@ const aboutMinke = `You are talking to the user in Minke, a desktop app, not in 
 	`To show the user one, save it as PNG, JPEG, GIF, or WebP in the working directory, and write it as a Markdown image with its relative path, on a line of its own: ` +
 	`![Dark theme](shots/dark.png). Minke does not load pictures from the web, so download one before you show it. Use a new file name for each version.`
 
+// aboutTheProject takes its place in the project's own folder, where a picture that is only for
+// the conversation would be left among the user's files.
+const aboutTheProject = `You are talking to the user in Minke, a desktop app, not in a terminal. You work directly in the user's own checkout, and not in a copy: ` +
+	`it can have changes of theirs that are not committed. Leave no files there that they did not ask for. ` +
+	`Minke shows pictures that are in the working directory when you write them as a Markdown image with the relative path, on a line of its own.`
+
+// askForCommands makes the CLI ask before each shell command, also when the user's or the
+// repository's own settings allow it: its "ask" rules count before its "allow" rules. Without
+// the second part, a repository could turn on the CLI's own sandbox, which skips the question.
+const askForCommands = `{"permissions":{"ask":["Bash","Monitor","PowerShell"]},"sandbox":{"autoAllowBashIfSandboxed":false}}`
+
 func (r *Runtime) start(ctx context.Context, options agent.StartOptions, id agent.ConversationID, flag string) (agent.RunningAgent, error) {
 	installed := r.installed(options.SessionID)
-	command, permissions := installed.Command, "manual"
-	if installed.Isolated {
-		permissions = "bypassPermissions"
+	if err := installed.checkPath(); err != nil {
+		return nil, err
 	}
-	args := append(slices.Clip(command),
+	permissions, env := "manual", besidePath(installed.Command[0])
+	if installed.Isolated {
+		permissions, env = "bypassPermissions", nil
+	}
+	about := aboutMinke
+	if inProject, err := r.inProject(ctx, options.SessionID); err != nil {
+		return nil, err
+	} else if inProject {
+		about = aboutTheProject
+	}
+	args := append(slices.Clip(installed.Command),
 		"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--include-partial-messages", "--replay-user-messages",
 		// Questions of the agent come this way too, in both modes.
 		"--permission-prompt-tool", "stdio", "--permission-mode", permissions,
-		"--append-system-prompt", aboutMinke,
+		"--append-system-prompt", about,
 	)
 	if !installed.Isolated {
 		// It has to be there when the CLI starts. In a sandbox, it is.
 		if err := os.MkdirAll(installed.Attachments, 0o700); err != nil {
 			return nil, err
 		}
-		args = append(args, "--add-dir", installed.Attachments)
+		args = append(args, "--settings", askForCommands, "--add-dir", installed.Attachments)
 	}
 	process, err := r.processes.Start(ctx, options.SessionID, options.RunID, agentprocess.Command{
 		Args: append(args, flag, string(id)),
 		// Undocumented: a message is saved at once. Without it, 100 ms later.
-		Env: []string{"CLAUDE_CODE_EAGER_FLUSH=1"},
+		Env: append(env, "CLAUDE_CODE_EAGER_FLUSH=1"),
 	})
-	if errors.Is(err, exec.ErrNotFound) {
-		return nil, fmt.Errorf("%w: there is no program %q on the PATH", agent.ErrNotInstalled, command[0])
-	}
 	if err != nil {
-		return nil, err
+		return nil, installed.startError(err)
 	}
 	a := newRunning(id, process, r.logger.With("session", options.SessionID))
 	go a.read()

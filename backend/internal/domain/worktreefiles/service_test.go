@@ -39,7 +39,7 @@ func TestDoesNotReadAWorktreeThatIsNotReady(t *testing.T) {
 func TestSaysWhyAWorktreeIsGone(t *testing.T) {
 	m := newMockWorld(t)
 	m.On("LastKnown", "s1").Return(worktree.ConditionReady, nil)
-	m.On("ReadFile", "/w", "a.txt").Return(filecontent.Content{}, ErrNoWorktree)
+	m.On("ReadFile", "/w", "a.txt").Return(filecontent.Content{}, ErrNoFolder)
 	m.On("Check", "s1").Return(worktree.ConditionMissing, nil)
 
 	_, err := NewService(m, m, m).ReadFile(t.Context(), "s1", "a.txt")

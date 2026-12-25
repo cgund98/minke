@@ -40,8 +40,9 @@
         sidebar.toggled.has(folderKey(parts.slice(0, index + 1).join('/')))
       )
 
-  // The files have probably changed whenever the branch was read again.
+  // The files have probably changed whenever the branch was read again, or would have been.
   $effect(() => {
+    if (!session.hasWorktree) void session.looks
     void branch.reads
     untrack(() => load(''))
   })
@@ -50,6 +51,7 @@
 <Files
   {sidebar}
   title={base(session.info.folder)}
+  kind={session.hasWorktree ? 'worktree' : 'project folder'}
   tree={tree ?? []}
   truncated={files.folders.get('')?.truncated}
   {marks}

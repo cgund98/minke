@@ -29,8 +29,9 @@ const selectSessions = "SELECT sessions.id, project_id, name, archived, deletion
 
 func scanSession(row *sql.Rows) (s session.Session, err error) {
 	var created int64
-	err = row.Scan(append([]any{&s.ID, &s.ProjectID, &s.Name, &s.Archived, &s.DeletionPhase, &s.Removal, &created}, worktreeTargets(&s.Worktree)...)...)
-	s.CreatedAt, s.Worktree.SessionID = time.UnixMilli(created).UTC(), s.ID
+	var r worktreeRow
+	err = row.Scan(append([]any{&s.ID, &s.ProjectID, &s.Name, &s.Archived, &s.DeletionPhase, &s.Removal, &created}, r.targets()...)...)
+	s.CreatedAt, s.ProjectFolder, s.Worktree = time.UnixMilli(created).UTC(), r.projectFolder, r.worktree(s.ID)
 	return s, err
 }
 
@@ -46,11 +47,15 @@ func (r SessionRepository) GetByID(ctx context.Context, id string) (session.Sess
 
 // Create stores a session unless its ID is taken, and returns what is stored.
 func (r SessionRepository) Create(ctx context.Context, s session.Session) (session.Session, error) {
+	var state, folder, branch, baseBranch, baseCommit any // NULL without a worktree.
+	if w := s.Worktree; w != nil {
+		state, folder, branch, baseBranch, baseCommit = string(w.State), w.Folder, w.Branch, w.BaseBranch, w.BaseCommit
+	}
 	_, err := r.database.Connection(ctx).ExecContext(ctx, `
 		INSERT INTO sessions (id, project_id, name, archived, created_at, worktree_state, worktree_folder, branch, base_branch, base_commit)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
 		s.ID, s.ProjectID, s.Name, s.Archived, s.CreatedAt.UnixMilli(),
-		s.Worktree.State, s.Worktree.Folder, s.Worktree.Branch, s.Worktree.BaseBranch, s.Worktree.BaseCommit)
+		state, folder, branch, baseBranch, baseCommit)
 	if err != nil {
 		return session.Session{}, nameTaken(err)
 	}

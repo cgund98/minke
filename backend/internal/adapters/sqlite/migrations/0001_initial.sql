@@ -18,8 +18,8 @@ CREATE TABLE sandbox_config_approvals (
   PRIMARY KEY (project_id, revision)
 ) STRICT;
 
--- Every session has a Git worktree of its own. Its folder and branch keep the name they were
--- created with when the session is renamed.
+-- A session has a Git worktree of its own, or works in the project's folder. The worktree's
+-- folder and branch keep the name they were created with when the session is renamed.
 CREATE TABLE sessions (
   id         TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects (id),
@@ -31,9 +31,13 @@ CREATE TABLE sessions (
   -- anything is.
   deletion_phase TEXT NOT NULL DEFAULT '' CHECK (deletion_phase IN ('', 'stopping', 'removing')),
 
-  worktree_state      TEXT NOT NULL
-    CHECK (worktree_state IN ('creating', 'created', 'restoring')),
-  worktree_folder     TEXT NOT NULL DEFAULT '',
+  -- What a worktree is made of. NULL, all five: the session works in the project's folder.
+  worktree_state      TEXT CHECK (worktree_state IN ('creating', 'created', 'restoring')),
+  worktree_folder     TEXT,
+  branch              TEXT COLLATE NOCASE,
+  base_branch         TEXT,
+  base_commit         TEXT,
+
   -- Where Git keeps what belongs to this worktree alone: .git/worktrees/<id>.
   registration_folder TEXT NOT NULL DEFAULT '',
   -- Why it could not be created or restored.
@@ -44,9 +48,6 @@ CREATE TABLE sessions (
   worktree_removal    TEXT NOT NULL DEFAULT ''
     CHECK (worktree_removal IN ('', 'remove', 'discard', 'keep')),
 
-  branch            TEXT NOT NULL DEFAULT '' COLLATE NOCASE,
-  base_branch       TEXT NOT NULL DEFAULT '',
-  base_commit       TEXT NOT NULL DEFAULT '',
   -- What this commit reaches counts as our own, although somebody else made it.
   brought_in_commit TEXT NOT NULL DEFAULT '',
   -- The Git step under way, and what can be undone. JSON.
@@ -62,11 +63,15 @@ CREATE TABLE sessions (
     CHECK (code_review_status IN ('', 'merged', 'closed')),
   -- The source branch was changed, and the code review follows with the next push.
   code_review_retarget INTEGER NOT NULL DEFAULT 0 CHECK (code_review_retarget IN (0, 1)),
-  UNIQUE (project_id, name)
+  UNIQUE (project_id, name),
+  CHECK ((worktree_state IS NULL) = (worktree_folder IS NULL)
+     AND (worktree_state IS NULL) = (branch IS NULL)
+     AND (worktree_state IS NULL) = (base_branch IS NULL)
+     AND (worktree_state IS NULL) = (base_commit IS NULL))
 ) STRICT;
 
 -- A disk may not tell apart names that differ only in case.
-CREATE UNIQUE INDEX session_branch ON sessions (project_id, branch) WHERE branch <> '';
+CREATE UNIQUE INDEX session_branch ON sessions (project_id, branch);
 
 -- Remarks and failed checks of code reviews that the agent was sent.
 CREATE TABLE sent_feedback (

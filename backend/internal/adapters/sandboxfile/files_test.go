@@ -213,9 +213,9 @@ func TestDefaults(t *testing.T) {
 	defaults = NewDefaults(link)
 	found, err = defaults.Read()
 	require.NoError(t, err)
-	_, err = defaults.Write(found.Revision, sandboxconfig.Settings{CPUs: new(1), MemoryMB: new(1024)})
+	_, err = defaults.Write(found.Revision, sandboxconfig.Settings{CPUs: new(1), MemoryMB: new(1024), HostClaudePath: new("~/bin/claude")})
 	require.NoError(t, err)
-	assert.Equal(t, "# Mine\ncpus = 1\nmemory_mb = 1024\n", read(t, folder, "dotfiles/minke.toml"))
+	assert.Equal(t, "# Mine\ncpus = 1\nmemory_mb = 1024\nhost_claude_path = '~/bin/claude'\n", read(t, folder, "dotfiles/minke.toml"))
 	info, err := os.Lstat(link)
 	require.NoError(t, err)
 	assert.NotZero(t, info.Mode()&os.ModeSymlink, "still a link")
@@ -223,4 +223,17 @@ func TestDefaults(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(folder, "dotfiles/minke.toml")))
 	_, err = defaults.Read()
 	require.ErrorContains(t, err, "leads nowhere")
+}
+
+func TestAMistakeElsewhereKeepsThePathOfClaude(t *testing.T) {
+	for _, wrong := range []string{"memory_mb = '4g'", "memroy_mb = 4", "memory_mb =", "setup = ['a'"} {
+		for _, content := range []string{wrong + "\nhost_claude_path = '/bin/claude' # Mine\n", "host_claude_path = '/bin/claude'\n" + wrong + "\n"} {
+			got, err := decode([]byte(content))
+			require.ErrorIs(t, err, sandboxconfig.ErrInvalid, content)
+			assert.Equal(t, sandboxconfig.Settings{HostClaudePath: new("/bin/claude")}, got, content)
+		}
+	}
+	got, err := decode([]byte("cpus =\n[env]\nhost_claude_path = '/bin/claude'\n"))
+	require.ErrorIs(t, err, sandboxconfig.ErrInvalid)
+	assert.Nil(t, got.HostClaudePath, "a variable")
 }

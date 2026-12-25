@@ -71,7 +71,7 @@ func (c *Controller) List(ctx context.Context, _ *struct{}) (*apiv1.ListOutput, 
 func (c *Controller) Put(ctx context.Context, in *apiv1.PutInput) (*apiv1.SessionOutput, error) {
 	added, err := c.sessions.Add(ctx, session.NewSession{
 		ID: in.SessionID, ProjectID: in.Body.ProjectID, Name: in.Body.Name, BaseBranch: in.Body.BaseBranch,
-		Runtime: sandbox.RuntimeName(in.Body.Runtime),
+		Runtime: sandbox.RuntimeName(in.Body.Runtime), InProject: in.Body.Location == locationProject,
 	})
 	if err != nil {
 		return nil, problems.From(ctx, err)
@@ -154,15 +154,19 @@ func (c *Controller) toSession(s session.Listed) apiv1.Session {
 	for _, t := range c.terminals.List(s.ID) {
 		terminals = append(terminals, apiv1.SessionTerminal(t))
 	}
-	return apiv1.Session{
+	session := apiv1.Session{
 		ID: s.ID, ProjectID: s.ProjectID, Name: s.Name, Folder: s.Folder(), Archived: s.Archived, CreatedAt: s.CreatedAt,
-		Branch: s.Worktree.Branch, BaseBranch: s.Worktree.BaseBranch, Worktree: ToWorktreeStatus(s.Overview),
+		Location: locationProject, Worktree: ToWorktreeStatus(s.Overview),
 		Isolated:   s.Runtime != "" && s.Runtime.Isolated(),
 		Runtime:    string(s.Runtime),
 		CodeReview: ToCodeReviewSummary(c.reviews.Summary(s.ID)),
 		Terminals:  terminals,
 		Deletion:   ToDeletion(s.Deletion),
 	}
+	if w := s.Worktree; w != nil {
+		session.Location, session.Branch, session.BaseBranch = locationWorktree, w.Branch, w.BaseBranch
+	}
+	return session
 }
 
 // ToDeletion returns the public form, or nil when there is none.
@@ -178,6 +182,11 @@ func ToDeletion(d *session.Deletion) *apiv1.Deletion {
 	}
 	return deletion
 }
+
+const (
+	locationWorktree = "worktree"
+	locationProject  = "project"
+)
 
 // ToWorktreeStatus returns the public form of what is known about a worktree.
 func ToWorktreeStatus(o worktree.Overview) apiv1.WorktreeStatus {

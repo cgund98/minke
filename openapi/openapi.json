@@ -2411,13 +2411,21 @@
         "additionalProperties": false,
         "properties": {
           "baseBranch": {
-            "description": "The local branch to start from",
+            "description": "The local branch to start from. Required for a worktree, and only used there",
             "maxLength": 1024,
-            "minLength": 1,
+            "type": "string"
+          },
+          "location": {
+            "default": "worktree",
+            "description": "Where it works: in a worktree of its own, or in the project's own folder. There, runtime is host",
+            "enum": [
+              "worktree",
+              "project"
+            ],
             "type": "string"
           },
           "name": {
-            "description": "A name that a Git branch can have. Used once per project. Names the branch and worktree too",
+            "description": "Used once per project. With a worktree, one that a Git branch can have: it names the branch and worktree too",
             "type": "string"
           },
           "projectId": {
@@ -2437,8 +2445,7 @@
         },
         "required": [
           "projectId",
-          "name",
-          "baseBranch"
+          "name"
         ],
         "type": "object"
       },
@@ -3002,6 +3009,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "hostClaudePath": {
+            "description": "Where Claude's CLI is, for sessions that run directly on this computer. A full path, or one that starts with ~/. Counts from its next start on",
+            "type": "string"
+          },
           "image": {
             "type": "string"
           },
@@ -3079,6 +3090,10 @@
           },
           "exists": {
             "type": "boolean"
+          },
+          "foundClaudePath": {
+            "description": "The CLI for sessions on this computer when hostClaudePath is missing. Missing when there is none",
+            "type": "string"
           },
           "path": {
             "description": "Absolute path of the file, also when there is none",
@@ -3489,11 +3504,11 @@
             "type": "boolean"
           },
           "baseBranch": {
-            "description": "The branch that it started from",
+            "description": "The branch that it started from. Missing without a worktree",
             "type": "string"
           },
           "branch": {
-            "description": "The branch that was made for it",
+            "description": "The branch that was made for it. Missing without a worktree",
             "type": "string"
           },
           "codeReview": {
@@ -3519,6 +3534,14 @@
             "description": "False: the agent works on this computer itself, and can do all that the user can do",
             "type": "boolean"
           },
+          "location": {
+            "description": "project: it works in the project's own folder, on this computer. It has no worktree and no branch, and all requests about its branch and code review are refused",
+            "enum": [
+              "worktree",
+              "project"
+            ],
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -3537,7 +3560,8 @@
             "type": "array"
           },
           "worktree": {
-            "$ref": "#/components/schemas/WorktreeStatus"
+            "$ref": "#/components/schemas/WorktreeStatus",
+            "description": "In the project's folder, only whether that is there: ready or project_missing"
           }
         },
         "required": [
@@ -3547,8 +3571,7 @@
           "folder",
           "archived",
           "createdAt",
-          "branch",
-          "baseBranch",
+          "location",
           "worktree",
           "isolated",
           "terminals"

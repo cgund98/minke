@@ -43,6 +43,8 @@ var known = []struct {
 	{session.ErrNameTaken, http.StatusConflict, apiv1.TypeSessionNameTaken, "Session name is taken"},
 	{worktree.ErrBranchExists, http.StatusConflict, apiv1.TypeBranchExists, "Branch exists"},
 	{worktree.ErrNoBaseBranch, http.StatusUnprocessableEntity, apiv1.TypeBaseBranchMissing, "Source branch is missing"},
+	{worktree.ErrNoWorktree, http.StatusConflict, apiv1.TypeSessionHasNoWorktree, "Session has no worktree"},
+	{session.ErrNeedsWorktree, http.StatusUnprocessableEntity, apiv1.TypeRuntimeNeedsWorktree, "Sandbox needs a worktree"},
 	{worktree.ErrInUse, http.StatusConflict, apiv1.TypeWorktreeInUse, "Worktree is in use"},
 	{branch.ErrBranchChanged, http.StatusConflict, apiv1.TypeBranchChanged, "Branch has changed"},
 	{codereview.ErrReviewChanged, http.StatusConflict, apiv1.TypeCodeReviewChanged, "Code review has changed"},
@@ -171,6 +173,14 @@ func From(ctx context.Context, err error) error {
 		return &huma.ErrorModel{
 			Type: apiv1.TypeReviewHostRefused, Title: "Review host refused",
 			Status: http.StatusConflict, Detail: hostRefused.Message,
+		}
+	}
+	var badSetting *sandboxconfig.InvalidError
+	if errors.As(err, &badSetting) && badSetting.Setting == sandboxconfig.SettingHostClaudePath {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeSandboxConfigInvalid, Title: "Sandbox settings are not valid",
+			Status: http.StatusUnprocessableEntity, Detail: err.Error(),
+			Errors: []*huma.ErrorDetail{{Message: badSetting.Reason(), Location: "body.settings.hostClaudePath"}},
 		}
 	}
 	var refused *worktree.RefusedError

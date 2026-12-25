@@ -37,7 +37,7 @@ func inDeletion(t *testing.T, test func(t *testing.T, w *world, s *Service)) {
 	t.Helper()
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
-		w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Name: "one", Worktree: worktree.Worktree{Folder: "/work/one", State: worktree.StateCreated}}
+		w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Name: "one", Worktree: &worktree.Worktree{Folder: "/work/one", State: worktree.StateCreated}}
 		w.sandboxes["s1"] = sandbox.Status{Phase: sandbox.PhaseRunning}
 		s := w.restart(t)
 		w.made()
@@ -506,4 +506,35 @@ func TestNoDeletionBeginsAfterClose(t *testing.T) {
 		require.ErrorIs(t, s.Delete(t.Context(), "s1", discard), sandbox.ErrClosing)
 		assert.Empty(t, w.made())
 	})
+}
+
+func TestDeletingASessionLeavesTheProjectFolder(t *testing.T) {
+	for _, removal := range []worktree.Removal{remove, discard, keep} {
+		t.Run(string(removal), func(t *testing.T) {
+			inDeletion(t, func(t *testing.T, w *world, s *Service) {
+				t.Helper()
+				w.change(func() {
+					w.sessions["s1"] = Session{ID: "s1", ProjectID: "work", Name: "one", ProjectFolder: "/work"}
+					w.losses = []worktree.Losses{some}
+				})
+				held := make(chan struct{})
+				w.hold["sandbox delete"] = held
+				require.NoError(t, s.Delete(t.Context(), "s1", removal))
+				synctest.Wait()
+				require.NoError(t, s.Delete(t.Context(), "s1", keep), "there is no folder to be too late for")
+				require.ErrorIs(t, s.CancelDeletion(t.Context(), "s1"), ErrNotCancelable)
+
+				// A crash changes nothing about it.
+				s.Close()
+				w.change(func() { delete(w.hold, "sandbox delete") })
+				w.made()
+				s = w.restart(t)
+				requireGone(t, w, s)
+				assert.Equal(t, []string{
+					"start worktrees", "end agent", "sandbox delete", "forget the folder", "delete attachments", "delete agent settings", "delete session", "forget agent",
+				}, w.made())
+				assert.Len(t, w.losses, 1, "nobody asks what would be lost")
+			})
+		})
+	}
 }

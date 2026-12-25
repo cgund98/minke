@@ -11,13 +11,16 @@
     /** What the one button says. */
     label?: string
     onsolve?: () => void
+    /** For an error that the person can solve in Settings. */
+    onsettings?: () => void
     /** Below the text. */
     children?: Snippet
     /** In place of the one button. */
     buttons?: Snippet
   }
 
-  let { title, text, output, retry, label, onsolve, children, buttons }: Props = $props()
+  let { title, text, output, retry, label, onsolve, onsettings, children, buttons }: Props =
+    $props()
 
   let details = $state(false)
   let copied = $state(false)
@@ -54,10 +57,13 @@
         </span>
       </div>
     {/if}
-    {#if (label && onsolve) || buttons || output}
+    {#if (label && onsolve) || onsettings || buttons || output}
       <div class="actions">
         {@render buttons?.()}
         {#if label && onsolve}<Button size="compact" onclick={onsolve}>{label}</Button>{/if}
+        {#if onsettings}
+          <Button size="compact" kind="second" onclick={onsettings}>Open Settings</Button>
+        {/if}
         {#if output}
           <Button
             size="compact"

@@ -85,7 +85,13 @@ After a cut turn, `POST .../turn/continue` asks the agent to go on.
 
 In a [container](../sandboxes/sandbox.md), an agent uses its tools without asking: the container is what [protects the computer](../../concepts/security.md#what-an-agent-can-do). Only its questions to the person still wait for an answer, and what the CLI itself always asks about.
 
-On this computer, the CLI asks Minke before a tool runs. The first answer counts, whichever window it came from.
+On this computer, the CLI asks Minke before a tool runs, unless its own rules or the user's settings allow it. The first answer counts, whichever window it came from.
+
+**Every shell command is asked about there,** whatever else allows it. Minke starts the CLI with `--settings`, which hold an `ask` rule for `Bash`, `Monitor`, and `PowerShell`, and turn `sandbox.autoAllowBashIfSandboxed` off. Claude Code looks at rules to deny first, then to ask, then to allow. So neither the user's or the project's `allow` rules, nor a hook that answers "allow", nor Claude's list of harmless commands skips the question.
+
+- That also goes for subagents. Rules that deny still count.
+- **A skill that runs commands inside its text,** as ``!`git status` ``, fails on this computer, with an error that names the command. There is no moment at which Claude Code could ask.
+- Not asked about: hooks and MCP servers of the user or the project, a program that their settings name for signing in (`apiKeyHelper`), what an approved command starts, and edits that the user's own rules allow.
 
 `allow_session` allows the same call again in this session: the same tool with exactly the same input. A command with one more space is another call. Only the description and the timeout of a shell command may differ, because Claude words them anew each time. It is kept in the database until the session is deleted.
 
@@ -118,11 +124,11 @@ A row of the chat has the facts of a call that fit on a line, and only the start
 
 `backend/internal/adapters/claude/` runs `claude -p` with stream-JSON in both directions, and reads its transcripts. Permission mode is `bypassPermissions` in a container, and `manual` on this computer. A question outside every chat, such as for a [commit message](../projects/branches.md#messages-by-claude), gets a CLI of its own that ends with the answer.
 
-- The command is `claude` on the `PATH`, unless `--claude-command` or `MINKE_CLAUDE_COMMAND` names another. A packaged app started from Finder has a short `PATH`, and may not find it.
+- On this computer, the command is the user's [path of Claude Code](../sandboxes/sandbox-config.md#the-path-of-claude-code), or else what `--claude-command` or `MINKE_CLAUDE_COMMAND` names, or else `claude` on the `PATH`. In a container or VM, it is the one in the image.
 - It uses the user's own configuration folder and sign-in.
 - It keeps the transcript of a subagent beside the conversation's, in `<conversation>/subagents/`, with a file that names the call that started it.
 - It was tried with version 2.1.357.
-- `--append-system-prompt` tells Claude that it is not in a terminal, and how to [show a picture](../projects/files.md#pictures). It is the only thing that Minke adds to the CLI's own instructions.
+- `--append-system-prompt` tells Claude that it is not in a terminal, and how to [show a picture](../projects/files.md#pictures). In the [project folder](../projects/projects.md#in-the-project-folder), it says instead that this is the user's own checkout, and to leave no files there unasked. It is the only thing that Minke adds to the CLI's own instructions.
 
 ## Shutdown
 
@@ -136,4 +142,5 @@ The window [asks first](../api/local-api.md#quitting). Stopping the API stops it
 - `backend/tests/api/chat_test.go` covers the real API with a scripted CLI: chat, approval, stop, a crash of the CLI, shutdown, a restart, and `kill -9`.
 - `frontend/e2e/` covers the chat on screen, with a fake agent in place of the Claude adapter.
 - `frontend/src/state/calls.test.ts` and `activity.svelte.test.ts` cover the words for calls, stepping, finding, and following a subagent. `frontend/e2e/activity.spec.ts` covers them with the real API.
+- `running_test.go` in the Claude adapter covers that the rule about commands is passed on. **That Claude Code obeys it is a check by hand,** done with version 2.1.332. Repeat it with each version that Minke is tried with.
 - Not automated: the real CLI, and the UI together with the Claude adapter. Not verified at all: the counts of files and lines that a search found, which no transcript at hand had, what it sends at a real usage limit, and so the time at which one ends.

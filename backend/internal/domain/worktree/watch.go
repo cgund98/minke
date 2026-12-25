@@ -3,6 +3,7 @@ package worktree
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -13,8 +14,8 @@ const (
 	confirmDelay = 2 * time.Second
 )
 
-// watch looks at each worktree every few seconds, until Minke closes. It asks Git only
-// about those that have changed.
+// watch looks at each worktree, and each project folder that a session works in, every few
+// seconds, until Minke closes. It asks Git only about worktrees that have changed.
 func (s *Service) watch() {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -36,6 +37,10 @@ func (s *Service) lookAtAll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	folders, err := s.repository.ListProjectFolders(ctx)
+	if err != nil {
+		return err
+	}
 	repositories := map[string]bool{}
 	var surprises []Worktree
 	for _, w := range all {
@@ -49,7 +54,13 @@ func (s *Service) lookAtAll(ctx context.Context) error {
 			surprises = append(surprises, w)
 		}
 	}
-	if len(surprises) == 0 {
+	var surprisingFolders []string
+	for _, f := range folders {
+		if _, surprising := s.compare(f.SessionID, s.glanceAt(f)); surprising {
+			surprisingFolders = append(surprisingFolders, f.SessionID)
+		}
+	}
+	if len(surprises)+len(surprisingFolders) == 0 {
 		return nil
 	}
 	select {
@@ -61,6 +72,9 @@ func (s *Service) lookAtAll(ctx context.Context) error {
 	for _, w := range surprises {
 		failures = append(failures, s.confirm(ctx, w.SessionID))
 	}
+	if len(surprisingFolders) > 0 {
+		failures = append(failures, s.confirmFolders(ctx, surprisingFolders))
+	}
 	return errors.Join(failures...)
 }
 
@@ -71,19 +85,55 @@ func (s *Service) look(w Worktree) (glance Glance, surprising bool) {
 	if w.State != StateCreated {
 		return glance, false
 	}
-	glance = s.git.Glance(w)
+	return s.compare(w.SessionID, s.git.Glance(w))
+}
+
+func (s *Service) compare(sessionID string, glance Glance) (_ Glance, surprising bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.jobs[w.SessionID] != nil {
+	if s.jobs[sessionID] != nil {
 		return glance, false
 	}
-	before, known := s.glances[w.SessionID]
+	before, known := s.glances[sessionID]
 	if !known && glance.looksReady() {
-		s.glances[w.SessionID] = glance
+		s.glances[sessionID] = glance
 		return glance, false
 	}
-	isBack := glance.looksReady() && s.overviews[w.SessionID].Condition == ConditionMissing
+	condition := s.overviews[sessionID].Condition
+	isBack := glance.looksReady() && (condition == ConditionMissing || condition == ConditionProjectMissing)
 	return glance, !known || glance != before || isBack
+}
+
+// confirmFolders is confirm for sessions that work in a project's folder. Without it, they
+// have nothing: their agent is stopped, or it would go on in the Trash.
+func (s *Service) confirmFolders(ctx context.Context, sessionIDs []string) error {
+	folders, err := s.repository.ListProjectFolders(ctx) // Some may be deleted by now.
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, f := range folders {
+		if !slices.Contains(sessionIDs, f.SessionID) {
+			continue
+		}
+		glance, surprising := s.compare(f.SessionID, s.glanceAt(f))
+		if !surprising {
+			continue
+		}
+		status := glance.projectFolderStatus()
+		s.setStatus(f.SessionID, status)
+		s.logger.Info("the project folder of a session has changed", "session", f.SessionID, "condition", status.Condition)
+		if status.Condition != ConditionReady {
+			if err := s.stopSandbox(ctx, f.SessionID); err != nil {
+				failures = append(failures, err)
+				continue // Tried again.
+			}
+		}
+		s.mu.Lock()
+		s.glances[f.SessionID] = glance
+		s.mu.Unlock()
+	}
+	return errors.Join(failures...)
 }
 
 // confirm looks again, and stops what runs in a worktree that is gone. A program whose

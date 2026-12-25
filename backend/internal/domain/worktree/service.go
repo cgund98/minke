@@ -319,6 +319,28 @@ func (s *Service) Overview(w Worktree) Overview {
 	return Overview{Status: storedStatus(w)}
 }
 
+// CheckProjectFolder looks whether the project's folder is still there, for a session that
+// works in it.
+func (s *Service) CheckProjectFolder(f ProjectFolder) Status {
+	status := s.glanceAt(f).projectFolderStatus()
+	s.setStatus(f.SessionID, status)
+	return status
+}
+
+func (s *Service) glanceAt(f ProjectFolder) Glance {
+	return s.git.Glance(Worktree{Repository: f.Folder, Folder: f.Folder})
+}
+
+// ProjectFolderOverview returns what was last found out about the folder. It never waits.
+func (s *Service) ProjectFolderOverview(sessionID string) Overview {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if known, ok := s.overviews[sessionID]; ok {
+		return known
+	}
+	return Overview{Status: Status{Condition: ConditionReady}}
+}
+
 func (s *Service) setStatus(sessionID string, status Status) {
 	s.change(sessionID, func(overview *Overview) { overview.Status = status })
 }
@@ -526,6 +548,9 @@ const restoredNote = "The worktree was restored from the branch. Changes that we
 // Note returns what the agent has to know before it goes on, or "".
 func (s *Service) Note(ctx context.Context, sessionID string) (string, error) {
 	w, err := s.repository.GetByID(ctx, sessionID)
+	if errors.Is(err, ErrNoWorktree) {
+		return "", nil
+	}
 	if err != nil || !w.Restored {
 		return "", err
 	}

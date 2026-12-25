@@ -13,6 +13,7 @@ const session: Schemas['Session'] = {
   name: 'one',
   branch: 'one',
   baseBranch: 'main',
+  location: 'worktree',
   folder: '/work/app/.minke/worktrees/one',
   isolated: false,
   archived: false,
@@ -101,4 +102,12 @@ test('names the worktree from the project, and keeps what Git said apart', () =>
     text: 'Git refused.',
     output: 'fatal: no'
   })
+})
+
+test('a project folder that is gone needs nothing pressed: Minke sees it come back', () => {
+  const worktree = { condition: 'project_missing' as const }
+  const error = worktreeError({ ...session, folder: '/work/app', location: 'project', worktree })
+  expect(error?.title).toBe('The project folder was not found')
+  expect(error?.text).toContain('`/work/app`')
+  expect(error?.button).toBeUndefined()
 })

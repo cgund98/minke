@@ -114,6 +114,7 @@ func (c *Controller) ChangeSandboxDefaults(ctx context.Context, in *apiv1.Change
 	s := in.Body.Settings
 	return toDefaultsFile(ctx)(c.configs.ChangeDefaults(in.Body.ExpectedRevision, sandboxconfig.Settings{
 		Image: s.Image, Runtime: (*sandbox.RuntimeName)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
+		HostClaudePath: s.HostClaudePath,
 	}))
 }
 
@@ -125,8 +126,8 @@ func toDefaultsFile(ctx context.Context) func(sandboxconfig.DefaultsState, error
 		s := state.Settings
 		body := apiv1.SandboxDefaultsFile{
 			Path: state.Path, Exists: state.Exists, Revision: state.Revision,
-			Settings: apiv1.SandboxDefaultSettings{Image: s.Image, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs},
-			Defaults: toDefaults(state.BuiltIn),
+			Settings: apiv1.SandboxDefaultSettings{Image: s.Image, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs, HostClaudePath: s.HostClaudePath},
+			Defaults: toDefaults(state.BuiltIn), FoundClaudePath: state.FoundClaude,
 		}
 		if state.Invalid != nil {
 			body.Problem = state.Invalid.Error()

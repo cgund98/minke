@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
-	"os/exec"
 	"slices"
 
 	"github.com/google/uuid"
@@ -21,16 +19,20 @@ const maxAnswer = 1 << 20
 // Ask runs a CLI of its own for one question. It loads none of the user's hooks, plugins,
 // or MCP servers, which could act or take long, and it saves no transcript.
 func (r *Runtime) Ask(ctx context.Context, q agent.OneOffQuestion) (string, error) {
-	command := r.installed(q.SessionID).Command
-	process, err := r.processes.Start(ctx, q.SessionID, uuid.NewString(), agentprocess.Command{Args: append(slices.Clip(command),
+	installed := r.installed(q.SessionID)
+	if err := installed.checkPath(); err != nil {
+		return "", err
+	}
+	var env []string
+	if !installed.Isolated {
+		env = besidePath(installed.Command[0])
+	}
+	process, err := r.processes.Start(ctx, q.SessionID, uuid.NewString(), agentprocess.Command{Env: env, Args: append(slices.Clip(installed.Command),
 		"-p", "--output-format", "json", "--tools", "", "--safe-mode", "--no-session-persistence",
 		"--system-prompt", q.Instructions,
 	)})
-	if errors.Is(err, exec.ErrNotFound) {
-		return "", fmt.Errorf("%w: there is no program %q on the PATH", agent.ErrNotInstalled, command[0])
-	}
 	if err != nil {
-		return "", err
+		return "", installed.startError(err)
 	}
 	// Ending it also ends a read or write that waits for it.
 	stop := context.AfterFunc(ctx, func() { _ = process.Kill(context.WithoutCancel(ctx)) })

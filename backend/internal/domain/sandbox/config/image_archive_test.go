@@ -29,7 +29,7 @@ func (s *shelf) BuildCommand(name string) string { return "build " + name }
 func TestAnImageArchiveIsForVMs(t *testing.T) {
 	built := &shelf{id: "sha256:" + strings.Repeat("a1", 32)}
 	d := &disk{file: File{Exists: true, Settings: Settings{ImageArchive: new("a.tar")}}, approved: map[string]bool{"": true}}
-	factory := NewFactory(d, &userFile{}, d, GlobalDefaults, 8, built)
+	factory := NewFactory(d, &userFile{}, d, GlobalDefaults, 8, built, &hostClaude{})
 	vm, err := factory.ForRuntime(t.Context(), work, sandbox.RuntimeMicroVM)
 	require.NoError(t, err)
 	assert.Equal(t, "minke-local/p1:a1a1a1a1a1a1a1a1", vm.ImageFor(sandbox.RuntimeMicroVM))

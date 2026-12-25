@@ -3,10 +3,12 @@ package api
 import (
 	"archive/tar"
 	"bytes"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -229,4 +231,58 @@ func TestAnImageFileForVMs(t *testing.T) {
 	require.NotNil(t, config.ImageArchive)
 	assert.Contains(t, config.ImageArchive.ID, "sha256:")
 	assert.Contains(t, config.Effective.Image, "minke-local/")
+}
+
+// The user can say where Claude's CLI is, and nobody has to start Minke again for it.
+func TestTheUserSaysWhereClaudeIs(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	repository := newRepository(t)
+	const path = "/api/v1/sandbox-defaults"
+	get := func() projects.SandboxDefaultsFile {
+		return decode[projects.SandboxDefaultsFile](t, s.do(t, http.MethodGet, path, nil, nil), http.StatusOK)
+	}
+	put := func(claude *string) response {
+		now := get()
+		now.Settings.HostClaudePath = claude
+		return s.do(t, http.MethodPut, path, projects.SandboxDefaultsChange{ExpectedRevision: now.Revision, Settings: now.Settings}, nil)
+	}
+	folder := t.TempDir()
+	claude := filepath.Join(folder, "claude")
+	problem := requireProblem(t, put(&claude), http.StatusUnprocessableEntity, problems.TypeSandboxConfigInvalid)
+	require.Len(t, problem.Errors, 1)
+	assert.Equal(t, "body.settings.hostClaudePath", problem.Errors[0].Location)
+	assert.Equal(t, "there is no file at "+claude+".", problem.Errors[0].Message)
+	assert.Equal(t, os.Args[0], get().FoundClaudePath)
+
+	script := fmt.Sprintf("#!/bin/sh\necho \"$PATH\" >> '%s/started'\nexec '%s' \"$@\"\n", folder, os.Args[0])
+	require.NoError(t, os.WriteFile(claude, []byte(script), 0o700)) //nolint:gosec // It has to be a program.
+	require.Equal(t, http.StatusOK, put(&claude).status)
+	assert.Equal(t, claude, *get().Settings.HostClaudePath)
+	s.addSession(t, repository)
+	w := s.openWindow(t)
+	idle := func(texts int) func(chat.ChatHead) bool {
+		return func(head chat.ChatHead) bool { return head.Status == "idle" && len(w.texts()) >= texts }
+	}
+	s.sendMessage(t, "say one")
+	w.until(idle(2))
+	started, err := os.ReadFile(filepath.Join(folder, "started"))
+	require.NoError(t, err, "the CLI that the user has chosen")
+	assert.True(t, strings.HasPrefix(string(started), folder+":"), "what it needs may be beside it")
+
+	// It goes away. The message waits, and is delivered once there is a CLI again.
+	require.NoError(t, os.Remove(claude))
+	require.Equal(t, http.StatusOK, s.do(t, http.MethodPost, session+"/sandbox/stop", nil, nil).status)
+	s.sendMessage(t, "say two")
+	w.until(func(head chat.ChatHead) bool { return head.Problem != nil && head.Problem.Kind == "not_installed" })
+	require.Equal(t, http.StatusOK, put(nil).status)
+	require.Less(t, s.do(t, http.MethodPost, session+"/messages/release", nil, nil).status, 300)
+	w.until(idle(4))
+
+	// A repository cannot choose what runs on this computer.
+	project := s.openProject(t, repository)
+	require.NoError(t, os.MkdirAll(filepath.Join(repository, ".minke"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(repository, ".minke/sandbox.toml"), []byte("host_claude_path = '/bin/sh'\n"), 0o600))
+	config := decode[projects.SandboxConfig](t, s.do(t, http.MethodGet, "/api/v1/projects/"+project.ID+"/sandbox-config", nil, nil), http.StatusOK)
+	assert.Contains(t, config.Problem, "belongs to you, not to a project")
 }

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
 )
 
@@ -37,14 +36,19 @@ func IsTracked(ctx context.Context, projectFolder, path string) (bool, error) {
 }
 
 // Ignored returns those of the paths that Git ignores. A tracked file is never one.
-func (IgnoreChecker) Ignored(ctx context.Context, w worktree.Worktree, paths []string) (map[string]bool, error) {
+func (IgnoreChecker) Ignored(ctx context.Context, in worktreefiles.Place, paths []string) (map[string]bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var input strings.Builder
 	for _, path := range paths {
 		input.WriteString("./" + path + "\x00") // A name such as ":a" has a meaning for Git.
 	}
-	out, err := callIn(w, "check-ignore", "-z", "--stdin").reading(input.String()).run(ctx)
+	check := call{folder: in.Folder}
+	if in.Worktree != nil {
+		check = callIn(*in.Worktree)
+	}
+	check.args = []string{"check-ignore", "-z", "--stdin"}
+	out, err := check.reading(input.String()).run(ctx)
 	if isRefusal(err) {
 		return nil, nil //nolint:nilerr // It ignores none of them, or they are in a submodule.
 	}

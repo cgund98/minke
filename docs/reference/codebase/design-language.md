@@ -49,7 +49,7 @@ The system font, `--sans`, and `--mono` for code, commands, and paths.
 
 | Size | Weight | For |
 | --- | --- | --- |
-| 28px | 600 | The worktree name on the new-session screen. Nothing else is this large |
+| 28px | 600 | The name on the new-session screen. Nothing else is this large |
 | 15px | 600 | Dialog titles, headings in settings |
 | 14px | 400 | The conversation and the message box |
 | 13px | 400, or 550 for a title | Everything around them: navbar, bars, menus, the strip |
@@ -158,7 +158,7 @@ It sits right of the conversation, and each session keeps its own windows. Its w
 | Branch | Uncommitted work and commits, above and below what is on origin, with what sends them at the bottom |
 | Terminal | A [shell](../sandboxes/terminal.md) in the sandbox, with links to the servers there |
 | Code review | Checks, reviews, and comments to pick and send to Claude. The host's page is one button away |
-| Environment | Whether the sandbox runs, where the worktree is, its servers, and facts that fold |
+| Environment | Whether the sandbox runs, where the worktree or project folder is, its servers, and facts that fold |
 
 - A window is open at most once, and opening it again brings it to the front. Terminals are the exception: each time opens another.
 - Tabs can be dragged to a new place, or to the lower half to split the sidebar in two.

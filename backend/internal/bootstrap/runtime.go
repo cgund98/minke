@@ -3,6 +3,7 @@
 package bootstrap
 
 import (
+	"context"
 	"log/slog"
 	"path/filepath"
 
@@ -13,22 +14,29 @@ import (
 	"github.com/cgund98/minke/backend/internal/config"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	"github.com/cgund98/minke/backend/internal/domain/session"
 )
 
-func newAgentRuntime(cfg config.Config, engine *sandbox.Service, files *claude.SandboxFiles, attachments folders.Attachments, logger *slog.Logger) (agent.Runtime, error) {
+func newAgentRuntime(_ config.Config, hostClaude *claude.HostCommand, sessions session.Repository, engine *sandbox.Service, files *claude.SandboxFiles, attachments folders.Attachments, logger *slog.Logger) (agent.Runtime, error) {
 	settings, err := claudeSettings()
 	if err != nil {
 		return nil, err
 	}
-	onHost := claude.Installation{Command: []string{cfg.ClaudeCommand}, Transcripts: filepath.Join(settings, "projects")}
+	onHost := claude.Installation{Transcripts: filepath.Join(settings, "projects")}
 	installed := func(sessionID string) claude.Installation {
 		// A session without a sandbox has no agent either, and no transcript.
 		if status, err := engine.Status(sessionID); err == nil && status.Runtime.Isolated() {
 			return claude.Installation{Command: []string{guest.Command, "claude"}, Transcripts: files.Transcripts(sessionID), Isolated: true}
 		}
 		installation := onHost
+		installation.Command = []string{hostClaude.Program()}
 		installation.Attachments = attachments.SentFolder(sessionID)
 		return installation
 	}
-	return claude.New(installed, agentprocess.NewProcesses(engine, logger), logger), nil
+	runtime := claude.New(installed, agentprocess.NewProcesses(engine, logger), logger)
+	runtime.InProject(func(ctx context.Context, sessionID string) (bool, error) {
+		found, err := sessions.GetByID(ctx, sessionID)
+		return err == nil && found.Worktree == nil, err
+	})
+	return runtime, nil
 }

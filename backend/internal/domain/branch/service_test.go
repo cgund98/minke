@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -126,7 +127,11 @@ func (w *world) ListUnfinished(context.Context) ([]string, error) {
 func (w *world) Check(context.Context, string) (worktree.Worktree, worktree.Status, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return one, worktree.Status{Condition: w.condition}, nil
+	return one, worktree.Status{Condition: w.condition}, w.fail["check"]
+}
+
+func (w *world) LastKnown(ctx context.Context, id string) (worktree.Worktree, worktree.Status, error) {
+	return w.Check(ctx, id)
 }
 
 func (w *world) SetSummary(_ string, summary worktree.Summary) {
@@ -462,4 +467,41 @@ func countOf(calls []string, name string) (n int) {
 		}
 	}
 	return n
+}
+
+func TestASessionWithoutAWorktreeHasNoBranch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(Snapshot{})
+		w.fail["check"] = worktree.ErrNoWorktree
+		var log strings.Builder
+		s := NewService(Options{Repository: w, Worktrees: w, Git: w, Agent: w, Sandboxes: w, Turns: w.turns, Logger: slog.New(slog.NewTextHandler(&log, nil))})
+		w.turns.WhenEnded(func(string) {}, s.AgentEnded)
+		ctx := t.Context()
+
+		// Also while the agent works: waiting would not help.
+		require.True(t, w.turns.TakeForAgent("s1"))
+		for name, call := range map[string]func() error{
+			"get":      func() error { _, err := s.Get(ctx, "s1"); return err },
+			"diff":     func() error { _, err := s.Diff(ctx, "s1", ScopeAll); return err },
+			"position": func() error { _, err := s.Position(ctx, "s1"); return err },
+			"do":       func() error { _, err := s.Do(ctx, "s1", Steps{Shape: ShapeCommit}); return err },
+			"undo":     func() error { _, err := s.Undo(ctx, "s1", Expected{}); return err },
+			"bring in": func() error { _, err := s.BringIn(ctx, "s1", Expected{}); return err },
+			"edit":     func() error { _, err := s.Edit(ctx, "s1", Edit{}); return err },
+			"rebase":   func() error { _, err := s.Rebase(ctx, "s1", "main", Expected{}); return err },
+			"continue": func() error { _, err := s.ContinueRebase(ctx, "s1", Expected{}); return err },
+			"cancel":   func() error { _, err := s.CancelRebase(ctx, "s1", Expected{}); return err },
+			"message":  func() error { _, err := s.WriteMessage(ctx, "s1", ShapeCommit); return err },
+		} {
+			require.ErrorIs(t, call(), worktree.ErrNoWorktree, name)
+		}
+
+		// The end of a turn is no request of anybody.
+		w.turns.EndForAgent("s1")
+		s.Opened("s1")
+		synctest.Wait()
+		s.Close()
+		assert.Empty(t, w.made(), "Git was not started")
+		assert.Empty(t, log.String())
+	})
 }

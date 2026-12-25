@@ -87,6 +87,14 @@ func backgroundWork() []call {
 }
 
 func (a *running) work(calls []call) error {
+	if err := a.run(calls); err != nil {
+		return err
+	}
+	return a.answer("Worked")
+}
+
+// run makes the calls, and leaves the turn open.
+func (a *running) run(calls []call) error {
 	for _, c := range calls {
 		started, ended := c.entries()
 		var inside []agent.Entry
@@ -112,7 +120,7 @@ func (a *running) work(calls []call) error {
 			return err
 		}
 	}
-	return a.answer("Worked")
+	return nil
 }
 
 func (c call) entries() (started, ended agent.Entry) {

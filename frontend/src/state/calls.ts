@@ -162,6 +162,21 @@ export function summaryOf(calls: Call[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/**
+ * The calls that show in a closed group: what runs and, as long as nothing follows the group, what
+ * ran last. A quick call would otherwise come and go, and move the chat twice. Calls that ran at the
+ * same time go together, when the next one begins. Those that were cut off have no end.
+ */
+export function latestOf(calls: Call[], isLast: boolean): Call[] {
+  const last = calls.at(-1)
+  return calls.filter((call) => {
+    if (call.state === 'running') return true
+    if (!isLast || !last) return false
+    if (call === last || call.state === 'stopped') return true
+    return call.endedAt !== undefined && last.at !== undefined && call.endedAt > last.at
+  })
+}
+
 /** Whether a command that failed has worked since. Then nobody has to look at it. */
 export function isSettled(call: Call, calls: Call[]): boolean {
   const later = calls.slice(calls.indexOf(call) + 1)

@@ -46,6 +46,22 @@ test('shows each call in full, and steps through them', async ({ page, shell, re
   await expect(sidebar(page).getByRole('button', { name: 'Next call' })).toBeDisabled()
 })
 
+test('the last call keeps its line until something follows it', async ({
+  page,
+  shell,
+  repository
+}) => {
+  const { chat, strip } = await startedWith(page, shell, repository, 'look')
+  const summary = chat.getByRole('button', { name: 'Read 1 file' })
+  await expect(summary).toHaveAttribute('aria-expanded', 'false')
+  const line = chat.getByRole('button', { name: /^Read a\.ts/ })
+  await expect(line).toBeVisible()
+  await strip.getByRole('button', { name: 'Stop' }).click()
+  await expect(chat).toContainText('Claude was interrupted.')
+  await expect(line).toBeHidden()
+  await expect(summary).toBeVisible()
+})
+
 test('shows what a subagent in the background said, not that it was started', async ({
   page,
   shell,

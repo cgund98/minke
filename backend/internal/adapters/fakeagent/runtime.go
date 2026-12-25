@@ -6,6 +6,7 @@
 //	ask       asks for approval to run a command, then says "Done"
 //	question  asks a question, then says what was chosen
 //	work      reads, edits, runs tests that fail and then pass, asks a subagent, and says "Worked"
+//	look      reads a file, and works until it is interrupted
 //	hang      works until it is interrupted
 //	busy      fails because the model's servers are busy
 //	limit     fails because of a usage limit, which ends in an hour

@@ -3,17 +3,28 @@
   import { tick } from 'svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import type { Activity } from '../../state/activity.svelte'
-  import { spentOn, summaryOf, troubleOf, type Call, type CallGroup } from '../../state/calls'
+  import {
+    latestOf,
+    spentOn,
+    summaryOf,
+    troubleOf,
+    type Call,
+    type CallGroup
+  } from '../../state/calls'
   import CallRow from '../sidebar/CallRow.svelte'
 
   interface Props {
     group: CallGroup
     activity: Activity
+    /** Nothing follows the group in the chat. */
+    isLast: boolean
+    /** Claude is still at work, and may add to the group while it is the last. */
+    working: boolean
     /** Shows a call in Activity. */
     oncall: (call: Call, line: HTMLElement) => void
   }
 
-  let { group, activity, oncall }: Props = $props()
+  let { group, activity, isLast, working, oncall }: Props = $props()
 
   /** How many calls an open list shows before the rest is asked for. */
   const MOST = 20
@@ -21,13 +32,14 @@
   const { key, calls } = $derived(group)
   const open = $derived(activity.isUnfolded(group))
   const running = $derived(calls.filter(({ state }) => state === 'running'))
+  const latest = $derived(latestOf(calls, isLast))
   // A button for a few more would take as much room as they do.
   const cut = $derived(calls.length > MOST + 4 && !activity.showsAll(group))
   const shown = $derived(
     !open
-      ? running
+      ? latest
       : cut
-        ? [...calls.slice(0, MOST), ...running.filter((call) => calls.indexOf(call) >= MOST)]
+        ? [...calls.slice(0, MOST), ...latest.filter((call) => calls.indexOf(call) >= MOST)]
         : calls
   )
   const hidden = $derived(open ? calls.length - shown.length : 0)
@@ -75,12 +87,15 @@
         <button {...props} class={['summary', { marked: marked && !shown.includes(marked) }]}>
           <Icon name="right" size={12} />{summaryOf(calls)}
           {#if trouble}<span class={['trouble', { open: trouble.open }]}>{trouble.text}</span>{/if}
-          {#if !running.length}<span class="time">{spentOn(calls)}</span>{/if}
+          <!-- With quick calls it would come and go, and wrap the line anew each time. -->
+          {#if !running.length && !(isLast && working)}<span class="time">
+              {spentOn(calls)}
+            </span>{/if}
         </button>
       {/snippet}
     </Collapsible.Trigger>
   </Collapsible.Root>
-  <!-- What runs shows in a closed list too. -->
+  <!-- What runs, or ran last, shows in a closed list too. -->
   {#if shown.length}
     <ul>
       {#each shown as call, index (call.key)}

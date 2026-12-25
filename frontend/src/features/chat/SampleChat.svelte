@@ -89,7 +89,13 @@
 
 <Conversation {covered} bind:this={conversation}>
   {#each session.messages as message, index (index)}
-    <MessageView {message} {activity} {oncall} {linkTo} />
+    <MessageView
+      {message}
+      {activity}
+      {oncall}
+      {linkTo}
+      isLast={index === session.messages.length - 1}
+    />
   {/each}
   {#if session.state.kind === 'working' && !showsWork}
     <Turn>

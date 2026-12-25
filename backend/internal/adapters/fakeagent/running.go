@@ -92,6 +92,8 @@ func (a *running) SendMessage(ctx context.Context, m agent.Message) error {
 		})
 	case "work":
 		return a.work(sampleWork())
+	case "look":
+		return a.run(sampleWork()[:1])
 	case "background":
 		return a.work(backgroundWork())
 	case "hang":

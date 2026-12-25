@@ -4,6 +4,7 @@ import {
   copyOf,
   factsOf,
   lasted,
+  latestOf,
   linesOf,
   lookOf,
   placeIn,
@@ -156,5 +157,37 @@ test('copies what is useful elsewhere, or all as it was', () => {
     name: 'Bash',
     input: { command: 'make' },
     result: 'ok'
+  })
+})
+
+describe('the calls that show in a closed group', () => {
+  const quick = call('read', { at: 0, endedAt: 10 })
+
+  test('keep the last one until something follows', () => {
+    expect(latestOf([quick], true)).toEqual([quick])
+    expect(latestOf([quick], false)).toEqual([])
+    const next = call('read', { state: 'running', at: 20 })
+    expect(latestOf([quick, next], true)).toEqual([next])
+  })
+
+  test('keep those that ran at the same time together', () => {
+    const slow = call('command', { state: 'running', at: 20 })
+    const beside = call('read', { at: 21, endedAt: 30 })
+    expect(latestOf([quick, slow, beside], true)).toEqual([slow, beside])
+    const ended = { ...slow, state: 'done' as const, endedAt: 40 }
+    expect(latestOf([quick, ended, beside], true)).toEqual([ended, beside])
+    const next = call('read', { state: 'running', at: 50 })
+    expect(latestOf([quick, ended, beside, next], true)).toEqual([next])
+  })
+
+  test('keep those that were cut off together', () => {
+    const cut = [1, 2, 3].map((at) => call('command', { state: 'stopped', at }))
+    expect(latestOf(cut, true)).toEqual(cut)
+    expect(latestOf(cut, false)).toEqual([])
+  })
+
+  test('always have what runs', () => {
+    const running = call('command', { state: 'running', at: 0 })
+    expect(latestOf([running, call('read', { at: 1, endedAt: 2 })], false)).toEqual([running])
   })
 })

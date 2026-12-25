@@ -21,6 +21,8 @@
     onattachment?: (file: Attachment) => void
     /** Returns a picture of the worktree. Without it, they are links. */
     worktreePicture?: (path: string) => Promise<PictureAnswer>
+    /** Nothing follows it in the conversation. */
+    isLast?: boolean
     /** Claude is still at work on this message. */
     working?: boolean
     /** Claude is at work on this or another message, and may change a picture. */
@@ -40,6 +42,7 @@
     picture = () => Promise.resolve('No longer there'),
     onattachment,
     worktreePicture,
+    isLast = false,
     working = false,
     changing = false,
     linkTo,
@@ -82,7 +85,13 @@
             waits={working}
             {changing}
           />
-        {:else if part.kind === 'calls'}<CallList group={part} {activity} {oncall} />
+        {:else if part.kind === 'calls'}<CallList
+            group={part}
+            {activity}
+            isLast={isLast && index === message.parts.length - 1}
+            {working}
+            {oncall}
+          />
         {:else}
           <ul>
             {#each part.items as item, index (index)}<li><Inline text={item} /></li>{/each}

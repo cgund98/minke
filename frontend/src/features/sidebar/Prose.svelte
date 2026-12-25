@@ -2,9 +2,10 @@
   import { fileOfCode, fileOfLink, type FilePlace } from '../../state/file-links'
   import LazyPicture from '../../components/ui/LazyPicture.svelte'
   import type { PictureAnswer } from '../../components/ui/picture-loading'
-  import Highlighted from './Highlighted.svelte'
+  import CodeLines from './CodeLines.svelte'
   import { parse, type Block, type Span } from './markdown'
   import { withPictures } from './pictures'
+  import { languageNamed } from './syntax'
   import { base } from './windows'
 
   interface Props {
@@ -77,14 +78,10 @@
       </svelte:element>
     {:else if block.kind === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <pre
-        data-line={block.line}
-        tabindex="0"
-        role="region"
-        aria-label="Code">{#each block.lines as line, index (index)}<Highlighted
-            text={`${line}\n`}
-            language={block.language}
-          />{/each}</pre>
+      <pre data-line={block.line} tabindex="0" role="region" aria-label="Code"><CodeLines
+          lines={block.lines}
+          language={languageNamed(block.language)}
+        /></pre>
     {:else if block.kind === 'list'}
       <svelte:element
         this={block.ordered ? 'ol' : 'ul'}

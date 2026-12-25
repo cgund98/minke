@@ -11,7 +11,7 @@ How Minke shows the files of a session's worktree, and which texts in a chat ope
 | `text` | A file of up to 256 KiB. Bytes that are not UTF-8 are replaced |
 | `image` | A PNG, JPEG, GIF, or WebP, by the same [rules](../agents/attachments.md#images) as an attached one. It comes with its size in pixels |
 | `binary` | One of the first 8000 bytes is zero, as in Git |
-| `too_large` | More than 256 KiB. A file of that size takes the window almost half a second to show |
+| `too_large` | More than 256 KiB. A file of that size takes the window almost half a second to show, and a quarter more for its [colors](#colors-in-code) |
 | `missing` | Nothing is there |
 | `unreadable` | A folder, a pipe, no permission, or a path that leads out of the worktree. `reason` says which |
 
@@ -74,11 +74,26 @@ Files that end in `.md` or `.markdown` are rendered, with a switch to their sour
 
 Markdown that would freeze or crash the window shows as plain text: more than about 30 lists in each other, or thousands of `*`, `_`, and `[` in one paragraph.
 
+## Colors in code
+
+The source of a file, a file that Claude has read, and code blocks in Markdown and chats have colors. Diffs have none yet. The [looks](../codebase/design-language.md#color) are few on purpose.
+
+Text shows at once, and its colors follow. [Shiki](https://shiki.style) finds them in a web worker, with the grammars that VS Code uses. `frontend/src/features/sidebar/syntax.ts` lists the 29 languages, and which files and code blocks are in them. Everything else is plain. Grammars come with the app and are loaded when a language is first used, which can take half a second.
+
+- **Lines that stay keep their colors** while a file changes, or while Claude writes a code block. New ones get theirs with the next answer, and a line that grows keeps those of its start. A text that changes is asked for at most every 200 ms.
+- In the source of a Markdown file, code blocks are plain.
+- A line of more than 1,000 characters is plain.
+- When a text takes longer than 10 seconds, it stays plain, and the worker is replaced. When the worker does not start, all code is plain. The browser's console says why, and nothing else does.
+- **Shiki's engine for JavaScript has to have the target `ES2018`.** Its other engine needs WebAssembly, which the content security policy forbids, and with a newer target WebKit takes about 2 seconds for the first file in TypeScript or Svelte.
+- **No grammar may import `coloring-worker.ts`.** In the packaged app, that runs the worker twice, and TypeScript and Svelte have no colors. The build fails if one does.
+
 ## Verification
 
 - `backend/internal/domain/worktreefiles/` has tests for versions, folders, and worktrees that are gone.
 - `backend/internal/adapters/folders/worktree_files_test.go` covers every kind on a real disk, and paths and links that lead outside. `backend/internal/adapters/git/ignored_test.go` covers ignore rules with a real Git.
 - `backend/tests/api/files_test.go` covers the real API and its log.
 - `frontend/src/state/file-links.test.ts` covers which text leads where, `frontend/src/state/live-file.test.ts` the polling, and `markdown.test.ts` and `pictures.test.ts` in `frontend/src/features/sidebar/` the parser and which pictures are drawn. `frontend/src/components/ui/LazyPicture.test.ts` covers when one is fetched.
+- In the same folder, `tokenize.test.ts` covers what gets which look and that every grammar loads, `colorer.test.ts` the worker's queue and its failures, and `coloring.svelte.test.ts` lines that change.
 - `frontend/e2e/files.spec.ts` covers the screens with files that change, and `frontend/e2e/attachments.spec.ts` pictures and their windows.
+- Not covered: colors in the packaged app. Look at a TypeScript file there after a change to the worker.
 - Not covered: whether the real window reports itself hidden when it is minimized or covered. If it does not, the reading goes on.

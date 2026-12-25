@@ -78,6 +78,8 @@ Minke holds no sign-in for the review host. It runs the person's own `gh` on thi
 
 **Comments are written by strangers, and an agent acts on what it reads.** So nothing goes to the agent by itself. The person picks each item, and those by people outside the project are marked and start unticked. In the message, feedback is data in a tag of its own that no comment can close. That lowers the risk, and does not remove it: an agent may still do what a comment says.
 
+A repository's [template](../reference/projects/code-reviews.md#creating) for descriptions goes into the instructions of the Claude that fills it in, and an agent can change that file. That Claude has no tools, and a person reads what it wrote before it is posted. The file is read through `os.Root` too, because its text reaches the sandbox.
+
 ## Rejected alternatives
 
 - **Approvals in a container or VM.** The sandbox already keeps an agent from the computer. Who is asked about everything soon approves without reading. What an agent may do there, it could also do from inside a program that was approved.

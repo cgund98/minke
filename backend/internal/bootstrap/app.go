@@ -111,9 +111,10 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Chats:      chat.NewEventPublisher(bus),
 		Logger:     logger,
 	})
+	reviewHost := github.New(cfg.GHCommand)
 	branches := branch.NewService(branch.Options{
 		Repository: repo.NewBranchRepository(database), Worktrees: worktrees, Git: git.Branches{}, Turns: turns, Logger: logger,
-		Agent: agentRuntime, Sandboxes: sandboxes,
+		Agent: agentRuntime, Sandboxes: sandboxes, Templates: reviewHost,
 	})
 	turns.WhenEnded(supervisors.Look, branches.AgentEnded)
 	sessions := session.NewService(session.Options{
@@ -132,7 +133,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Logger:       logger,
 	})
 	reviews := codereview.NewService(codereview.Options{
-		Host: github.New(cfg.GHCommand), Repository: repo.NewCodeReviewRepository(database), Sessions: worktreeRepository,
+		Host: reviewHost, Repository: repo.NewCodeReviewRepository(database), Sessions: worktreeRepository,
 		Branches: branches, Chats: chats, Bus: bus, Logger: logger,
 	})
 	branches.WhenPushed(reviews.Pushed)

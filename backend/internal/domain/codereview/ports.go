@@ -25,7 +25,8 @@ type ReviewHost interface {
 	Retarget(ctx context.Context, project Project, number int, base string) error
 	// Log returns the end of what a check wrote.
 	Log(ctx context.Context, project Project, logID string) (string, error)
-	// Template returns what the project wants a description to look like, or "".
+	// Template returns what the project wants a description to look like, or "". It is short
+	// enough for an argument of a program.
 	Template(folder string) (string, error)
 }
 

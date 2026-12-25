@@ -36,6 +36,7 @@ type world struct {
 	held      []string // Besides the head, what the branch has been at.
 	asked     agent.OneOffQuestion
 	answer    string
+	template  string
 	rewrites  [][]Pick
 	conflicts bool // In the next plan.
 	differs   bool // Whether new commits have other files.
@@ -54,7 +55,7 @@ func newWorld(s Snapshot) *world {
 
 func (w *world) start(t *testing.T) *Service {
 	t.Helper()
-	s := NewService(Options{Repository: w, Worktrees: w, Git: w, Agent: w, Sandboxes: w, Turns: w.turns, Logger: slog.New(slog.DiscardHandler)})
+	s := NewService(Options{Repository: w, Worktrees: w, Git: w, Agent: w, Sandboxes: w, Templates: w, Turns: w.turns, Logger: slog.New(slog.DiscardHandler)})
 	w.turns.WhenEnded(func(string) {}, s.AgentEnded)
 	t.Cleanup(s.Close)
 	return s
@@ -148,6 +149,8 @@ func (w *world) Diff(_ context.Context, _ worktree.Worktree, scope Scope) ([]Fil
 func (w *world) EarlierSubjects(context.Context, worktree.Worktree) ([]string, error) {
 	return []string{"Add a door"}, nil
 }
+
+func (w *world) Template(string) (string, error) { return w.template, w.fail["template"] }
 
 func (w *world) EnsureRunning(ctx context.Context, _ string) error {
 	return w.call(ctx, "ensure running", nil)

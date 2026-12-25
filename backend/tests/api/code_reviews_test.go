@@ -109,6 +109,15 @@ func TestCodeReviewFromCreatingToMerged(t *testing.T) {
 	assert.Equal(t, "merged", h.list(t)[0].CodeReview.Status)
 }
 
+func TestClaudeFollowsTheTemplate(t *testing.T) {
+	t.Parallel()
+	h := startHosted(t)
+	commitFile(t, h.folder, ".github/pull_request_template.md", "## Risks\n", "Add a template")
+	message := decode[branches.CommitMessage](t, h.do(t, http.MethodPost, session+"/branch/message",
+		branches.MessageRequest{Shape: "code_review"}, nil), http.StatusOK)
+	assert.Equal(t, "Because it was missing.\n## Risks", message.Body)
+}
+
 func TestNoCodeReviewWithoutTheHost(t *testing.T) {
 	t.Parallel()
 	h := startHosted(t)

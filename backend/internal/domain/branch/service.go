@@ -31,6 +31,7 @@ type Service struct {
 	git        Git
 	agent      Agent
 	sandboxes  Sandboxes
+	templates  Templates
 	turns      *worktree.Turns
 	logger     *slog.Logger
 	pushed     func(sessionID string)
@@ -66,6 +67,7 @@ type Options struct {
 	Git        Git
 	Agent      Agent
 	Sandboxes  Sandboxes
+	Templates  Templates
 	Turns      *worktree.Turns
 	Logger     *slog.Logger
 }
@@ -74,7 +76,7 @@ type Options struct {
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		repository: opts.Repository, worktrees: opts.Worktrees, git: opts.Git, agent: opts.Agent, sandboxes: opts.Sandboxes, turns: opts.Turns, logger: opts.Logger,
+		repository: opts.Repository, worktrees: opts.Worktrees, git: opts.Git, agent: opts.Agent, sandboxes: opts.Sandboxes, templates: opts.Templates, turns: opts.Turns, logger: opts.Logger,
 		ctx: ctx, cancel: cancel,
 		busy: map[string]string{}, problems: map[string]stoppedAt{}, hostSaw: map[string]string{}, pushed: func(string) {}, rebased: func(string) {}, refreshing: map[string]bool{}, bases: map[string]baseLook{},
 	}

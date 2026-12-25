@@ -63,6 +63,10 @@ It also asks when the window opens, after a push, and when Minke gets the focus,
 
 The title is suggested from the oldest commit. The description is the repository's `pull_request_template.md`, or else a list of the commits. **Write with Claude** works as for [commits](branches.md#messages-by-claude).
 
+If the repository has a template, Claude gets it with its instructions, and fills it in: it keeps the headings, checklists, and fixed text, goes by the HTML comments but leaves them out, ticks only what the changes show, and leaves a section empty when they do not say what belongs there. The template is read from the session's worktree each time, not from the form, so what the person has typed there does not count.
+
+Minke looks for `pull_request_template.md`, in upper or lower case, in `.github/`, the top folder, and `docs/`, in this order. It skips one that is longer than 64 KB, or a link that [leads out of the worktree](../../concepts/security.md#what-a-path-can-reach). It does not read a `PULL_REQUEST_TEMPLATE/` folder with several.
+
 After a rebase onto another source branch, the next push points the code review at it. If there is nothing to push, that happens at once. If the host refuses, the code review stays where it was, `problem` says so, and `POST .../code-review/retarget` tries again.
 
 ## Feedback

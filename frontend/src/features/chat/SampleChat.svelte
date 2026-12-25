@@ -28,7 +28,7 @@
     onsidebar: () => void
     /** Archives or deletes the session, and shows another. */
     onarchive: () => void
-    ondelete: () => void
+    ondelete: (signal: AbortSignal) => Promise<void> | void
   }
 
   let { workspace, session, onwindow, onsidebar, onarchive, ondelete }: Props = $props()

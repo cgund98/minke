@@ -111,6 +111,17 @@ func TestCopy(t *testing.T) {
 		_, err := service.Copy(t.Context(), "s1", one, "a", strings.NewReader("x"))
 		require.ErrorIs(t, err, session.ErrNotFound)
 	})
+	t.Run("when a deletion begins, which can be canceled", func(t *testing.T) {
+		world, service := newMockWorld(t)
+		world.On("CheckExists", "s1").Return(nil).Once()
+		world.On("Find", "s1", one).Return(Attachment{}, ErrNotFound).Once()
+		world.On("Copy", "s1", one, "a").Return(copied, nil).Once()
+		world.On("CheckExists", "s1").Return(session.ErrDeleting).Once()
+		world.On("DeleteUnsent", "s1", one).Return(nil).Once()
+		_, err := service.Copy(t.Context(), "s1", one, "a", strings.NewReader("x"))
+		require.ErrorIs(t, err, session.ErrDeleting)
+		world.AssertNotCalled(t, "DeleteAll", mock.Anything)
+	})
 	t.Run("while the database closes", func(t *testing.T) {
 		world, service := newMockWorld(t)
 		closed := errors.New("database is closed")

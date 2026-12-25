@@ -35,17 +35,38 @@ Every session belongs to one project, and stays in it. The client makes the ID a
 | After `PATCH` | Any text |
 | Both | Up to 80 characters, and once per project, whatever the capitals. Archived sessions count |
 
-`PATCH` also moves a session to the archive and back. That changes nothing else about it. `DELETE` stops the agent, [removes the worktree](worktrees.md#deletion), and forgets the session. The branch and the CLI's record of the conversation stay, and [attached files](../agents/attachments.md) go. The database notes the deletion before anything is stopped, so one that was cut off is finished at the next start. It also goes on when the client closes the connection.
+`PATCH` also moves a session to the archive and back. That changes nothing else about it.
+
+### Deletion
+
+`DELETE /api/v1/sessions/{sessionId}` answers `202` once the deletion is stored. Before that, Git only looks for [what would be lost](worktrees.md#deletion). A job does the rest: it stops the agent, deletes the sandbox, the worktree, and [attached files](../agents/attachments.md), and then the session. The branch and the CLI's record of the conversation stay.
+
+Until the end, the session is in the list with its name taken, and `deletion` says how far it is:
+
+| `state` | When | Goes on |
+| --- | --- | --- |
+| `working` | A step runs, or one of the first two failures is tried again after 5 and 30 seconds | By itself |
+| `waiting` | Docker or the VMs do not answer | When they answer, or after 5 minutes |
+| `needs_you` | `problem` says why: changes that nobody was told of, a repository that is not at its place, or a third failure | When somebody decides. Except for changes, also every 5 minutes |
+
+- For `remove`, everything is stopped first, and Git looks once more. Up to there, nothing is deleted. While `canCancel` is true, `POST .../deletion/cancel` makes it an ordinary session again. Its sandbox stays stopped, and messages that wait are held.
+- Another `DELETE` tries again at once. It can go from `remove` to `discard` or `keep`, and from `discard` to `keep`, but never back. While a step runs, it changes nothing, and `keep` is refused with [worktree-in-use](../api/problems.md#worktree-in-use), as the folder may go in that moment.
+- When it stopped because of changes, `discard` counts them again. If there are others by now, it is refused with [worktree-has-changes](../api/problems.md#worktree-has-changes), and `problem` has the new ones.
+- Everything else that would change the session is refused with [session-deleting](../api/problems.md#session-deleting).
+- Each step can be repeated, and the next start goes on with a deletion that was cut off. Quitting does not ask because of one.
+
+In the UI, the next session opens at once, and the row says "Deleting" until it disappears. Opening it shows what is wrong, with the ways out, in place of the chat. An archived session has no row unless something is wrong.
 
 ## In the navbar
 
-The navbar groups sessions by project, and leaves out projects without any. It shows the 8 sessions in which something happened last, and any that wait for the person or run. Opening a session does not count. Search finds the others.
+The navbar groups sessions by project, and leaves out projects without any. It shows the 8 sessions in which something happened last, and any that wait for the person, run, or are being [deleted](#deletion). Opening a session does not count. Search finds the others.
 
 ## Verification
 
 - `backend/internal/domain/project/project_test.go` covers the rules, and `backend/internal/adapters/git/inspector_test.go` what a real Git says about each kind of folder.
-- `backend/internal/domain/session/` has tests for names, changes, and deletions that were cut off.
+- `backend/internal/domain/session/` has tests for names, changes, and each step of a deletion: failed, cut off, and tried again.
 - `backend/tests/api/projects_test.go` covers opening, refusing, and a restart with the real API.
+- `backend/tests/api/deletions_test.go` covers deletions with the real API: events, a crash, a missing repository, and a late change. `frontend/e2e/deletions.spec.ts` covers the row and the page.
 - `frontend/e2e/projects.spec.ts` covers the whole way from an empty app to a chat, with a [fake agent](../../guides/testing.md#end-to-end-tests).
 - Not automated: the system's folder picker itself. `frontend/e2e/shell.ts` answers in its place.
 - A project whose folder is moved or deleted later is a [condition](worktrees.md#conditions) of its sessions' worktrees.

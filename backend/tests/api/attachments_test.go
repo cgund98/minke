@@ -112,13 +112,14 @@ func TestSendsAttachments(t *testing.T) {
 	requireProblem(t, res, http.StatusNotFound, problems.TypeAttachmentNotFound)
 	assert.NotContains(t, s.log(t), "private.csv", "the log does not say what people attach")
 
-	require.Equal(t, http.StatusNoContent, s.do(t, http.MethodDelete, session+"?worktree=discard", nil, nil).status)
+	require.Equal(t, http.StatusAccepted, s.do(t, http.MethodDelete, session+"?worktree=discard", nil, nil).status)
 	sessionFolder := filepath.Join(appPath, "sessions/s1")
 	require.Eventually(t, func() bool {
 		_, sentErr := os.Stat(filepath.Join(sessionFolder, "attachments"))
 		_, unsentErr := os.Stat(filepath.Join(sessionFolder, "uploads"))
 		return os.IsNotExist(sentErr) && os.IsNotExist(unsentErr)
 	}, 10*time.Second, 20*time.Millisecond)
+	s.untilGone(t)
 	requireProblem(t, s.attach(t, session, uuid.NewString(), "x", strings.NewReader("x")), http.StatusNotFound, problems.TypeSessionNotFound)
 }
 

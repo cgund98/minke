@@ -28,6 +28,9 @@ interface Chat extends LiveList<Schemas['ChatRow']> {
   older?: string
 }
 
+/** What becomes of the worktree of a session that is deleted. */
+type Removal = 'remove' | 'discard' | 'keep'
+
 /** What a session needs of the workspace. */
 interface Host {
   readonly client: ApiClient
@@ -145,6 +148,7 @@ export class LiveSession implements Session {
   readonly project = $derived.by(() => this.#host.projectName(this.info.projectId))
   readonly name = $derived(this.info.name)
   readonly archived = $derived(this.info.archived)
+  readonly deletion = $derived(this.info.deletion)
   readonly updatedAt = $derived(Date.parse(this.summary?.since ?? this.info.createdAt))
 
   readonly working = $derived(['working', 'setting_up'].includes(this.summary?.status ?? ''))
@@ -512,16 +516,17 @@ export class LiveSession implements Session {
   }
 
   /**
-   * Deletes the session and its worktree. If that would lose more than `atRisk` has said, nothing
-   * is deleted, and `losses` says how much it is.
+   * Begins to delete the session and its worktree. If that would lose more than `atRisk` has said,
+   * nothing is deleted, and `losses` says how much it is. Events tell the rest.
    */
-  async remove(): Promise<boolean> {
+  async remove(signal?: AbortSignal): Promise<boolean> {
     this.problem = ''
     const told = this.atRisk
     this.losses = undefined
     // Minke does not touch a folder that is not its own, or that it cannot reach.
     const leaves = ['unrecognized', 'project_missing'].includes(this.worktree.condition)
-    const { problem = '', kind, errors } = await this.#delete(leaves ? 'keep' : 'remove')
+    const { problem = '', kind, errors } = await this.#delete(leaves ? 'keep' : 'remove', signal)
+    if (signal?.aborted) return false
     this.problem = problem
     if (kind === 'worktree-has-changes') {
       const count = (what: string) =>
@@ -532,15 +537,41 @@ export class LiveSession implements Session {
         this.losses = losses
         return false
       }
-      this.problem = (await this.#delete('discard')).problem ?? ''
+      const { problem = '' } = await this.#delete('discard', signal)
+      if (signal?.aborted) return false
+      this.problem = problem
     }
+    // An event may have said more already.
+    if (!this.problem && !this.deletion) this.setDeletion({ state: 'working', canCancel: false })
     return !this.problem
   }
 
-  #delete(worktree: 'remove' | 'discard' | 'keep') {
+  setDeletion(deletion?: Schemas['Deletion']): void {
+    this.info = { ...this.info, deletion }
+  }
+
+  /** Tries again to delete the session, or says what is to become of its worktree now. */
+  async goOnDeleting(worktree: Removal): Promise<void> {
+    this.problem = ''
+    const { problem = '', kind } = await this.#delete(worktree)
+    // With more changes than the page has named, nothing is deleted. An event brings the new ones.
+    if (kind !== 'worktree-has-changes') this.problem = problem
+  }
+
+  /** Makes a session that is being deleted an ordinary one again, if that is still possible. */
+  keep(): Promise<boolean> {
+    return this.#do(
+      this.#host.client.POST('/api/v1/sessions/{sessionId}/deletion/cancel', {
+        params: this.#params()
+      })
+    )
+  }
+
+  #delete(worktree: Removal, signal?: AbortSignal) {
     return answerOf(
       this.#host.client.DELETE('/api/v1/sessions/{sessionId}', {
-        params: { ...this.#params(), query: { worktree } }
+        params: { ...this.#params(), query: { worktree } },
+        signal
       })
     )
   }

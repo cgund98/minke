@@ -162,7 +162,7 @@ test('deletes nothing that the person was not told of', async () => {
     if (method !== 'DELETE') return undefined
     const { search } = new URL(url)
     queries.push(search)
-    if (search === '?worktree=discard') return new Response(null, { status: 204 })
+    if (search === '?worktree=discard') return new Response(null, { status: 202 })
     const errors = [
       { location: 'files', value: 2 },
       { location: 'commits', value: 1 }
@@ -177,7 +177,80 @@ test('deletes nothing that the person was not told of', async () => {
 
   expect(await workspace.remove(known)).toBe(true)
   expect(queries).toEqual(['?worktree=remove', '?worktree=remove', '?worktree=discard'])
-  expect(workspace.find('s1')).toBeUndefined()
+  // Only the list of the API says that it is gone.
+  expect(workspace.find('s1')).toBe(known)
+  expect(workspace.status(known).text).toBe('Deleting')
+
+  api.sessions = []
+  api.send('minke.overview.v1.changed', {
+    listId: 'o',
+    previousRevision: 1,
+    revision: 2,
+    removed: ['s1']
+  })
+  await vi.waitUntil(() => !workspace.find('s1'))
+})
+
+const deletionEvent = (deletion?: Schemas['Deletion']) =>
+  api.send('minke.deletion.v1.changed', { deletion }, 's1')
+const asks: Schemas['Deletion'] = {
+  state: 'needs_you',
+  canCancel: true,
+  problem: { kind: 'changes', message: 'Changes.', files: 1 }
+}
+
+test('an event that is faster than the answer to the deletion is not lost', async () => {
+  const known = workspace.find('s1')!
+  known.draft.text = 'Half a thought'
+  api.answer = ({ method }) =>
+    method === 'DELETE' ? new Response(null, { status: 202 }) : undefined
+  api.before = async (request) => {
+    if (!request.startsWith('DELETE')) return
+    deletionEvent(asks)
+    await vi.waitUntil(() => known.deletion)
+  }
+  expect(await workspace.remove(known)).toBe(true)
+  expect(known.deletion).toEqual(asks)
+
+  deletionEvent() // Canceled, perhaps in another window.
+  await vi.waitUntil(() => !known.deletion)
+  expect(workspace.find('s1')).toBe(known)
+  expect(known.draft.text).toBe('Half a thought')
+})
+
+test('a deletion that was given up says nothing', async () => {
+  const known = workspace.find('s1')!
+  const given = new AbortController()
+  api.before = (request) => {
+    if (request.startsWith('DELETE')) given.abort()
+  }
+  expect(await workspace.remove(known, given.signal)).toBe(false)
+  expect(known.problem).toBe('')
+  expect(known.deletion).toBeUndefined()
+})
+
+test('a session that is being deleted is listed, but not gone to', async () => {
+  api.sessions = [
+    { ...session('s1'), deletion: { state: 'working', canCancel: false } },
+    { ...session('old'), archived: true, deletion: { state: 'working', canCancel: false } },
+    { ...session('stuck'), archived: true, deletion: asks },
+    session('s2')
+  ]
+  api.overview = {
+    listId: 'o',
+    revision: 2,
+    rows: api.sessions.map(({ id }) => row(id, 'idle', 2))
+  }
+  api.send('minke.events.v1.missed', {})
+  await vi.waitUntil(() => workspace.find('s2'))
+
+  const ids = (sessions: { id: string }[]) => sessions.map(({ id }) => id).sort()
+  expect(ids(workspace.recent())).toEqual(['s2'])
+  expect(ids(workspace.listed('app').shown)).toEqual(['s1', 's2', 'stuck'])
+  expect(workspace.after(workspace.find('s2')!)).toBeUndefined()
+  expect(workspace.after(workspace.find('s1')!)?.id).toBe('s2')
+  const found = await workspace.search('s', '', new AbortController().signal)
+  expect(ids(found.map((one) => one.session))).toEqual(['s2', 'stuck'])
 })
 
 test('a message that could not be sent is back in the box, and keeps its ID', async () => {

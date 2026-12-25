@@ -243,6 +243,8 @@ export interface Session {
   readonly updatedAt: number
   /** What is in its message box. */
   readonly draft: Draft
+  /** How far its deletion is. Missing for every other session. */
+  readonly deletion?: Schemas['Deletion']
 }
 
 /** A session with everything that the API does not have yet. Its ID is `project/worktree`. */

@@ -34,6 +34,8 @@ type Worktree struct {
 	Branch     string // As it was created. The person may check out another one.
 	BaseBranch string
 	BaseCommit string
+	// Deleting means that its session is being deleted.
+	Deleting bool
 	// Restored is set until the agent was told that the worktree is not what it was.
 	Restored bool
 }
@@ -47,6 +49,12 @@ func FolderOf(repository, name string) string {
 	return filepath.Join(repository, foldersPath, name)
 }
 
+// AsideFolder is where the folder goes to be deleted. No branch and so no session can have
+// this name, and whatever is there is Minke's.
+func (w Worktree) AsideFolder() string {
+	return filepath.Join(filepath.Dir(w.Folder), "..deleting-"+w.SessionID)
+}
+
 // Errors of the Service.
 var (
 	ErrNotFound     = errors.New("no such worktree")
@@ -54,6 +62,7 @@ var (
 	ErrBranchExists = errors.New("a branch with this name exists")
 	ErrNoBaseBranch = errors.New("the source branch does not exist, or has no commit")
 	ErrClosing      = errors.New("minke is stopping")
+	ErrDeleting     = errors.New("the session is being deleted")
 	// ErrInUse means that the agent or a Git step works in the worktree.
 	ErrInUse = errors.New("the agent or Git is still working in the worktree")
 )
@@ -102,13 +111,20 @@ func (e *LossesError) Error() string {
 	return "the worktree has changes that would be lost"
 }
 
+// LeftoverError says that a worktree is gone, except for some of its files.
+type LeftoverError struct {
+	Folder string // Where they are.
+	Err    error
+}
+
+func (e *LeftoverError) Error() string { return "some files could not be deleted: " + e.Err.Error() }
+
+func (e *LeftoverError) Unwrap() error { return e.Err }
+
 // Losses are what only the worktree holds.
 type Losses struct {
 	Files   int // Uncommitted or untracked. Ignored files do not count.
 	Commits int // That no branch holds.
-	// OnlyDeletions means that every one of Files was deleted, so that nothing more can
-	// be lost. A removal that was cut off leaves this.
-	OnlyDeletions bool
 }
 
 // Any says whether anything would be lost.

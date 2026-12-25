@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import Button from '../../components/ui/Button.svelte'
   import Dot from '../../components/ui/Dot.svelte'
   import Icon from '../../components/ui/Icon.svelte'
@@ -10,9 +11,13 @@
     /** What the one button says. */
     label?: string
     onsolve?: () => void
+    /** Below the text. */
+    children?: Snippet
+    /** In place of the one button. */
+    buttons?: Snippet
   }
 
-  let { title, text, output, retry, label, onsolve }: Props = $props()
+  let { title, text, output, retry, label, onsolve, children, buttons }: Props = $props()
 
   let details = $state(false)
   let copied = $state(false)
@@ -38,6 +43,7 @@
         <Countdown until={retry.at} />, attempt {retry.attempt} of {retry.maxAttempts}
       </p>
     {/if}
+    {@render children?.()}
     {#if details}
       <div class="output" {id}>
         <!-- It takes focus so that the keyboard can scroll it. -->
@@ -48,8 +54,9 @@
         </span>
       </div>
     {/if}
-    {#if (label && onsolve) || output}
+    {#if (label && onsolve) || buttons || output}
       <div class="actions">
+        {@render buttons?.()}
         {#if label && onsolve}<Button size="compact" onclick={onsolve}>{label}</Button>{/if}
         {#if output}
           <Button

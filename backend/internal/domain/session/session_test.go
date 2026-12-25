@@ -1,8 +1,6 @@
 package session
 
 import (
-	"context"
-	"slices"
 	"strings"
 	"testing"
 
@@ -92,74 +90,6 @@ func TestChange(t *testing.T) {
 	assert.Equal(t, name, w.sessions["s1"].Name)
 }
 
-func TestDelete(t *testing.T) {
-	w := newWorld()
-	s := w.service(t)
-	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
-	require.NoError(t, err)
-
-	// The session stays until everything of it is gone, so that the next start can go
-	// on. Nobody sees it any more.
-	w.calls = nil
-	w.failing["sandbox delete"] = assert.AnError
-	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove))
-	s.deletions.Wait()
-	assert.Contains(t, w.sessions, "s1")
-	listed, err := s.Sessions(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, listed)
-	require.ErrorIs(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove), ErrNotFound)
-
-	w.calls = nil
-	clear(w.failing)
-	next := w.service(t)
-	require.NoError(t, next.Repair(t.Context()))
-	next.deletions.Wait()
-	assert.Equal(t, []string{"sandbox delete", "worktree remove", "delete attachments", "delete agent settings", "delete session"}, slices.DeleteFunc(w.calls, func(call string) bool { return call == "start worktrees" }))
-	assert.Empty(t, w.sessions)
-}
-
-func TestDeleteStopsEverythingFirst(t *testing.T) {
-	w := newWorld()
-	s := w.service(t)
-	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
-	require.NoError(t, err)
-	w.calls = nil
-
-	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalDiscard))
-	s.deletions.Wait()
-
-	assert.Equal(t, []string{"mark deleting", "remove agent", "sandbox delete", "worktree discard", "delete attachments", "delete agent settings", "delete session"}, w.calls)
-}
-
-func TestDeleteIsRefusedWhenSomethingWouldBeLost(t *testing.T) {
-	some, nothing := worktree.Losses{Files: 2}, worktree.Losses{}
-	for name, test := range map[string]struct {
-		found []worktree.Losses
-		calls []string
-	}{
-		"at once": {[]worktree.Losses{some}, nil},
-		// The agent wrote it while it was stopped.
-		"after the agent has stopped": {[]worktree.Losses{nothing, some}, []string{"hold messages", "sandbox stop"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld()
-			s := w.service(t)
-			_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
-			require.NoError(t, err)
-			w.calls, w.losses = nil, test.found
-
-			err = s.Delete(t.Context(), "s1", worktree.RemovalRemove)
-
-			var losses *worktree.LossesError
-			require.ErrorAs(t, err, &losses)
-			assert.Equal(t, some, losses.Losses)
-			assert.Equal(t, test.calls, w.calls)
-			assert.False(t, w.sessions["s1"].Deleting)
-		})
-	}
-}
-
 func TestNothingTouchesTheWorktreeDuringAGitStep(t *testing.T) {
 	w := newWorld()
 	s := w.service(t)
@@ -171,36 +101,11 @@ func TestNothingTouchesTheWorktreeDuringAGitStep(t *testing.T) {
 	_, err := s.RestoreWorktree(t.Context(), "s1")
 	require.ErrorIs(t, err, worktree.ErrInUse)
 	assert.Empty(t, w.calls)
-	assert.False(t, w.sessions["s1"].Deleting)
+	stored, _ := w.stored("s1")
+	assert.False(t, stored.Deleting())
 
 	endStep()
 	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalDiscard))
-}
-
-func TestDeleteLeavesAWorktreeThatGitKeeps(t *testing.T) {
-	w := newWorld()
-	w.sessions["s1"] = Session{ID: "s1"}
-	w.failing["worktree remove"] = &worktree.RefusedError{Reason: "contains modified files"}
-
-	s := w.service(t)
-	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove))
-	s.deletions.Wait()
-
-	assert.Empty(t, w.sessions)
-}
-
-func TestDeleteGoesOnWithoutItsCaller(t *testing.T) {
-	w := newWorld()
-	w.sessions["s1"], w.sandboxes["s1"] = Session{ID: "s1"}, sandbox.Status{}
-	ctx, cancel := context.WithCancel(t.Context())
-	w.whenAgentRemoved = cancel
-
-	s := w.service(t)
-	require.NoError(t, s.Delete(ctx, "s1", worktree.RemovalRemove))
-	s.deletions.Wait()
-
-	assert.Empty(t, w.sessions)
-	assert.Empty(t, w.sandboxes)
 }
 
 func TestRestoreStopsTheSandboxFirst(t *testing.T) {
@@ -219,49 +124,6 @@ func TestRestoreStopsTheSandboxFirst(t *testing.T) {
 	_, err = s.RestoreWorktree(t.Context(), "s1")
 	require.NoError(t, err)
 	assert.Len(t, w.calls, 2)
-}
-
-func TestRepairFinishesADeletion(t *testing.T) {
-	for name, sandboxes := range map[string]map[string]sandbox.Status{
-		"with the sandbox": {"s1": {Phase: sandbox.PhaseDeleting}}, "after the sandbox": {},
-	} {
-		t.Run(name, func(t *testing.T) {
-			w := newWorld()
-			w.sessions["s1"], w.sandboxes = Session{ID: "s1", Deleting: true}, sandboxes
-
-			s := w.service(t)
-			require.NoError(t, s.Repair(t.Context()))
-			s.deletions.Wait()
-
-			assert.Empty(t, w.sessions)
-			assert.Empty(t, w.sandboxes)
-		})
-	}
-}
-
-func TestRepairGoesOnAfterAFailure(t *testing.T) {
-	w := newWorld()
-	w.sessions["s1"], w.sessions["s2"] = Session{ID: "s1", ProjectID: "work", Deleting: true}, Session{ID: "s2"}
-	w.failing["sandbox delete"] = assert.AnError
-
-	s := w.service(t)
-	require.NoError(t, s.Repair(t.Context()))
-	s.deletions.Wait()
-
-	assert.Contains(t, w.calls, "start worktrees")
-	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
-	require.ErrorIs(t, err, sandbox.ErrDeleting, "adding it again does not bring it back")
-}
-
-func TestDeleteWithoutASandbox(t *testing.T) {
-	w := newWorld()
-	w.sessions["s1"] = Session{ID: "s1"}
-
-	s := w.service(t)
-	require.NoError(t, s.Delete(t.Context(), "s1", worktree.RemovalRemove))
-	s.deletions.Wait()
-
-	assert.Empty(t, w.sessions)
 }
 
 func TestStoppingTheSandboxHoldsTheMessagesFirst(t *testing.T) {

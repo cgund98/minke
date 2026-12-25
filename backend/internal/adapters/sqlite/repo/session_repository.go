@@ -24,12 +24,12 @@ func NewSessionRepository(database *sqlite.Database) SessionRepository {
 
 var _ session.Repository = SessionRepository{}
 
-const selectSessions = "SELECT sessions.id, project_id, name, archived, deleting, worktree_removal, sessions.created_at, " +
+const selectSessions = "SELECT sessions.id, project_id, name, archived, deletion_phase, worktree_removal, sessions.created_at, " +
 	worktreeColumns + " FROM sessions JOIN projects ON projects.id = project_id"
 
 func scanSession(row *sql.Rows) (s session.Session, err error) {
 	var created int64
-	err = row.Scan(append([]any{&s.ID, &s.ProjectID, &s.Name, &s.Archived, &s.Deleting, &s.Removal, &created}, worktreeTargets(&s.Worktree)...)...)
+	err = row.Scan(append([]any{&s.ID, &s.ProjectID, &s.Name, &s.Archived, &s.DeletionPhase, &s.Removal, &created}, worktreeTargets(&s.Worktree)...)...)
 	s.CreatedAt, s.Worktree.SessionID = time.UnixMilli(created).UTC(), s.ID
 	return s, err
 }
@@ -78,10 +78,29 @@ func nameTaken(err error) error {
 	return err
 }
 
-// MarkDeleting stores that a session is being deleted, and what becomes of its worktree.
-func (r SessionRepository) MarkDeleting(ctx context.Context, id string, removal worktree.Removal) error {
-	_, err := r.database.Connection(ctx).ExecContext(ctx, "UPDATE sessions SET deleting = 1, worktree_removal = ? WHERE id = ?", removal, id)
-	return err
+// StartDeletion stores that an ordinary session is being deleted, and what becomes of its
+// worktree.
+func (r SessionRepository) StartDeletion(ctx context.Context, id string, phase session.DeletionPhase, removal worktree.Removal) (bool, error) {
+	return r.changed(ctx, "UPDATE sessions SET deletion_phase = ?, worktree_removal = ? WHERE id = ? AND deletion_phase = ''", phase, removal, id)
+}
+
+// StartRemoving stores that parts of a session may be gone from now on.
+func (r SessionRepository) StartRemoving(ctx context.Context, id string, removal worktree.Removal) (bool, error) {
+	return r.changed(ctx, "UPDATE sessions SET deletion_phase = 'removing', worktree_removal = ? WHERE id = ? AND deletion_phase <> ''", removal, id)
+}
+
+// CancelDeletion makes it an ordinary session, if nothing is deleted yet.
+func (r SessionRepository) CancelDeletion(ctx context.Context, id string) (bool, error) {
+	return r.changed(ctx, "UPDATE sessions SET deletion_phase = '', worktree_removal = '' WHERE id = ? AND deletion_phase = 'stopping'", id)
+}
+
+func (r SessionRepository) changed(ctx context.Context, statement string, args ...any) (bool, error) {
+	result, err := r.database.Connection(ctx).ExecContext(ctx, statement, args...)
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	return rows > 0, err
 }
 
 // Delete deletes a session and what belongs to it.

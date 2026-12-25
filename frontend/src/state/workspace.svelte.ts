@@ -36,6 +36,12 @@ export interface Found<S extends Session = Session> {
   lines: string[]
 }
 
+const byRecency = (a: Session, b: Session) => b.updatedAt - a.updatedAt
+
+/** It is being deleted, and nothing needs to be done about that. */
+export const isLeaving = ({ deletion }: Session): boolean =>
+  !!deletion && deletion.state !== 'needs_you'
+
 /** Projects and their sessions, as every screen sees them. */
 export abstract class Workspace<S extends Session = Session> {
   /** Names of the projects, the most recently used first. No two are the same. */
@@ -90,7 +96,8 @@ export abstract class Workspace<S extends Session = Session> {
   /** These say whether it was done. */
   abstract archive(session: S): Now<boolean>
   abstract restore(session: S): Now<boolean>
-  abstract remove(session: S): Now<boolean>
+  /** Begins to delete a session. With the signal it is given up, unless it has begun. */
+  abstract remove(session: S, signal?: AbortSignal): Now<boolean>
   /** Finds sessions that have every word. Matching names come first, then the newest. */
   abstract search(text: string, project: string, signal: AbortSignal): Now<Found<S>[]>
   /** What to show of a session that was not searched for. */
@@ -117,23 +124,34 @@ export abstract class Workspace<S extends Session = Session> {
     return this.named(session.project, name, session) ? 'Already in use' : ''
   }
 
-  /** The project's sessions, the most recent first, without archived ones. */
+  /** The project's sessions, the most recent first, without those archived or being deleted. */
   recent(project?: string): S[] {
     return this.sessions
-      .filter((session) => !session.archived && (!project || session.project === project))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .filter(
+        (session) =>
+          !session.archived && !session.deletion && (!project || session.project === project)
+      )
+      .sort(byRecency)
   }
 
   /** What the navbar shows of a project, and what it leaves to search. */
   listed(project: string, current?: Session): { shown: S[]; older: S[] } {
-    const all = this.recent(project)
-    // One that waits for the person, or runs, is never hidden.
-    const isPressing = (session: S) => ['needs', 'working'].includes(this.status(session).mark!)
+    // An archived one that cannot be deleted needs a place to say so.
+    const deleted = this.sessions.filter(
+      (session) =>
+        session.deletion &&
+        session.project === project &&
+        (!session.archived || !isLeaving(session))
+    )
+    const all = [...this.recent(project), ...deleted].sort(byRecency)
+    // One that waits for the person, or runs, is never hidden. Nor is one that search leaves out.
+    const isPressing = (session: S) =>
+      !!session.deletion || ['needs', 'working'].includes(this.status(session).mark!)
     const stays = (session: S, index: number) =>
       index < NAVBAR_LIMIT || isPressing(session) || session.id === current?.id
     const shown = all.filter(stays)
     const open = current?.archived ? this.find(current.id) : undefined
-    if (open?.project === project) shown.push(open)
+    if (open?.project === project && !shown.includes(open)) shown.push(open)
     return { shown, older: all.filter((session, index) => !stays(session, index)) }
   }
 

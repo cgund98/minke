@@ -10,7 +10,7 @@
     workspace: Workspace
     session: Session
     onarchive: () => void
-    ondelete: () => Promise<void> | void
+    ondelete: (signal: AbortSignal) => Promise<void> | void
     /** More would be lost than the dialog has said, so it stays open and says it. */
     asks?: boolean
     /** The dialog is about to open. */
@@ -39,6 +39,8 @@
   let field = $state<HTMLInputElement>()
   let renaming = $state(false)
   let deleting = $state(false)
+  /** Ends the look for what would be lost, which has to come before the deletion. */
+  let checking = $state.raw<AbortController>()
   let name = $state('')
 
   /** Why the last name was refused. */
@@ -55,9 +57,20 @@
   }
 
   async function remove() {
-    await ondelete()
+    const check = new AbortController()
+    checking = check
+    await ondelete(check.signal)
+    if (check.signal.aborted) return // The person has closed the dialog.
+    checking = undefined
     // What else went wrong is in the chat.
     deleting = asks
+  }
+
+  function toggleDialog(open: boolean) {
+    deleting = open
+    if (open) return
+    checking?.abort()
+    checking = undefined
   }
 
   async function end(save: boolean, refocus: boolean) {
@@ -143,7 +156,7 @@
   <div class="end">{@render children?.()}</div>
 </header>
 
-<AlertDialog.Root bind:open={deleting}>
+<AlertDialog.Root bind:open={() => deleting, toggleDialog}>
   <AlertDialog.Portal>
     <AlertDialog.Overlay class="overlay" />
     <AlertDialog.Content class="dialog">
@@ -157,7 +170,9 @@
         </AlertDialog.Cancel>
         <AlertDialog.Action onclick={remove}>
           {#snippet child({ props })}
-            <Button {...props} kind="danger">Delete session</Button>
+            <Button {...props} kind="danger" disabled={!!checking}>
+              {checking ? 'Checking…' : 'Delete session'}
+            </Button>
           {/snippet}
         </AlertDialog.Action>
       </div>

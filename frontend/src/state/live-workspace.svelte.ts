@@ -3,6 +3,7 @@ import type { ApiClient } from '../api/client'
 import { openEvents, type ApiEvent, type Schemas } from '../api/events'
 import { answerOf } from '../api/request'
 import type { NewSession } from './draft.svelte'
+import { deletionStatus } from './deletion'
 import { applyChange, type LiveList } from './live-list'
 import { LiveSession } from './live-session.svelte'
 import { projectNames } from './project-names'
@@ -10,6 +11,7 @@ import type { RuntimeChoice } from './runtimes'
 import { liveStatus, terms, type Status } from './status'
 import type { Model, ModelChoice } from './types'
 import {
+  isLeaving,
   Workspace,
   type BranchChoice,
   type FolderAnswer,
@@ -181,6 +183,10 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       if (runtime !== session.info.runtime) session.info = { ...session.info, runtime, isolated }
       session.environment.apply(state)
     }
+    if (event.type === 'minke.deletion.v1.changed')
+      this.#sessions
+        .get(event.subject ?? '')
+        ?.setDeletion((event.data as Schemas['DeletionChangedPayload']).deletion)
     if (event.type === 'minke.code_review.v1.changed') {
       const session = this.#sessions.get(event.subject ?? '')
       if (!session) return
@@ -215,7 +221,10 @@ export class LiveWorkspace extends Workspace<LiveSession> {
   }
 
   status(session: LiveSession): Status {
-    return liveStatus(session.summary, this.issue, session.worktree, session.info.codeReview)
+    return (
+      deletionStatus(session.info) ??
+      liveStatus(session.summary, this.issue, session.worktree, session.info.codeReview)
+    )
   }
 
   /** The issue keeps this session from going on. */
@@ -381,10 +390,9 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     return !session.problem
   }
 
-  async remove(session: LiveSession): Promise<boolean> {
-    if (!(await session.remove())) return false
-    this.#sessions.delete(session.id)
-    return true
+  /** The session stays until the list does not have it any more. */
+  remove(session: LiveSession, signal?: AbortSignal): Promise<boolean> {
+    return session.remove(signal)
   }
 
   /** Goes on in spite of the issue. */
@@ -411,7 +419,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     )
     const has = (value: string) => words.every((word) => value.toLowerCase().includes(word))
     return this.sessions
-      .filter((session) => !project || session.project === project)
+      .filter((session) => !isLeaving(session) && (!project || session.project === project))
       .map((session) => ({
         session,
         lines: (data?.matches ?? [])

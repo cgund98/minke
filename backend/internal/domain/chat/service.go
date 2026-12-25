@@ -19,10 +19,17 @@ type Attachments interface {
 	Send(sessionID string, ids []string) ([]attachment.Attachment, error)
 }
 
+// Sessions is the session.Service.
+type Sessions interface {
+	// CheckExists also returns an error for a session that is being deleted.
+	CheckExists(ctx context.Context, id string) error
+}
+
 // Service is what a person can do in a session's chat: read it, write to the
 // agent, and answer it. What follows from a change is the business of the
 // session's agent.Supervisor.
 type Service struct {
+	sessions     Sessions
 	supervisors  *agent.SupervisorService
 	runtime      agent.Runtime
 	repository   Repository
@@ -37,6 +44,7 @@ type Service struct {
 
 // Options is what a Service needs.
 type Options struct {
+	Sessions     Sessions
 	Supervisors  *agent.SupervisorService
 	Runtime      agent.Runtime
 	Repository   Repository
@@ -48,7 +56,7 @@ type Options struct {
 // NewService returns a Service. It is usable once its Supervisors started.
 func NewService(opts Options) *Service {
 	return &Service{
-		supervisors: opts.Supervisors, runtime: opts.Runtime, repository: opts.Repository, attachments: opts.Attachments,
+		sessions: opts.Sessions, supervisors: opts.Supervisors, runtime: opts.Runtime, repository: opts.Repository, attachments: opts.Attachments,
 		transactions: opts.Transactions, logger: opts.Logger,
 		withdrawn: func(context.Context, string, agent.MessageID) {},
 	}
@@ -135,6 +143,9 @@ func (s *Service) Send(ctx context.Context, id string, m agent.Message) error {
 	if err := checkMessageSize(m); err != nil {
 		return err
 	}
+	if err := s.sessions.CheckExists(ctx, id); err != nil {
+		return err
+	}
 	defer s.sending.Lock(id)()
 	known := false
 	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) (err error) {
@@ -165,6 +176,9 @@ func (s *Service) Send(ctx context.Context, id string, m agent.Message) error {
 
 // Release sends every waiting message, also those that failed.
 func (s *Service) Release(ctx context.Context, id string) error {
+	if err := s.sessions.CheckExists(ctx, id); err != nil {
+		return err
+	}
 	defer s.sending.Lock(id)()
 	if err := s.supervisors.Do(ctx, id, func(*agent.Supervisor) error { return nil }); err != nil {
 		return err
@@ -180,6 +194,9 @@ func (s *Service) Release(ctx context.Context, id string) error {
 
 // Withdraw takes back a message that was not sent.
 func (s *Service) Withdraw(ctx context.Context, id string, message agent.MessageID) error {
+	if err := s.sessions.CheckExists(ctx, id); err != nil {
+		return err
+	}
 	defer s.sending.Lock(id)()
 	var withdrawn agent.WithdrawnMessage
 	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) (err error) {
@@ -202,6 +219,9 @@ func (s *Service) Withdraw(ctx context.Context, id string, message agent.Message
 
 // StopTurn ends the turn and holds waiting messages.
 func (s *Service) StopTurn(ctx context.Context, id string) error {
+	if err := s.sessions.CheckExists(ctx, id); err != nil {
+		return err
+	}
 	return s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {
 		supervisor.StopTurn(agent.HoldStopped)
 		return nil
@@ -211,6 +231,9 @@ func (s *Service) StopTurn(ctx context.Context, id string) error {
 // Answer decides who wins: it runs on the loop, so a second window gets an
 // *agent.AlreadyAnsweredError with what the first one chose.
 func (s *Service) Answer(ctx context.Context, id, requestID string, answer agent.Answer) error {
+	if err := s.sessions.CheckExists(ctx, id); err != nil {
+		return err
+	}
 	return s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {
 		return supervisor.Answer(requestID, answer)
 	})
@@ -219,6 +242,9 @@ func (s *Service) Answer(ctx context.Context, id, requestID string, answer agent
 // SetModelAndEffort applies from the next message on. A nil field stays as it is. An effort
 // that the model does not know is left to the model.
 func (s *Service) SetModelAndEffort(ctx context.Context, id string, model, effort *string) error {
+	if err := s.sessions.CheckExists(ctx, id); err != nil {
+		return err
+	}
 	defer s.sending.Lock(id)()
 	var chosen agent.ModelAndEffort
 	err := s.supervisors.Do(ctx, id, func(supervisor *agent.Supervisor) error {

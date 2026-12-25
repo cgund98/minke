@@ -25,11 +25,14 @@ type world struct {
 	// calls are what changed something, in order.
 	calls []string
 	// blocked keeps Create and AddFromBranch from returning until they are given up.
-	blocked bool
-	fail    error
-	losses  Losses
-	running bool // The sandbox.
-	stuck   bool // It cannot be stopped.
+	blocked  bool
+	fail     error
+	losses   Losses
+	setAside Losses // In a ref.
+	running  bool   // The sandbox.
+	stuck    bool   // It cannot be stopped.
+	// occupied is a path at which there is something.
+	occupied string
 }
 
 func newWorld(w Worktree) *world {
@@ -118,7 +121,9 @@ func (w *world) Branches(context.Context, string) (names []string, byDefault str
 }
 func (w *world) PrepareFolders(context.Context, string) error { return nil }
 func (w *world) KeepIgnored(string) error                     { return nil }
-func (w *world) Occupied(path string) bool                    { return path == "/work/.minke/worktrees/occupied" }
+func (w *world) Occupied(path string) bool {
+	return path == "/work/.minke/worktrees/occupied" || path == w.occupied
+}
 
 func (w *world) make(ctx context.Context, name string) (string, error) {
 	err := w.call(name)
@@ -163,11 +168,15 @@ func (w *world) Inspect(context.Context, Worktree) (Facts, error) {
 	return w.facts, nil
 }
 
+func (w *world) CountSetAside(context.Context, Worktree) (Losses, error) { return w.setAside, nil }
+
 func (w *world) CountLosses(context.Context, Worktree) (Losses, error) { return w.losses, nil }
 
 func (w *world) Remove(_ context.Context, _ Worktree, force bool) error {
 	return w.call(map[bool]string{false: "remove", true: "remove by force"}[force])
 }
+
+func (w *world) LeaveAside(context.Context, Worktree) error { return w.call("leave aside") }
 
 func (w *world) stopSandbox(context.Context, string) error {
 	w.mu.Lock()
@@ -418,10 +427,9 @@ func TestRemove(t *testing.T) {
 		"clean":              {readyFacts, StateCreated, Losses{}, RemovalRemove, false, []string{"remove"}},
 		"with changes":       {readyFacts, StateCreated, some, RemovalRemove, true, []string{"remove"}},
 		"discarded":          {readyFacts, StateCreated, some, RemovalDiscard, false, []string{"remove by force"}},
-		"half removed":       {readyFacts, StateCreated, Losses{Files: 1, OnlyDeletions: true}, RemovalRemove, true, []string{"remove by force"}},
-		"kept":               {readyFacts, StateCreated, some, RemovalKeep, false, nil},
-		"deleted":            {deletedFacts, StateCreated, Losses{}, RemovalRemove, false, []string{"remove by force"}},
-		"deleted and pruned": {pruned, StateCreated, Losses{}, RemovalRemove, false, nil},
+		"kept":               {readyFacts, StateCreated, some, RemovalKeep, false, []string{"leave aside"}},
+		"deleted":            {deletedFacts, StateCreated, some, RemovalRemove, false, []string{"remove"}},
+		"deleted and pruned": {pruned, StateCreated, some, RemovalRemove, false, []string{"remove"}},
 		"not Minke's":        {unrecognized, StateCreated, some, RemovalDiscard, false, nil},
 		"never created":      {deletedFacts, StateCreating, Losses{}, RemovalRemove, false, []string{"create", "remove by force"}},
 	} {
@@ -440,6 +448,43 @@ func TestRemove(t *testing.T) {
 			})
 		})
 	}
+	t.Run("without its project", func(t *testing.T) {
+		for _, state := range []State{StateCreated, StateCreating} {
+			w := newWorld(Worktree{State: state, Failure: "no"})
+			w.facts = Facts{}
+			s := NewService(w, w, events.NewBus(), slog.New(slog.DiscardHandler))
+			var condition *ConditionError
+			require.ErrorAs(t, s.Remove(t.Context(), w.row(), RemovalDiscard), &condition)
+			assert.Equal(t, ConditionProjectMissing, condition.Status.Condition)
+			require.NoError(t, s.Remove(t.Context(), w.row(), RemovalKeep))
+			assert.Empty(t, w.calls)
+		}
+	})
+	t.Run("another folder came after it was moved aside", func(t *testing.T) {
+		w := newWorld(Worktree{State: StateCreated})
+		w.facts, w.occupied = unrecognized, w.row().AsideFolder()
+		s := NewService(w, w, events.NewBus(), slog.New(slog.DiscardHandler))
+		require.NoError(t, s.Remove(t.Context(), w.row(), RemovalRemove))
+		assert.Equal(t, []string{"remove"}, w.calls)
+	})
+	t.Run("changes that were set aside outlive the folder", func(t *testing.T) {
+		for _, facts := range []Facts{deletedFacts, pruned} {
+			w := newWorld(Worktree{State: StateCreated})
+			w.facts, w.setAside = facts, some
+			s := NewService(w, w, events.NewBus(), slog.New(slog.DiscardHandler))
+			var losses *LossesError
+			require.ErrorAs(t, s.CheckRemoval(t.Context(), w.row(), RemovalRemove), &losses)
+			assert.Equal(t, some, losses.Losses)
+			require.ErrorAs(t, s.Remove(t.Context(), w.row(), RemovalRemove), &losses)
+			assert.Empty(t, w.calls)
+
+			w.occupied = w.row().AsideFolder() // They were checked before it was moved.
+			require.NoError(t, s.Remove(t.Context(), w.row(), RemovalRemove))
+			w.occupied = ""
+			require.NoError(t, s.Remove(t.Context(), w.row(), RemovalDiscard))
+			assert.Equal(t, []string{"remove", "remove by force"}, w.calls)
+		}
+	})
 	t.Run("disconnected", func(t *testing.T) {
 		w := newWorld(Worktree{State: StateCreated})
 		w.facts = disconnected

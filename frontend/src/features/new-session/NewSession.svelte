@@ -202,7 +202,8 @@
     />
     <p class={{ bad }} id="name-hint" aria-live="polite">
       {#if same}
-        {same.name} already exists in {project}.
+        {same.name}
+        {same.deletion ? 'is still being deleted' : `already exists in ${project}`}.
         <button type="button" onclick={() => onopen(same)}>Open it</button>
       {:else if bad}{problem}
       {:else if project}

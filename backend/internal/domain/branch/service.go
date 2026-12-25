@@ -315,7 +315,7 @@ func (s *Service) Refresh(sessionID string) {
 func (s *Service) refresh(sessionID string) {
 	_, err := s.Get(s.ctx, sessionID)
 	var condition *worktree.ConditionError
-	if err != nil && s.ctx.Err() == nil && !errors.As(err, &condition) && !errors.Is(err, worktree.ErrNotFound) {
+	if err != nil && s.ctx.Err() == nil && !errors.As(err, &condition) && !errors.Is(err, worktree.ErrNotFound) && !errors.Is(err, worktree.ErrDeleting) {
 		s.logger.Warn("could not read a branch", "session", sessionID, "error", err)
 	}
 }
@@ -426,6 +426,9 @@ func (s *Service) Do(ctx context.Context, sessionID string, steps Steps) (State,
 func (s *Service) change(ctx context.Context, sessionID string, check func(State) error, work func(context.Context, worktree.Worktree, State) error) (State, error) {
 	end, ok := s.turns.TakeForGit(sessionID)
 	if !ok {
+		if _, err := s.ready(ctx, sessionID); errors.Is(err, worktree.ErrDeleting) {
+			return State{}, err
+		}
 		return State{}, worktree.ErrInUse
 	}
 	// Only now, because deleting and restoring wait for this turn.

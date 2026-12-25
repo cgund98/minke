@@ -4,7 +4,7 @@
   import Icon from '../../components/ui/Icon.svelte'
   import { age, terms } from '../../state/status'
   import type { Session } from '../../state/types'
-  import { NAVBAR_LIMIT, type Found, type Workspace } from '../../state/workspace.svelte'
+  import { isLeaving, NAVBAR_LIMIT, type Found, type Workspace } from '../../state/workspace.svelte'
   import { excerpt, highlight } from './highlight'
 
   interface Props {
@@ -44,7 +44,9 @@
       const recent = workspace.recent().filter((session) => session.id !== current?.id)
       return [{ heading: 'Recent', items: listed(recent.slice(0, NAVBAR_LIMIT)) }]
     }
-    const archived = workspace.sessions.filter((s) => s.archived && s.project === project)
+    const archived = workspace.sessions.filter(
+      (s) => s.archived && s.project === project && !isLeaving(s)
+    )
     return [
       { heading: 'Older', items: listed(workspace.listed(project, current).older) },
       { heading: 'Archived', items: listed(archived) }

@@ -78,6 +78,7 @@ Regions are told apart by a small step in background and a 1px line. Only things
 | Needs the person | A still amber dot, a bold name, and an amber line that says why | An approval turns the strip amber |
 | Working, setting up | A pulsing neutral dot | The same dot, the time so far, and Stop |
 | Merged | A check | Archive |
+| Being deleted | A pulsing neutral dot, "Deleting". An amber dot, "Not deleted yet", when it needs the person | No chat and no strip: a page says how far it is, or what is wrong |
 | A paused rebase | An amber dot, "Rebase paused" | How many files conflict, with Ask Claude to resolve, or Continue rebase |
 | New feedback | An amber dot, and how much there is | The same, with View feedback |
 | Stopped | No mark | The state in words, with the next step if there is one |
@@ -106,7 +107,9 @@ An error of one session is in its chat. An error that concerns every session is 
 - One cause makes one popup, however many sessions it stops. Each of their chats has a gray line. If the popup is closed, its button moves into those chats.
 - A message sent meanwhile waits, and says so.
 
-The words are in `frontend/src/state/session-error.ts`.
+A [deletion](../projects/projects.md#deletion) that needs the person has the same entry on a page of its own, with a button for each way out. The first one is filled, and **Delete anyway** has the look of a button that destroys something.
+
+The words are in `frontend/src/state/session-error.ts`, and in `deletion.ts` beside it.
 
 ## Parts
 

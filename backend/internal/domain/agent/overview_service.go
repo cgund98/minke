@@ -113,6 +113,20 @@ func (s *OverviewService) addSummary(summary SessionSummary) {
 	s.publishLocked()
 }
 
+// endSummary says that nothing runs or waits in a session any more.
+func (s *OverviewService) endSummary(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	before, known := s.summaries[id]
+	ended := SessionSummary{ID: id, Status: StatusStopped, Since: before.Since}
+	if !known || before == ended {
+		return
+	}
+	ended.Since = wallClock()
+	s.summaries[id] = ended
+	s.publishLocked()
+}
+
 func (s *OverviewService) removeSummary(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

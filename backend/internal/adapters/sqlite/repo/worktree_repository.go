@@ -19,14 +19,14 @@ func NewWorktreeRepository(database *sqlite.Database) WorktreeRepository {
 var _ worktree.Repository = WorktreeRepository{}
 
 const worktreeColumns = `folder, worktree_folder, registration_folder, worktree_state, worktree_failure,
-	worktree_restored, branch, base_branch, base_commit`
+	worktree_restored, branch, base_branch, base_commit, deletion_phase <> ''`
 
 const selectWorktrees = "SELECT sessions.id, " + worktreeColumns + " FROM sessions JOIN projects ON projects.id = project_id"
 
 // worktreeTargets are where a row's worktreeColumns go.
 func worktreeTargets(w *worktree.Worktree) []any {
 	return []any{
-		&w.Repository, &w.Folder, &w.Registration, &w.State, &w.Failure, &w.Restored, &w.Branch, &w.BaseBranch, &w.BaseCommit,
+		&w.Repository, &w.Folder, &w.Registration, &w.State, &w.Failure, &w.Restored, &w.Branch, &w.BaseBranch, &w.BaseCommit, &w.Deleting,
 	}
 }
 
@@ -43,7 +43,7 @@ func (r WorktreeRepository) GetByID(ctx context.Context, sessionID string) (work
 // List returns the worktrees to look after.
 func (r WorktreeRepository) List(ctx context.Context) ([]worktree.Worktree, error) {
 	return query(ctx, r.database, scanWorktree, selectWorktrees+`
-		WHERE worktree_state <> 'none' AND NOT archived AND NOT deleting ORDER BY sessions.created_at, sessions.id`)
+		WHERE worktree_state <> 'none' AND NOT archived AND deletion_phase = '' ORDER BY sessions.created_at, sessions.id`)
 }
 
 // UpdateState stores what a job has done.

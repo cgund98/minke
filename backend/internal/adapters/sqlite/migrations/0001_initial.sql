@@ -26,9 +26,10 @@ CREATE TABLE sessions (
   name       TEXT NOT NULL COLLATE NOCASE,
   archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
   created_at INTEGER NOT NULL,
-  -- Set before anything of the session is deleted, so that a crash cannot bring half
-  -- of it back: the next start finishes the deletion.
-  deleting   INTEGER NOT NULL DEFAULT 0 CHECK (deleting IN (0, 1)),
+  -- Set while the session is being deleted, so that a crash cannot bring half of it back:
+  -- the next start goes on. In 'stopping' nothing is gone yet. 'removing' is set before
+  -- anything is.
+  deletion_phase TEXT NOT NULL DEFAULT '' CHECK (deletion_phase IN ('', 'stopping', 'removing')),
 
   worktree_state      TEXT NOT NULL
     CHECK (worktree_state IN ('creating', 'created', 'restoring')),
@@ -39,7 +40,7 @@ CREATE TABLE sessions (
   worktree_failure    TEXT NOT NULL DEFAULT '',
   -- The agent has not been told yet that the worktree was restored.
   worktree_restored   INTEGER NOT NULL DEFAULT 0 CHECK (worktree_restored IN (0, 1)),
-  -- What to do with the worktree, once deleting is set.
+  -- What to do with the worktree, once deletion_phase is set.
   worktree_removal    TEXT NOT NULL DEFAULT ''
     CHECK (worktree_removal IN ('', 'remove', 'discard', 'keep')),
 

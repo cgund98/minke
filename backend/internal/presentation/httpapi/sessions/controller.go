@@ -37,8 +37,12 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 	huma.Register(api, operation("list-sessions", http.MethodGet, "", "List the sessions"), c.List)
 	huma.Register(api, operation("add-session", http.MethodPut, "/{sessionId}", "Add a session to a project"), c.Put)
 	huma.Register(api, operation("change-session", http.MethodPatch, "/{sessionId}", "Rename a session, or move it to or from the archive"), c.Patch)
-	huma.Register(api, operation("delete-session", http.MethodDelete, "/{sessionId}",
-		"Stop and forget a session. Its branch and the agent's own files stay"), c.Delete)
+	deleting := operation("delete-session", http.MethodDelete, "/{sessionId}",
+		"Begin to delete a session, or go on with it. Its branch and the agent's own files stay")
+	deleting.DefaultStatus = http.StatusAccepted
+	huma.Register(api, deleting, c.Delete)
+	huma.Register(api, operation("cancel-deletion", http.MethodPost, "/{sessionId}/deletion/cancel",
+		"Keep a session after all, if nothing of it is deleted yet"), c.CancelDeletion)
 	huma.Register(api, operation("restore-worktree", http.MethodPost, "/{sessionId}/worktree/restore",
 		"Look at a worktree again, and bring it back if it was deleted. Overwrites nothing"), c.Restore)
 	huma.Register(api, operation("get-sandbox", http.MethodGet, "/{sessionId}/sandbox", "Get the state of a sandbox"), c.Sandbox)
@@ -87,6 +91,11 @@ func (c *Controller) Patch(ctx context.Context, in *apiv1.PatchInput) (*apiv1.Se
 // Delete handles DELETE /api/v1/sessions/{sessionId}.
 func (c *Controller) Delete(ctx context.Context, in *apiv1.DeleteInput) (*struct{}, error) {
 	return nil, problems.From(ctx, c.sessions.Delete(ctx, in.SessionID, worktree.Removal(in.Worktree)))
+}
+
+// CancelDeletion handles POST /api/v1/sessions/{sessionId}/deletion/cancel.
+func (c *Controller) CancelDeletion(ctx context.Context, in *apiv1.SessionInput) (*struct{}, error) {
+	return nil, problems.From(ctx, c.sessions.CancelDeletion(ctx, in.SessionID))
 }
 
 // Restore handles POST /api/v1/sessions/{sessionId}/worktree/restore. One that could
@@ -152,7 +161,22 @@ func (c *Controller) toSession(s session.Listed) apiv1.Session {
 		Runtime:    string(s.Runtime),
 		CodeReview: ToCodeReviewSummary(c.reviews.Summary(s.ID)),
 		Terminals:  terminals,
+		Deletion:   ToDeletion(s.Deletion),
 	}
+}
+
+// ToDeletion returns the public form, or nil when there is none.
+func ToDeletion(d *session.Deletion) *apiv1.Deletion {
+	if d == nil {
+		return nil
+	}
+	deletion := &apiv1.Deletion{State: string(d.State), CanCancel: d.CanCancel}
+	if p := d.Problem; p != nil {
+		deletion.Problem = &apiv1.DeletionProblem{
+			Kind: string(p.Kind), Message: p.Message, Folder: p.Folder, Files: p.Losses.Files, Commits: p.Losses.Commits,
+		}
+	}
+	return deletion
 }
 
 // ToWorktreeStatus returns the public form of what is known about a worktree.

@@ -163,7 +163,7 @@ Every start goes through these, and the state names the one at work: the worktre
 
 If several Dockers are on this computer, Minke uses the one that has its containers. When another one answers, or Docker was reset, a session's container is out of reach, and the state says so with `elsewhere`. `rebuild` then makes a new one where Docker answers, and deleting the session works too. If the old Docker comes back, Minke removes what is left there.
 
-The folder is the session's [worktree](../projects/worktrees.md). Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session deletes its sandbox.
+The folder is the session's [worktree](../projects/worktrees.md). Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session [deletes its sandbox](../projects/projects.md#deletion). While Docker or the VMs do not answer, that waits for them.
 
 ### Another kind of sandbox
 

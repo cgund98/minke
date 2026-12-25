@@ -18,7 +18,7 @@ Everything is in one folder, the app path. The shell passes the operating system
 
 One API at a time can use a database. A second one refuses to start.
 
-The conversations of other sessions are not here, but in the CLI's own files. Caches of projects are Docker volumes with the label `dev.minke.owner`, which Minke never deletes. VMs, their images, and their disks are in `~/.minke/microsandbox/`, and a session's go with it. Nor is anything of a repository, except its path. While a rebase is paused, uncommitted changes are in the repository itself, under [`refs/minke/`](../projects/branches.md#when-commits-conflict). The [worktrees](../projects/worktrees.md) are inside the projects.
+The conversations of other sessions are not here, but in the CLI's own files. Caches of projects are Docker volumes with the label `dev.minke.owner`, which Minke never deletes. VMs, their images, and their disks are in `~/.minke/microsandbox/`, and a session's go with it. Nor is anything of a repository, except its path. While a rebase is paused, uncommitted changes are in the repository itself, under [`refs/minke/`](../projects/branches.md#when-commits-conflict). The [worktrees](../projects/worktrees.md) are inside the projects, and so are the folders of those that are [being deleted](../projects/worktrees.md#deletion).
 
 ## Database
 

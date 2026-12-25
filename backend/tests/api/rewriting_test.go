@@ -236,7 +236,7 @@ func (s *server) settled(t *testing.T) (state branches.BranchState) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		state = s.branch(t)
-		return state.Blocked == ""
+		return state.Blocked == "" && state.Busy == ""
 	}, 10*time.Second, 50*time.Millisecond)
 	return state
 }

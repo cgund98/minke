@@ -3,6 +3,9 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/exec"
@@ -10,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/cgund98/minke/backend/internal/domain/codereview"
 )
@@ -97,22 +101,82 @@ func resolveAlias(ctx context.Context, server string) string {
 	return server
 }
 
-// Template returns what the repository wants a description to look like.
+// maxTemplate is about as long as GitHub lets a description be.
+const maxTemplate = 64 << 10
+
+// Template returns what the repository wants a description to look like. An agent can write
+// to the folder, so os.Root refuses links that lead out of it. A place that cannot be read
+// is an error only if no other has a template.
 func (Host) Template(folder string) (string, error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
+	var problems []error
 	for _, place := range []string{".github", ".", "docs"} {
-		entries, err := os.ReadDir(filepath.Join(folder, place))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
+		text, found, err := templateIn(root, place)
+		if found {
+			return text, nil
 		}
 		if err != nil {
-			return "", err
-		}
-		for _, entry := range entries {
-			if strings.EqualFold(entry.Name(), "pull_request_template.md") && entry.Type().IsRegular() {
-				text, err := os.ReadFile(filepath.Join(folder, place, entry.Name())) //nolint:gosec // A file of the session's own worktree.
-				return strings.TrimSpace(string(text)), err
-			}
+			problems = append(problems, fmt.Errorf("%s: %w", place, err))
 		}
 	}
-	return "", nil
+	return "", errors.Join(problems...)
+}
+
+func templateIn(root *os.Root, place string) (text string, found bool, _ error) {
+	folder, err := openIn(root, place)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = folder.Close() }()
+	names, err := folder.Readdirnames(-1)
+	if errors.Is(err, syscall.ENOTDIR) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	for _, name := range names {
+		if strings.EqualFold(name, "pull_request_template.md") {
+			text, err := readTemplate(root, filepath.Join(place, name))
+			return text, err == nil, err
+		}
+	}
+	return "", false, nil
+}
+
+// readTemplate judges the file that it has opened, because an agent could change what is
+// at the path meanwhile.
+func readTemplate(root *os.Root, path string) (string, error) {
+	file, err := openIn(root, path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("the template is not a regular file")
+	}
+	text, err := io.ReadAll(io.LimitReader(file, maxTemplate+1))
+	if err != nil {
+		return "", err
+	}
+	if len(text) > maxTemplate {
+		return "", fmt.Errorf("the template has more than %d KB", maxTemplate>>10)
+	}
+	return strings.TrimSpace(string(text)), nil
+}
+
+func openIn(root *os.Root, path string) (*os.File, error) {
+	// Without O_NONBLOCK, opening a named pipe would wait for a writer.
+	return root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 }

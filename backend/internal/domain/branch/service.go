@@ -31,6 +31,7 @@ type Service struct {
 	git        Git
 	agent      Agent
 	sandboxes  Sandboxes
+	templates  Templates
 	turns      *worktree.Turns
 	logger     *slog.Logger
 	pushed     func(sessionID string)
@@ -66,6 +67,7 @@ type Options struct {
 	Git        Git
 	Agent      Agent
 	Sandboxes  Sandboxes
+	Templates  Templates
 	Turns      *worktree.Turns
 	Logger     *slog.Logger
 }
@@ -74,7 +76,7 @@ type Options struct {
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		repository: opts.Repository, worktrees: opts.Worktrees, git: opts.Git, agent: opts.Agent, sandboxes: opts.Sandboxes, turns: opts.Turns, logger: opts.Logger,
+		repository: opts.Repository, worktrees: opts.Worktrees, git: opts.Git, agent: opts.Agent, sandboxes: opts.Sandboxes, templates: opts.Templates, turns: opts.Turns, logger: opts.Logger,
 		ctx: ctx, cancel: cancel,
 		busy: map[string]string{}, problems: map[string]stoppedAt{}, hostSaw: map[string]string{}, pushed: func(string) {}, rebased: func(string) {}, refreshing: map[string]bool{}, bases: map[string]baseLook{},
 	}
@@ -330,6 +332,9 @@ func (s *Service) Get(ctx context.Context, sessionID string) (State, error) {
 		return state, err
 	}
 	settled, err := s.settle(ctx, sessionID)
+	if errors.Is(err, errSettled) {
+		return s.read(ctx, w)
+	}
 	if err != nil {
 		if !errors.Is(err, worktree.ErrInUse) && ctx.Err() == nil {
 			s.logger.Error("could not put changes back after a rebase", "session", sessionID, "error", err)
@@ -466,7 +471,13 @@ func (s *Service) runSteps(ctx context.Context, w worktree.Worktree, check func(
 	s.mu.Unlock()
 
 	workErr := work(ctx, w, state)
-	s.setBusy(w.SessionID, "")
+	var stopped *StoppedError
+	if errors.As(workErr, &stopped) {
+		// Until its problem is noted, or a reader would think that all is well.
+		defer s.setBusy(w.SessionID, "")
+	} else {
+		s.setBusy(w.SessionID, "")
+	}
 	if errors.Is(ctx.Err(), context.Canceled) {
 		return State{}, worktree.ErrClosing // The step stays stored, for the next start.
 	}
@@ -477,7 +488,6 @@ func (s *Service) runSteps(ctx context.Context, w worktree.Worktree, check func(
 			return State{}, err // The step stays stored, for the next start.
 		}
 	}
-	var stopped *StoppedError
 	if workErr != nil && !errors.As(workErr, &stopped) {
 		// Nobody knows how far it got, such as on a full disk.
 		if err := s.cleanUp(context.WithoutCancel(ctx), w); err != nil {
@@ -496,6 +506,7 @@ func (s *Service) runSteps(ctx context.Context, w worktree.Worktree, check func(
 		return State{}, err
 	}
 	after, err := s.read(context.WithoutCancel(ctx), w)
+	after.Busy = ""
 	if err == nil && after.Base != state.Base && after.Origin == after.Head {
 		s.rebased(w.SessionID)
 	}

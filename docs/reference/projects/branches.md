@@ -89,7 +89,7 @@ Somebody may end the rebase in a terminal. If the branch still has its old commi
 
 Each press is one call to Claude, with the model that the CLI uses by default. It is separate from the session's chat: it has no tools, saves no transcript, and loads none of the person's hooks, plugins, or `CLAUDE.md` files. It runs in the session's [sandbox](../sandboxes/sandbox.md), and starts that if it is stopped.
 
-- Claude gets the changes that the commit will hold, the messages that the new one replaces, and the subjects of up to 15 commits from before the branch, whose style it follows. It sees up to 16 KB of each file and about 100 KB of everything, and is told where something is left out.
+- Claude gets the changes that the commit will hold, the messages that the new one replaces, and the subjects of up to 15 commits from before the branch, whose style it follows. For a code review, it also gets the repository's [template](code-reviews.md#creating). It sees up to 16 KB of each file and about 100 KB of everything, and is told where something is left out.
 - The fields are locked meanwhile. **Stop writing**, a Git step, a turn of the agent, or leaving the form ends the call, and the text stays as it was.
 - When Claude is not installed, not signed in, at a limit, or silent for a minute, the answer is [agent-gave-no-answer](../api/problems.md#agent-gave-no-answer).
 

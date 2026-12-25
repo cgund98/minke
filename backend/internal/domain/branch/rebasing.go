@@ -383,14 +383,23 @@ func (s *Service) changePaused(ctx context.Context, sessionID string, expected E
 	})
 }
 
+// errSettled means that somebody else was faster to settle.
+var errSettled = errors.New("the rebase was settled already")
+
 // settle is for a paused rebase that somebody has finished or aborted in a terminal. It
 // does nothing when it does not know what became of it.
 func (s *Service) settle(ctx context.Context, sessionID string) (State, error) {
-	return s.change(ctx, sessionID, func(State) error { return nil }, func(ctx context.Context, w worktree.Worktree, state State) error {
+	return s.change(ctx, sessionID, func(state State) error {
+		if !state.isEnded {
+			return errSettled // The problem that the other one has noted has to stay.
+		}
+		return nil
+	}, func(ctx context.Context, w worktree.Worktree, state State) error {
 		stored, err := s.repository.GetByID(ctx, sessionID)
-		if err != nil || stored.Paused == nil || state.PausedAt != nil {
+		if err != nil || stored.Paused == nil {
 			return err
 		}
+		s.setBusy(sessionID, "Putting your changes back")
 		switch state.howEnded(*stored.Paused) {
 		case endedBack:
 			return s.abandon(ctx, w, *stored.Paused, false)

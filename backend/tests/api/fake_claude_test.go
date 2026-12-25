@@ -43,6 +43,7 @@ type fakeClaude struct {
 type fields = map[string]any
 
 // answerOnce is the CLI with one question on its input: the changes to describe.
+// It copies the headings of a template in its instructions.
 func answerOnce() {
 	question, err := io.ReadAll(os.Stdin)
 	if err != nil {
@@ -66,6 +67,11 @@ func answerOnce() {
 			}
 		}
 		result += "\nBecause it was missing.\n"
+		for line := range strings.Lines(os.Args[slices.Index(os.Args, "--system-prompt")+1]) {
+			if strings.HasPrefix(line, "## ") {
+				result += line
+			}
+		}
 	}
 	line, err := json.Marshal(fields{"type": "result", "result": result, "is_error": refused})
 	if err != nil {

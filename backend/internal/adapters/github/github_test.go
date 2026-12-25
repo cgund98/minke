@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -192,6 +193,62 @@ func TestFindAndTemplate(t *testing.T) {
 	text, err = h.Template(folder)
 	require.NoError(t, err)
 	assert.Equal(t, "## Why", text)
+}
+
+func TestTemplateIsFoundInOrder(t *testing.T) {
+	t.Parallel()
+	folder := t.TempDir()
+	for _, place := range []string{"docs", ".", ".github"} {
+		require.NoError(t, os.MkdirAll(filepath.Join(folder, place), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(folder, place, "Pull_Request_Template.md"), []byte(place), 0o600))
+		text, err := Host{}.Template(folder)
+		require.NoError(t, err)
+		assert.Equal(t, place, text)
+	}
+
+	require.NoError(t, os.RemoveAll(filepath.Join(folder, ".github")))
+	require.NoError(t, os.WriteFile(filepath.Join(folder, ".github"), nil, 0o600))
+	text, err := Host{}.Template(folder)
+	require.NoError(t, err)
+	assert.Equal(t, ".", text, "a file has no template in it")
+}
+
+// An agent can write to the folder, and what is read goes into its sandbox.
+func TestTemplateStaysInTheFolder(t *testing.T) {
+	t.Parallel()
+	const name = "pull_request_template.md"
+	outside := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(outside, name), []byte("secret"), 0o600))
+	for what, prepare := range map[string]func(folder string) error{
+		"a linked folder": func(folder string) error { return os.Symlink(outside, filepath.Join(folder, ".github")) },
+		"a linked file": func(folder string) error {
+			return os.Symlink(filepath.Join(outside, name), filepath.Join(folder, name))
+		},
+		"a named pipe": func(folder string) error { return syscall.Mkfifo(filepath.Join(folder, name), 0o600) },
+		"a folder":     func(folder string) error { return os.Mkdir(filepath.Join(folder, name), 0o700) },
+		"a long file": func(folder string) error {
+			return os.WriteFile(filepath.Join(folder, name), make([]byte, maxTemplate+1), 0o600)
+		},
+	} {
+		folder := t.TempDir()
+		require.NoError(t, prepare(folder), what)
+		text, err := Host{}.Template(folder)
+		require.Error(t, err, what)
+		assert.Empty(t, text, what)
+
+		require.NoError(t, os.Mkdir(filepath.Join(folder, "docs"), 0o700))
+		require.NoError(t, os.WriteFile(filepath.Join(folder, "docs", name), []byte("## Why"), 0o600))
+		text, err = Host{}.Template(folder)
+		require.NoError(t, err, what)
+		assert.Equal(t, "## Why", text, "the next place counts after "+what)
+	}
+
+	folder := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(folder, "template.md"), []byte("## Why"), 0o600))
+	require.NoError(t, os.Symlink("template.md", filepath.Join(folder, name)))
+	text, err := Host{}.Template(folder)
+	require.NoError(t, err)
+	assert.Equal(t, "## Why", text, "a link may stay inside")
 }
 
 func TestOnlyTheNewestRunOfACheckCounts(t *testing.T) {

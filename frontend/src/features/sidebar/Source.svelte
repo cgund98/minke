@@ -1,6 +1,7 @@
 <script lang="ts">
   import { SvelteSet } from 'svelte/reactivity'
   import type { Edit } from '../../state/types'
+  import { coloring } from './coloring.svelte'
   import Highlighted from './Highlighted.svelte'
   import { languageOf } from './syntax'
 
@@ -17,6 +18,11 @@
   let { lines, first, path, edits, wrap }: Props = $props()
 
   const language = $derived(languageOf(path))
+  const parts = coloring(() => ({ lines, language }))
+  /** The replaced lines of all edits, one after the other. */
+  const oldParts = coloring(() => ({ lines: edits.flatMap(({ was }) => was), language }))
+  const oldBefore = (at: number) =>
+    edits.slice(0, at).reduce((count, { was }) => count + was.length, 0)
   /** Edits whose replaced lines show. */
   const open = new SvelteSet<number>()
 
@@ -35,7 +41,7 @@
   }
 
   // Wrapped lines hang under their own indent.
-  const indent = (text: string) => `${text.search(/\S|$/) + (language === 'md' ? 0 : 2)}ch`
+  const indent = (text: string) => `${text.search(/\S|$/) + (language === 'markdown' ? 0 : 2)}ch`
 </script>
 
 <div class={['lines', { wrap }]}>
@@ -47,7 +53,9 @@
       {#each edit.was as old, row (row)}
         <div class="line was">
           <span class="number"><span class="sr">Replaced:</span>−</span>
-          <code style:--in={indent(old)}><Highlighted text={old} {language} /></code>
+          <code style:--in={indent(old)}>
+            <Highlighted tokens={oldParts(oldBefore(at) + row)} />
+          </code>
         </div>
       {/each}
     {/if}
@@ -70,7 +78,7 @@
         </span>
       {/if}
       <span class="number">{number}</span>
-      <code style:--in={indent(text)}><Highlighted {text} {language} /></code>
+      <code style:--in={indent(text)}><Highlighted tokens={parts(index)} /></code>
     </div>
   {/each}
 </div>

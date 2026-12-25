@@ -1,26 +1,28 @@
 import { expect, test } from 'vitest'
-import { highlight } from './syntax'
+import { languageNamed, languageOf } from './syntax'
 
-const looks = (text: string, language: string) =>
-  highlight(text, language).flatMap(({ text, look }) => (look ? [`${look}:${text}`] : []))
-
-test('marks keywords, strings, values, and comments', () => {
-  expect(looks('const a = "if" + 30_000 // for', 'ts')).toEqual([
-    'word:const',
-    'string:"if"',
-    'value:30_000',
-    'note:// for'
-  ])
-  expect(looks('a.type, { type: 1 }', 'ts')).toEqual(['value:1'])
+test.each([
+  ['src/a.ts', 'typescript'],
+  ['README.MD', 'markdown'],
+  ['a/Dockerfile', 'docker'],
+  ['Dockerfile.dev', 'docker'],
+  ['Makefile', 'make'],
+  ['Cargo.lock', 'toml'],
+  ['src/ts', undefined],
+  ['.gitignore', undefined],
+  ['a.constructor', undefined]
+])('the language of %s is %s', (path, language) => {
+  expect(languageOf(path)).toBe(language)
 })
 
-test('loses no text', () => {
-  for (const language of ['ts', 'sql', 'md', 'txt']) {
-    const text = '  create table `x` -- "y" [a](b.md) 1'
-    expect(
-      highlight(text, language)
-        .map((token) => token.text)
-        .join('')
-    ).toBe(text)
-  }
+test.each([
+  ['ts', 'typescript'],
+  ['Go', 'go'],
+  ['rust,ignore', 'rust'],
+  ['c++', 'cpp'],
+  ['shell', 'shellscript'],
+  ['', undefined],
+  ['mermaid', undefined]
+])('a code block in "%s" is %s', (info, language) => {
+  expect(languageNamed(info)).toBe(language)
 })

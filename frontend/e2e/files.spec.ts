@@ -1,6 +1,6 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, expectIdle, startedWith, test } from './projects'
 import type { Shell } from './shell'
 
@@ -112,4 +112,28 @@ test('lists the files that Git does not ignore, folder by folder', async ({
     .click()
   await expect(page.getByRole('tab', { name: 'b.ts' })).toBeFocused()
   await expect(sidebar(page).getByText('deep b')).toBeVisible()
+})
+
+test('colors code in a file and in the chat', async ({ page, shell, repository }) => {
+  const { chat, write } = await start(page, shell, repository, 'See `src/a.go`')
+  await page
+    .getByRole('textbox', { name: 'Message Claude' })
+    .fill('say This:\n\n```go\nvar one = 1\n```')
+  await page.keyboard.press('Enter')
+  /** Only a part with a look of its own is an element, and then it has another color. */
+  const expectColored = async (part: Locator) => {
+    await expect(part).toBeVisible()
+    const color = (element: Locator) =>
+      element.evaluate((node: HTMLElement) => getComputedStyle(node).color)
+    expect(await color(part)).not.toBe(await color(part.locator('..')))
+  }
+  await expectColored(chat.locator('pre').getByText('var', { exact: true }))
+
+  await write('src/a.go', 'package main\n\n/* This\n   goes on */\nfunc main() {}\n')
+  await chat.getByRole('link', { name: 'src/a.go' }).click()
+  await expectColored(sidebar(page).getByText('func', { exact: true }))
+  await expectColored(sidebar(page).locator('span', { hasText: /^\s*goes on \*\/$/ }))
+
+  await write('src/a.go', 'package main\n\nfunc main() { return }\n')
+  await expectColored(sidebar(page).getByText('return', { exact: true }))
 })

@@ -54,7 +54,7 @@
   const id = $derived<WindowId>(other ?? `file:${path}`)
 
   const change = $derived(branch?.all.find((each) => each.path === path))
-  const markdown = $derived(languageOf(path) === 'md' && !!file && !file.excerpt)
+  const markdown = $derived(languageOf(path) === 'markdown' && !!file && !file.excerpt)
   const view = $derived(markdown && !sidebar.sources.has(path) ? 'rendered' : 'source')
   const wrap = $derived(!sidebar.toggled.has('wrap'))
 

@@ -35,19 +35,28 @@ export function rangesOf(element: HTMLElement, words: string): Range[] {
   return ranges
 }
 
-/** Marks words in an element that scrolls, and scrolls to the first. */
+/**
+ * Marks words in an element that scrolls, and scrolls to the first. Marks them again when what is in
+ * the element changes, such as when code gets its colors.
+ */
 export function markWords(words: string): Attachment<HTMLElement> {
   return (element) => {
     if (!words) return
-    const ranges = rangesOf(element, words)
-    // Without this, the words are found and not marked.
-    if (typeof Highlight !== 'undefined') CSS.highlights.set(NAME, new Highlight(...ranges))
-    const first = ranges[0]?.getBoundingClientRect?.()
+    const mark = () => {
+      const ranges = rangesOf(element, words)
+      // Without this, the words are found and not marked.
+      if (typeof Highlight !== 'undefined') CSS.highlights.set(NAME, new Highlight(...ranges))
+      return ranges
+    }
+    const first = mark()[0]?.getBoundingClientRect?.()
     if (first) {
       const box = element.getBoundingClientRect()
       element.scrollTop += first.top - box.top - box.height / 2
     }
+    const observer = new MutationObserver(mark)
+    observer.observe(element, { childList: true, characterData: true, subtree: true })
     return () => {
+      observer.disconnect()
       if (typeof Highlight !== 'undefined') CSS.highlights.delete(NAME)
     }
   }

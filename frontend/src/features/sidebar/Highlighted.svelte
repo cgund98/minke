@@ -1,12 +1,11 @@
 <script lang="ts">
-  import { highlight } from './syntax'
+  import type { Token } from './syntax'
 
-  let { text, language }: { text: string; language: string } = $props()
+  /** The parts of one line, from `coloring`. */
+  let { tokens }: { tokens: Token[] } = $props()
 </script>
 
-{#each highlight(text, language) as { text: part, look }, index (index)}{#if look}<span
-      class={look}
-    >
+{#each tokens as { text: part, look }, index (index)}{#if look}<span class={look}>
       {part}
     </span>{:else}{part}{/if}{/each}
 

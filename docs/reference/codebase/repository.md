@@ -85,7 +85,7 @@ Screens get their projects and sessions from a `Workspace`, an abstract class in
 
 ## Sample data
 
-With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API: the choice of a sandbox. The terminals there run nothing. It plays out replies with timers, and forgets everything on a reload.
+With `?sample` before the `#` in the address, such as `/?sample#/new`, the UI shows sample projects and sessions instead of real ones. That is how to see what is built ahead of the API. The terminals there run nothing. It plays out replies with timers, and forgets everything on a reload.
 
 Each sample session holds its own `branch`, `environment`, and `sidebar`, all in `frontend/src/state/`. What happens to them is pretended in one file each, which the API will replace. When the API gets an area, its part of `mock/` goes.
 

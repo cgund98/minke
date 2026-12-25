@@ -40,7 +40,7 @@ type SandboxDefaults struct {
 type SandboxSettings struct {
 	Image        *string           `json:"image,omitempty" doc:"An image with git and claude in it. By default, a small one of Minke's own"`
 	ImageArchive *string           `json:"imageArchive,omitempty" doc:"A .tar file with an image, for VMs, where it wins over image. A path that starts at the project, or a full one"`
-	Runtime      *string           `json:"runtime,omitempty" doc:"docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is"`
+	Runtime      *string           `json:"runtime,omitempty" doc:"docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is, until the user changes it"`
 	MemoryMB     *int              `json:"memoryMb,omitempty" doc:"The most memory it can use"`
 	CPUs         *int              `json:"cpus,omitempty"`
 	Setup        []string          `json:"setup,omitempty" doc:"Shell commands that run once in each new sandbox, in order"`
@@ -104,6 +104,12 @@ type SandboxConfigApproval struct {
 
 // SandboxConfigOutput is a response with the settings of a project.
 type SandboxConfigOutput struct{ Body SandboxConfig }
+
+// SandboxConfigInput is the request of GET /api/v1/projects/{projectId}/sandbox-config.
+type SandboxConfigInput struct {
+	ProjectInput
+	Runtime string `query:"runtime" enum:"host,docker,microvm" doc:"What the session will choose instead of the project's. effective and problem are about that one then"`
+}
 
 // ChangeSandboxConfigInput is the request of PUT /api/v1/projects/{projectId}/sandbox-config.
 type ChangeSandboxConfigInput struct {

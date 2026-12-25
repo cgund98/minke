@@ -18,15 +18,15 @@ func TestAStartAppliesChangedSettings(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld("install")
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
-		assert.Equal(t, []Ref{{Owner: "me", ID: "s", Generation: 1}}, w.runtime.refs(), "nothing has changed")
+		assert.Equal(t, []Ref{w.ref()}, w.runtime.refs(), "nothing has changed")
 
 		// Also while the sandbox runs, as it does between two agents.
 		w.configure(func(w *world) { w.spec.MemoryMB = 8192 })
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
-		second := Ref{Owner: "me", ID: "s", Generation: 2}
+		second := Ref{Owner: "me", ID: w.ref().ID, Generation: 2}
 		assert.Equal(t, []Ref{second}, w.runtime.refs())
 		assert.Equal(t, 8192, w.runtime.specs[second].MemoryMB)
 		assert.Equal(t, []string{"install", "install"}, w.runtime.ran(), "the new files need the setup too")
@@ -46,7 +46,7 @@ func TestChangedSettingsWaitForARunningProgram(t *testing.T) {
 		end := make(chan struct{})
 		w.runtime.exit = func(string) (string, int, <-chan struct{}) { return "", 0, end }
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		agent, err := service.StartProcess(t.Context(), "s", "agent", Command{Args: []string{"claude"}})
 		require.NoError(t, err)
@@ -74,7 +74,7 @@ func TestChangedSettingsDoNotWaitForAShell(t *testing.T) {
 			return "", 0, agentEnds
 		}
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		shell, err := service.StartProcess(t.Context(), "s", "shell", Command{Terminal: &TerminalSize{Columns: 80, Rows: 24}})
 		require.NoError(t, err)
@@ -101,7 +101,7 @@ func TestUnreadableSettingsStopAStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 
 		broken := errors.New("line 3 is wrong")
@@ -133,7 +133,7 @@ func TestTheImageIsCheckedOnceBeforeTheSetup(t *testing.T) {
 			return "", 0, nil
 		}
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		var failure *Failure
 		require.ErrorAs(t, service.Do(t.Context(), "s", CommandStart), &failure)
 		assert.Equal(t, StageCheck, failure.Stage)
@@ -161,9 +161,10 @@ func TestRuntimesFailApart(t *testing.T) {
 			Runtimes: map[RuntimeName]Runtime{RuntimeDocker: w.runtime, RuntimeHost: host},
 		})
 		require.NoError(t, service.Start(t.Context()))
-		require.NoError(t, service.Create(t.Context(), "contained"))
+		require.NoError(t, service.Create(t.Context(), "contained", RuntimeDocker))
+		require.NoError(t, service.Supervise(t.Context(), "contained"))
 		w.configure(func(w *world) { w.name = RuntimeHost })
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		for _, id := range []string{"contained", "s"} {
 			require.NoError(t, service.Do(t.Context(), id, CommandStart))
 		}
@@ -187,7 +188,7 @@ func TestOutOfMemoryIsACauseOfItsOwn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		require.NoError(t, w.runtime.change(w.runtime.refs()[0], func(facts *Facts) {
 			facts.State, facts.OutOfMemory = StateStopped, true
@@ -210,7 +211,7 @@ func TestAReplacedFileTakesARestartAndNoNewSandbox(t *testing.T) {
 		}
 		w.configure(mounts("1"))
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		boot := w.repository.row("s").Seen.Boot
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
@@ -231,7 +232,7 @@ func TestTheSameImageFromAnotherFileChangesNothing(t *testing.T) {
 		w := newWorld()
 		w.spec.ImageArchive = "/a.tar"
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		w.configure(func(w *world) { w.spec.ImageArchive = "/b.tar" })
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))

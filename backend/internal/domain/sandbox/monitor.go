@@ -79,7 +79,7 @@ func (s *Service) monitor(ctx context.Context, b *backend) {
 		cancel()
 		if b.setHealth(info, err) {
 			for _, supervisor := range s.allOf(b) {
-				s.feed.changed(supervisor.id)
+				s.feed.changed(supervisor.sessionID)
 			}
 			if err != nil { // Once: somebody without Docker does not want to read it all day.
 				s.logger.Warn("the sandbox runtime does not answer", "runtime", b.name, "error", err)
@@ -102,7 +102,7 @@ func (s *Service) follow(ctx context.Context, b *backend) {
 	go func() {
 		defer close(watched)
 		_ = b.runtime.Watch(ctx, func(id string) {
-			if supervisor := s.find(id); supervisor != nil {
+			if supervisor := s.findByID(id); supervisor != nil {
 				supervisor.hint()
 			}
 		})
@@ -130,9 +130,8 @@ func (s *Service) follow(ctx context.Context, b *backend) {
 }
 
 // resumeAll sends a resume to every supervisor of the runtime, and removes orphans. It
-// lists before it asks who is known. A sandbox is created after its supervisor starts
-// and removed before it ends, so one without a supervisor is never one in the
-// making.
+// lists before it asks who is known. A sandbox is created after its ID is in a row, and
+// removed before the row goes, so one that no row has is never one in the making.
 func (s *Service) resumeAll(ctx context.Context, b *backend, cause StopCause) {
 	listCtx, cancel := context.WithTimeout(ctx, callTimeout)
 	defer cancel()
@@ -147,7 +146,7 @@ func (s *Service) resumeAll(ctx context.Context, b *backend, cause StopCause) {
 		return
 	}
 	for _, facts := range found {
-		if s.find(facts.Ref.ID) != nil {
+		if s.knows(facts.Ref.ID) {
 			continue
 		}
 		if err := b.runtime.Remove(listCtx, facts.Ref); err != nil {

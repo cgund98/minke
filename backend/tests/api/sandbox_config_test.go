@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/cgund98/minke/backend/api/v1/chat"
 	"github.com/cgund98/minke/backend/api/v1/problems"
 	"github.com/cgund98/minke/backend/api/v1/projects"
 	"github.com/cgund98/minke/backend/api/v1/sessions"
@@ -146,6 +147,56 @@ func TestWithoutDockerASessionWaits(t *testing.T) {
 	assert.Equal(t, "running", started.Phase)
 	assert.Equal(t, "host", started.Runtime)
 	assertWaits()
+}
+
+func TestASessionChoosesItsSandbox(t *testing.T) {
+	t.Parallel()
+	s := startServer(t)
+	s.useContainers(t)
+	project := s.openProject(t, newRepository(t))
+	chosen := sessions.NewSession{ProjectID: project.ID, Name: "one", BaseBranch: "main", Runtime: "host"}
+	added := decode[sessions.Session](t, s.do(t, http.MethodPut, session, chosen, nil), http.StatusOK)
+	assert.Equal(t, "host", added.Runtime, "the project's is docker")
+	other := decode[sessions.Session](t, s.do(t, http.MethodPut, "/api/v1/sessions/s2",
+		sessions.NewSession{ProjectID: project.ID, Name: "two", BaseBranch: "main", Runtime: "microvm"}, nil), http.StatusOK)
+	assert.Equal(t, "microvm", other.Runtime)
+	chosen.Runtime = "moon"
+	require.Equal(t, http.StatusUnprocessableEntity, s.do(t, http.MethodPut, "/api/v1/sessions/s3", chosen, nil).status)
+
+	w := s.openWindow(t)
+	s.sendMessage(t, "sh echo hello")
+	w.until(func(head chat.ChatHead) bool { return head.Status == "idle" && len(w.texts()) >= 2 })
+	choose := func(session, runtime string) response {
+		return s.do(t, http.MethodPut, session+"/sandbox/runtime", sessions.SandboxRuntimeChoice{Runtime: runtime}, nil)
+	}
+	// It cannot go where nothing answers, and works on where it is.
+	requireProblem(t, choose(session, "docker"), http.StatusServiceUnavailable, problems.TypeSandboxUnavailable)
+	state := decode[sessions.SandboxState](t, s.do(t, http.MethodGet, session+"/sandbox", nil, nil), http.StatusOK)
+	assert.Equal(t, "host", state.Runtime)
+	assert.Equal(t, "running", state.Phase)
+	assert.Nil(t, state.Failure)
+	s.sendMessage(t, "sh echo still there")
+	w.until(func(head chat.ChatHead) bool { return head.Status == "idle" && len(w.texts()) >= 4 })
+
+	// It can leave what does not answer.
+	moved := decode[sessions.SandboxState](t, choose("/api/v1/sessions/s2", "host"), http.StatusOK)
+	assert.Equal(t, "host", moved.Runtime)
+	assert.Equal(t, "running", moved.Phase)
+	assert.False(t, moved.Isolated)
+	requireProblem(t, choose("/api/v1/sessions/none", "host"), http.StatusNotFound, problems.TypeSessionNotFound)
+
+	// The settings can fit one kind of sandbox, and not another.
+	path := "/api/v1/projects/" + project.ID + "/sandbox-config"
+	decode[projects.SandboxConfig](t, s.do(t, http.MethodPut, path,
+		projects.SandboxConfigChange{Settings: projects.SandboxSettings{ImageArchive: new("a.tar")}}, nil), http.StatusOK)
+	config := func(query string) projects.SandboxConfig {
+		return decode[projects.SandboxConfig](t, s.do(t, http.MethodGet, path+query, nil, nil), http.StatusOK)
+	}
+	assert.Contains(t, config("").Problem, "only for VMs")
+	assert.Contains(t, config("?runtime=microvm").Problem, "there is no image")
+	assert.Equal(t, "microvm", config("?runtime=microvm").Effective.Runtime)
+	assert.Empty(t, config("?runtime=host").Problem)
+	requireProblem(t, choose(session, "docker"), http.StatusUnprocessableEntity, problems.TypeSandboxConfigInvalid)
 }
 
 func TestAnImageFileForVMs(t *testing.T) {

@@ -18,7 +18,7 @@ type Session struct {
 	Worktree   WorktreeStatus     `json:"worktree"`
 	CodeReview *CodeReviewSummary `json:"codeReview,omitempty" doc:"Missing when none is known"`
 	Isolated   bool               `json:"isolated" doc:"False: the agent works on this computer itself, and can do all that the user can do"`
-	Runtime    string             `json:"runtime,omitempty" doc:"What runs its sandbox: host, docker, or microvm. It never changes"`
+	Runtime    string             `json:"runtime,omitempty" doc:"What runs its sandbox: host, docker, or microvm. The user can change it"`
 	Terminals  []SessionTerminal  `json:"terminals" nullable:"false" doc:"Those that are open, by number"`
 }
 
@@ -64,6 +64,7 @@ type NewSession struct {
 	ProjectID  string `json:"projectId" minLength:"1" maxLength:"64"`
 	Name       string `json:"name" doc:"A name that a Git branch can have. Used once per project. Names the branch and worktree too"`
 	BaseBranch string `json:"baseBranch" minLength:"1" maxLength:"1024" doc:"The local branch to start from"`
+	Runtime    string `json:"runtime,omitempty" enum:"host,docker,microvm" doc:"What runs its sandbox. Missing: what the project's settings say. host is this computer itself, where the agent can do all that the user can do"`
 }
 
 // SessionChanges are what to change of a session. A missing field stays as it is.
@@ -173,6 +174,17 @@ type SandboxDetailsOutput struct{ Body SandboxDetails }
 type SandboxInput struct {
 	SessionInput
 	Command string `path:"command" enum:"start,stop,restart,rebuild,retry"`
+}
+
+// SandboxRuntimeChoice says what is to run a session's sandbox.
+type SandboxRuntimeChoice struct {
+	Runtime string `json:"runtime" enum:"host,docker,microvm" doc:"host is this computer itself, where the agent can do all that the user can do"`
+}
+
+// SandboxRuntimeInput is the request of PUT /api/v1/sessions/{sessionId}/sandbox/runtime.
+type SandboxRuntimeInput struct {
+	SessionInput
+	Body SandboxRuntimeChoice
 }
 
 // SandboxOutput is a response with the state of a sandbox.

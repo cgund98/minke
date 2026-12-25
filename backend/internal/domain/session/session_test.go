@@ -19,33 +19,33 @@ func TestAdd(t *testing.T) {
 	w := newWorld()
 	s := w.service(t)
 
-	added, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	added, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.NoError(t, err)
 	assert.Equal(t, "work", added.ProjectID)
 	assert.Equal(t, "one", added.Name)
 	assert.Equal(t, "/work/.minke/worktrees/one", added.Folder())
 	assert.Equal(t, []string{"create session", "create sandbox", "create worktree", "add agent"}, w.calls)
 
-	again, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	again, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.NoError(t, err)
 	assert.Equal(t, added, again)
 
-	_, err = s.Add(t.Context(), "s1", "other", "one", "main")
+	_, err = s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "other", Name: "one", BaseBranch: "main"})
 	require.ErrorIs(t, err, ErrOtherProject)
-	_, err = s.Add(t.Context(), "s2", "gone", "two", "main")
+	_, err = s.Add(t.Context(), NewSession{ID: "s2", ProjectID: "gone", Name: "two", BaseBranch: "main"})
 	require.ErrorIs(t, err, project.ErrFolder)
-	_, err = s.Add(t.Context(), "s2", "unknown", "two", "main")
+	_, err = s.Add(t.Context(), NewSession{ID: "s2", ProjectID: "unknown", Name: "two", BaseBranch: "main"})
 	require.ErrorIs(t, err, project.ErrNotFound)
-	_, err = s.Add(t.Context(), "s2", "work", "a/b", "main")
+	_, err = s.Add(t.Context(), NewSession{ID: "s2", ProjectID: "work", Name: "a/b", BaseBranch: "main"})
 	require.ErrorAs(t, err, new(*NameError))
-	_, err = s.Add(t.Context(), "s2", "work", "HEAD", "main")
+	_, err = s.Add(t.Context(), NewSession{ID: "s2", ProjectID: "work", Name: "HEAD", BaseBranch: "main"})
 	require.ErrorAs(t, err, new(*NameError))
-	_, err = s.Add(t.Context(), "s2", "work", "taken", "main")
+	_, err = s.Add(t.Context(), NewSession{ID: "s2", ProjectID: "work", Name: "taken", BaseBranch: "main"})
 	require.ErrorIs(t, err, worktree.ErrBranchExists)
-	_, err = s.Add(t.Context(), "s2", "work", "two", "gone")
+	_, err = s.Add(t.Context(), NewSession{ID: "s2", ProjectID: "work", Name: "two", BaseBranch: "gone"})
 	require.ErrorIs(t, err, worktree.ErrNoBaseBranch)
 	for _, id := range []string{"", "a/b", "..", "a b", strings.Repeat("x", 65)} {
-		_, err = s.Add(t.Context(), id, "work", "one", "main")
+		_, err = s.Add(t.Context(), NewSession{ID: id, ProjectID: "work", Name: "one", BaseBranch: "main"})
 		require.ErrorIs(t, err, ErrInvalidID, id)
 	}
 	assert.Len(t, w.sessions, 1)
@@ -55,7 +55,7 @@ func TestAdd(t *testing.T) {
 	_, err = s.Change(t.Context(), "s1", Changes{Name: &name})
 	require.NoError(t, err)
 	for _, taken := range []string{"ONE", "Renamed"} {
-		_, err = s.Add(t.Context(), "s2", "work", taken, "main")
+		_, err = s.Add(t.Context(), NewSession{ID: "s2", ProjectID: "work", Name: taken, BaseBranch: "main"})
 		require.ErrorIs(t, err, ErrNameTaken, taken)
 	}
 }
@@ -63,35 +63,16 @@ func TestAdd(t *testing.T) {
 func TestAddCanBeRepeatedAfterAFailure(t *testing.T) {
 	w := newWorld()
 	w.failing["create sandbox"] = assert.AnError
-	_, err := w.service(t).Add(t.Context(), "s1", "work", "one", "main")
+	_, err := w.service(t).Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.ErrorIs(t, err, assert.AnError)
 	assert.NotContains(t, w.calls, "add agent")
+	assert.Empty(t, w.sessions, "a session is never there without a sandbox")
 
 	clear(w.failing)
-	_, err = w.service(t).Add(t.Context(), "s1", "work", "one", "main")
+	_, err = w.service(t).Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.NoError(t, err)
 	assert.Contains(t, w.sandboxes, "s1")
 	assert.Contains(t, w.calls, "add agent")
-}
-
-func TestAddWaitsForAnEarlierSandboxToBeDeleted(t *testing.T) {
-	w := newWorld()
-	w.sandboxes["s1"] = sandbox.Status{Phase: sandbox.PhaseDeleting}
-
-	_, err := w.service(t).Add(t.Context(), "s1", "work", "one", "main")
-
-	require.ErrorIs(t, err, sandbox.ErrDeleting)
-}
-
-func TestRepairCreatesMissingSandboxes(t *testing.T) {
-	w := newWorld()
-	w.sessions["s1"], w.sessions["s2"] = Session{ID: "s1"}, Session{ID: "s2"}
-	w.sandboxes["s2"] = sandbox.Status{Phase: sandbox.PhaseRunning}
-
-	require.NoError(t, w.service(t).Repair(t.Context()))
-
-	assert.Equal(t, []string{"create sandbox", "start worktrees"}, w.calls)
-	assert.Equal(t, sandbox.PhaseRunning, w.sandboxes["s2"].Phase)
 }
 
 func TestChange(t *testing.T) {
@@ -114,7 +95,7 @@ func TestChange(t *testing.T) {
 func TestDelete(t *testing.T) {
 	w := newWorld()
 	s := w.service(t)
-	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.NoError(t, err)
 
 	// The session stays until everything of it is gone, so that the next start can go
@@ -141,7 +122,7 @@ func TestDelete(t *testing.T) {
 func TestDeleteStopsEverythingFirst(t *testing.T) {
 	w := newWorld()
 	s := w.service(t)
-	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.NoError(t, err)
 	w.calls = nil
 
@@ -164,7 +145,7 @@ func TestDeleteIsRefusedWhenSomethingWouldBeLost(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld()
 			s := w.service(t)
-			_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+			_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 			require.NoError(t, err)
 			w.calls, w.losses = nil, test.found
 
@@ -267,9 +248,8 @@ func TestRepairGoesOnAfterAFailure(t *testing.T) {
 	require.NoError(t, s.Repair(t.Context()))
 	s.deletions.Wait()
 
-	assert.Contains(t, w.sandboxes, "s2")
-	assert.NotContains(t, w.sandboxes, "s1")
-	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	assert.Contains(t, w.calls, "start worktrees")
+	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.ErrorIs(t, err, sandbox.ErrDeleting, "adding it again does not bring it back")
 }
 
@@ -287,7 +267,7 @@ func TestDeleteWithoutASandbox(t *testing.T) {
 func TestStoppingTheSandboxHoldsTheMessagesFirst(t *testing.T) {
 	w := newWorld()
 	s := w.service(t)
-	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.NoError(t, err)
 	w.calls = nil
 
@@ -316,21 +296,14 @@ func TestWorkspaceOnTheHost(t *testing.T) {
 	w.failing["ensure worktree"] = assert.AnError
 	require.ErrorIs(t, workspace.EnsureFolder(t.Context(), "s1"), assert.AnError)
 
-	w.config.Runtime = sandbox.RuntimeHost
-	runtime, err := workspace.ChooseRuntime(t.Context(), "s1")
-	require.NoError(t, err)
-	assert.Equal(t, sandbox.RuntimeHost, runtime)
-
 	// It keeps its runtime, also when the project gets settings later.
 	w.failing["config"] = assert.AnError
-	spec, setup, err := workspace.Plan(t.Context(), "s1", runtime)
+	spec, setup, err := workspace.Plan(t.Context(), "s1", sandbox.RuntimeHost)
 	require.NoError(t, err)
 	assert.Equal(t, sandbox.Spec{
-		Runtime: sandbox.RuntimeHost, Dir: "/work/trees/one", Env: []string{"GIT_CEILING_DIRECTORIES=/work/trees"},
+		Dir: "/work/trees/one", Env: []string{"GIT_CEILING_DIRECTORIES=/work/trees"},
 	}, spec)
 	assert.Empty(t, setup)
-	_, err = workspace.ChooseRuntime(t.Context(), "s1")
-	require.ErrorIs(t, err, assert.AnError)
 }
 
 func TestWorkspaceInAContainer(t *testing.T) {
@@ -355,8 +328,7 @@ func TestWorkspaceInAContainer(t *testing.T) {
 	w.config.Runtime = sandbox.RuntimeHost // Chosen since.
 	spec, _, err = workspace.Plan(t.Context(), "s1", sandbox.RuntimeDocker)
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.RuntimeDocker, spec.Runtime, "it never loses its isolation")
-	assert.Equal(t, "app:1", spec.Image)
+	assert.Equal(t, "app:1", spec.Image, "the settings never take its isolation away")
 }
 
 func TestWorkspaceInAVM(t *testing.T) {
@@ -365,7 +337,6 @@ func TestWorkspaceInAVM(t *testing.T) {
 	w.config = sandboxconfig.Config{Image: "app:1", VMImage: "vm:1", Runtime: sandbox.RuntimeDocker}
 	spec, _, err := workspace.Plan(t.Context(), "s1", sandbox.RuntimeMicroVM)
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.RuntimeMicroVM, spec.Runtime)
 	assert.Equal(t, "vm:1", spec.Image)
 	assert.Contains(t, spec.Env, "SHARED=false")
 
@@ -381,34 +352,39 @@ func TestAddRefusesUnusableSandboxSettings(t *testing.T) {
 	w := newWorld()
 	s := w.service(t)
 	w.failing["config"] = sandboxconfig.ErrNotApproved
-	_, err := s.Add(t.Context(), "s1", "work", "one", "main")
+	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
 	require.ErrorIs(t, err, sandboxconfig.ErrNotApproved)
 	assert.Empty(t, w.sessions)
 }
 
 func TestSandboxDetailsCompareTheSettings(t *testing.T) {
 	config := sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeDocker}
-	made := sandbox.Spec{Runtime: sandbox.RuntimeDocker, Image: "app:1", Dir: "/w"}
+	made := sandbox.Spec{Image: "app:1", Dir: "/w"}
 	other := config
 	other.Image = "app:2"
 	for name, test := range map[string]struct {
 		spec   sandbox.Spec
+		host   bool
 		config sandboxconfig.Config
 		err    error
 		want   SettingsState
 	}{
-		"same":                   {made, config, nil, SettingsCurrent},
-		"changed":                {made, other, nil, SettingsChanged},
-		"never made":             {sandbox.Spec{Runtime: sandbox.RuntimeDocker}, other, nil, SettingsCurrent},
-		"not approved":           {made, config, sandboxconfig.ErrNotApproved, SettingsNotApproved},
-		"invalid":                {made, config, sandboxconfig.ErrInvalid, SettingsInvalid},
-		"host chosen since":      {made, sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeHost}, nil, SettingsCurrent},
-		"has no settings at all": {sandbox.Spec{Runtime: sandbox.RuntimeHost}, config, sandboxconfig.ErrInvalid, SettingsCurrent},
+		"same":                   {made, false, config, nil, SettingsCurrent},
+		"changed":                {made, false, other, nil, SettingsChanged},
+		"never made":             {sandbox.Spec{}, false, other, nil, SettingsCurrent},
+		"not approved":           {made, false, config, sandboxconfig.ErrNotApproved, SettingsNotApproved},
+		"invalid":                {made, false, config, sandboxconfig.ErrInvalid, SettingsInvalid},
+		"host chosen since":      {made, false, sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeHost}, nil, SettingsCurrent},
+		"has no settings at all": {sandbox.Spec{}, true, config, sandboxconfig.ErrInvalid, SettingsCurrent},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld()
 			w.sessions["s"] = Session{ID: "s", ProjectID: "work"}
 			w.details.Spec, w.config, w.failing["config"] = test.spec, test.config, test.err
+			w.details.Runtime = sandbox.RuntimeDocker
+			if test.host {
+				w.details.Runtime = sandbox.RuntimeHost
+			}
 			details, err := w.service(t).SandboxDetails(t.Context(), "s")
 			require.NoError(t, err)
 			assert.Equal(t, test.want, details.Settings)
@@ -416,4 +392,66 @@ func TestSandboxDetailsCompareTheSettings(t *testing.T) {
 	}
 	_, err := newWorld().service(t).SandboxDetails(t.Context(), "none")
 	require.Error(t, err)
+}
+
+func TestAddInAChosenSandbox(t *testing.T) {
+	w := newWorld()
+	w.config.Runtime = sandbox.RuntimeDocker
+	s := w.service(t)
+	add := func(id string, runtime sandbox.RuntimeName) error {
+		_, err := s.Add(t.Context(), NewSession{ID: id, ProjectID: "work", Name: id, BaseBranch: "main", Runtime: runtime})
+		return err
+	}
+	require.NoError(t, add("s1", ""))
+	require.NoError(t, add("s2", sandbox.RuntimeMicroVM))
+	assert.Equal(t, sandbox.RuntimeDocker, w.sandboxes["s1"].Runtime, "as the project says")
+	assert.Equal(t, sandbox.RuntimeMicroVM, w.sandboxes["s2"].Runtime)
+
+	w.failing["config"] = sandboxconfig.ErrNotApproved
+	require.ErrorIs(t, add("s3", sandbox.RuntimeMicroVM), sandboxconfig.ErrNotApproved)
+	require.NoError(t, add("s3", sandbox.RuntimeHost), "nothing of the settings is used there")
+}
+
+func TestSwitchSandbox(t *testing.T) {
+	w := newWorld()
+	w.config.Runtime = sandbox.RuntimeDocker
+	s := w.service(t)
+	_, err := s.Add(t.Context(), NewSession{ID: "s1", ProjectID: "work", Name: "one", BaseBranch: "main"})
+	require.NoError(t, err)
+	w.calls = nil
+
+	require.ErrorIs(t, s.SwitchSandbox(t.Context(), "s2", sandbox.RuntimeHost), ErrNotFound)
+	w.failing["config"] = sandboxconfig.ErrInvalid
+	require.ErrorIs(t, s.SwitchSandbox(t.Context(), "s1", sandbox.RuntimeMicroVM), sandboxconfig.ErrInvalid)
+	assert.Empty(t, w.calls, "what cannot work interrupts nobody")
+
+	clear(w.failing)
+	var kept *SwitchError
+	w.failing["sandbox switch"] = &sandbox.Failure{Stage: sandbox.StageSandbox, Message: "no such image"}
+	err = s.SwitchSandbox(t.Context(), "s1", sandbox.RuntimeMicroVM)
+	require.ErrorAs(t, err, &kept)
+	assert.Equal(t, "no such image", kept.Error())
+	assert.Equal(t, []string{"sandbox switch"}, w.calls)
+
+	// It has moved, and what is wrong is the new one's.
+	w.switched = true
+	err = s.SwitchSandbox(t.Context(), "s1", sandbox.RuntimeMicroVM)
+	require.ErrorAs(t, err, new(*sandbox.Failure))
+	require.NotErrorAs(t, err, &kept)
+
+	w.calls = nil
+	clear(w.failing)
+	require.NoError(t, s.SwitchSandbox(t.Context(), "s1", sandbox.RuntimeHost))
+	assert.Equal(t, []string{"sandbox switch", "sandbox started"}, w.calls)
+	assert.Equal(t, sandbox.RuntimeHost, w.sandboxes["s1"].Runtime)
+}
+
+func TestTheConversationMovesInAndOutOfIsolation(t *testing.T) {
+	const host, docker, vm = sandbox.RuntimeHost, sandbox.RuntimeDocker, sandbox.RuntimeMicroVM
+	w := newWorld()
+	workspace := newWorkspace(w)
+	for _, way := range [][2]sandbox.RuntimeName{{docker, vm}, {vm, docker}, {host, vm}, {docker, host}} {
+		require.NoError(t, workspace.MoveConversation(t.Context(), "s1", way[0], way[1]))
+	}
+	assert.Equal(t, []string{"copy conversation, into a sandbox: true", "copy conversation, into a sandbox: false"}, w.calls)
 }

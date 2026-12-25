@@ -31,7 +31,8 @@ type Git interface {
 	// PrepareFolders makes the folder for a project's worktrees, and lets Git ignore it.
 	// It returns a project.UnusableFolderError when something is in the way.
 	PrepareFolders(ctx context.Context, repository string) error
-	// KeepIgnored writes the ignore rule again if it is gone.
+	// KeepIgnored writes the default ignore rules if there are none. It never changes
+	// rules that exist.
 	KeepIgnored(repository string) error
 	// Occupied says whether something is at a path.
 	Occupied(path string) bool

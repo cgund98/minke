@@ -1,6 +1,7 @@
 import type { ApiClient } from '../api/client'
 import type { Schemas } from '../api/events'
 import { answerOf } from '../api/request'
+import type { RuntimeChoice } from './runtimes'
 
 type State = Schemas['SandboxState']
 export type SandboxCommand = 'start' | 'stop' | 'restart' | 'rebuild' | 'retry'
@@ -119,6 +120,19 @@ export class LiveEnvironment {
     if (problem) this.problem = problem
   }
 
+  /** Gives the session a sandbox of another kind, and brings it up. */
+  async switchTo(runtime: RuntimeChoice): Promise<void> {
+    this.problem = ''
+    const { problem = '' } = await answerOf(
+      this.#host.client.PUT('/api/v1/sessions/{sessionId}/sandbox/runtime', {
+        params: this.#params(),
+        body: { runtime }
+      })
+    )
+    await Promise.all([this.load(), this.measure()])
+    if (problem) this.problem = problem
+  }
+
   #params() {
     return { path: { sessionId: this.#host.sessionId } }
   }
@@ -128,6 +142,7 @@ const DOING: Record<string, string | undefined> = {
   stop: 'stopping',
   restart: 'restarting',
   rebuild: 'rebuilding',
+  switch: 'being replaced',
   resume: 'being checked',
   look: 'being checked'
 }

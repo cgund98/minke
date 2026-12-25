@@ -16,7 +16,9 @@ const (
 	CommandStop    CommandKind = "stop"
 	CommandRestart CommandKind = "restart"
 	CommandRebuild CommandKind = "rebuild"
-	CommandDelete  CommandKind = "delete"
+	// CommandSwitch gives the session a sandbox of another runtime, and brings it up.
+	CommandSwitch CommandKind = "switch"
+	CommandDelete CommandKind = "delete"
 	// commandResume finds out what is true after a start of the API or an outage,
 	// and finishes what was tearing down.
 	commandResume CommandKind = "resume"
@@ -50,12 +52,16 @@ const (
 // whatever the runtime holds, a row explains. What its pointers point to is never
 // changed in place, because Status reads copies of the row.
 type Record struct {
-	ID         string
+	// These have columns of their own. A session has one sandbox at a time, and another ID
+	// means another sandbox.
+	ID        string      `json:"-"`
+	SessionID string      `json:"-"`
+	Runtime   RuntimeName `json:"-"`
+
 	Instance   string // Who holds the sandbox: Info.Instance.
 	Generation int
 
-	// Spec and Setup are what the sandbox was made with. Until the first start, only
-	// Spec.Runtime is known.
+	// Spec and Setup are what the sandbox was made with. They are empty until the first start.
 	Spec  Spec
 	Setup []string // Shell lines.
 	// CheckedLayer is the files in which Spec.Checks have succeeded.
@@ -76,6 +82,9 @@ type Operation struct {
 	Kind  CommandKind
 	Stage Stage
 	Since time.Time
+	// NextID is that of the sandbox to which CommandSwitch moves the session. It is stored
+	// before that sandbox is made, so that nobody takes it for one without a session.
+	NextID string
 }
 
 // Failure says why an operation did not work. It is also the error a caller
@@ -128,12 +137,14 @@ func arbitrate(have, want CommandKind) verdict {
 		return refuseWhileDeleted
 	case have == CommandRebuild && want == CommandRebuild:
 		return replaceRunning // The settings may have changed since.
+	case have == CommandSwitch && want == CommandSwitch:
+		return replaceRunning // It may be to another runtime.
 	case have == want:
 		return joinRunning
 	case have == CommandStop, have == commandResume:
 		return waitForRunning // Both are short.
 	case want == CommandStart, want == CommandRetry:
-		return joinRunning // Start, retry, restart, and rebuild all end running.
+		return joinRunning // Start, retry, restart, rebuild, and switch all end running.
 	default:
 		return replaceRunning
 	}
@@ -165,7 +176,7 @@ type Health struct {
 
 // Status is a sandbox as the user sees it.
 type Status struct {
-	ID        string
+	SessionID string
 	Phase     Phase
 	Since     time.Time // Zero when unknown.
 	Operation CommandKind
@@ -182,7 +193,7 @@ type Status struct {
 
 // DeriveStatus alone decides what the user sees. It is never stored.
 func DeriveStatus(r Record, h Health) Status {
-	st := Status{ID: r.ID, Failure: r.Failure, StopCause: r.StopCause, Runtime: r.Spec.Runtime}
+	st := Status{SessionID: r.SessionID, Failure: r.Failure, StopCause: r.StopCause, Runtime: r.Runtime}
 	is := func(p Phase, since time.Time) Status {
 		st.Phase, st.Since = p, since
 		return st

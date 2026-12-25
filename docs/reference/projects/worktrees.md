@@ -10,8 +10,9 @@ Where each session's Git worktree is, how it is made and removed, and what happe
 | Branch | The session's name, as typed | Not by Minke. Renaming the session leaves it |
 | Source branch | A local branch, chosen on the new-session screen. Its commit is stored | With a [rebase](branches.md#the-source-branch) onto another one |
 
-- `.minke/.gitignore` leaves out everything but the project's [`sandbox.toml`](../sandboxes/sandbox-config.md), so Git in the project sees nothing of the worktrees. Minke writes it again when it is missing.
-- A session is refused when `.minke` or `.minke/worktrees` is a link or a file, or when the repository tracks something else than `sandbox.toml` in `.minke`.
+- `.minke/.gitignore` leaves out everything but the project's [`sandbox.toml`](../sandboxes/sandbox-config.md), so Git in the project sees nothing of the worktrees. Minke writes this default when the file is missing, and never changes one that exists.
+- You can edit `.minke/.gitignore`, and commit it. With only `*` in it, Git ignores `sandbox.toml` too, unless it is tracked already. Keep `worktrees/` ignored: otherwise `git add -A` in the project stages the worktrees.
+- A session is refused when `.minke` or `.minke/worktrees` is a link or a file, or when the repository tracks something else than `sandbox.toml` and `.gitignore` in `.minke`.
 - Minke does not fetch before it starts a session. The branch suggested as the source is the default branch of `origin`, or else the one that the project has checked out.
 - The worktree is locked. `git worktree prune`, `git gc`, and `git worktree remove --force` leave it alone, and Git does not delete its branch.
 - **`git clean -ffdx` in the project deletes all worktrees,** with everything that is not committed. `git clean -fdx` does not.

@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -34,21 +35,23 @@ var (
 // nothing of git or of agents.
 type SessionWorkspace interface {
 	// EnsureFolder returns when the session's folder is there.
-	EnsureFolder(ctx context.Context, id string) error
-	// ChooseRuntime returns the runtime for a new sandbox.
-	ChooseRuntime(ctx context.Context, id string) (RuntimeName, error)
+	EnsureFolder(ctx context.Context, sessionID string) error
 	// Plan returns the current settings and setup commands, once the folder is there.
 	// It is asked at every start, and the same settings give an equal answer.
-	Plan(ctx context.Context, id string, runtime RuntimeName) (Spec, []string, error)
+	Plan(ctx context.Context, sessionID string, runtime RuntimeName) (Spec, []string, error)
 	// BeforeStart protects what a sandbox of this runtime could misuse in the folder. No
 	// program runs in the sandbox yet.
-	BeforeStart(ctx context.Context, id string, runtime RuntimeName) error
+	BeforeStart(ctx context.Context, sessionID string, runtime RuntimeName) error
 	// AfterStop takes that back. It is also asked when nothing was protected.
-	AfterStop(ctx context.Context, id string, runtime RuntimeName) error
+	AfterStop(ctx context.Context, sessionID string, runtime RuntimeName) error
+	// MoveConversation makes the session's conversation known where agents of the other
+	// runtime look for it. Nothing runs in either sandbox.
+	MoveConversation(ctx context.Context, sessionID string, from, to RuntimeName) error
 }
 
-// Service finds the supervisor for a sandbox and holds nothing else. All that
-// happens to a sandbox happens in its supervisor.
+// Service finds the supervisor for a session's sandbox and holds nothing else. All that
+// happens to a sandbox happens in its supervisor. Callers name the session: which sandbox it
+// has is the engine's business.
 type Service struct {
 	owner      string
 	repository Repository
@@ -64,7 +67,7 @@ type Service struct {
 
 	mu          sync.Mutex // Guards what follows. Never held during I/O or a wait.
 	closing     bool
-	supervisors map[string]*supervisor
+	supervisors map[string]*supervisor // By the session's ID.
 }
 
 // Options is what a Service needs.
@@ -131,13 +134,17 @@ func (s *Service) Start(ctx context.Context) error {
 
 // supervise starts the loop for a stored row. A new one has nothing to recover.
 func (s *Service) supervise(row Record, isNew bool) (*supervisor, error) {
-	backend := s.backends[row.Spec.Runtime]
-	if backend == nil {
-		return nil, fmt.Errorf("sandbox %s: there is no runtime %q", row.ID, row.Spec.Runtime)
+	if err := s.checkRuntime(row.Runtime); err != nil {
+		return nil, fmt.Errorf("the sandbox of session %s: %w", row.SessionID, err)
+	}
+	if op := row.Operation; op != nil && op.Kind == CommandSwitch && op.NextID != row.ID {
+		// Cut off by a crash, before the session had moved. The old sandbox is as it was, and
+		// the monitor removes the new one, which nobody knows any more.
+		row.Operation = nil
 	}
 	created := &supervisor{
-		id: row.ID, owner: s.owner, repository: s.repository, workspace: s.workspace,
-		backend: backend, feed: s.feed, logger: s.logger,
+		sessionID: row.SessionID, owner: s.owner, repository: s.repository, workspace: s.workspace,
+		backends: s.backends, feed: s.feed, logger: s.logger,
 		commands: make(chan acceptedCommand), hints: make(chan struct{}, 1),
 		gone: make(chan struct{}), recovered: make(chan struct{}), row: row,
 	}
@@ -150,27 +157,43 @@ func (s *Service) supervise(row Record, isNew bool) (*supervisor, error) {
 	if s.closing {
 		return nil, ErrClosing
 	}
-	s.supervisors[row.ID] = created
+	if known := s.supervisors[row.SessionID]; known != nil {
+		return known, nil
+	}
+	s.supervisors[row.SessionID] = created
 	s.background.Go(func() {
 		created.loop(s.ctx)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		delete(s.supervisors, row.ID)
+		delete(s.supervisors, row.SessionID)
 	})
 	return created, nil
 }
 
-// Create stores the row of a new sandbox. CommandStart makes it.
-func (s *Service) Create(ctx context.Context, id string) error {
-	runtime, err := s.workspace.ChooseRuntime(ctx, id)
-	if err != nil {
+func (s *Service) checkRuntime(name RuntimeName) error {
+	if s.backends[name] == nil {
+		return fmt.Errorf("sandbox: there is no runtime %q", name)
+	}
+	return nil
+}
+
+// Create stores the row of a session's sandbox, and nothing else, so that it can be in one
+// transaction with the session. Call Supervise after that.
+func (s *Service) Create(ctx context.Context, sessionID string, runtime RuntimeName) error {
+	if err := s.checkRuntime(runtime); err != nil {
 		return err
 	}
-	if s.backends[runtime] == nil {
-		return fmt.Errorf("sandbox: there is no runtime %q", runtime)
+	return s.repository.Create(ctx, Record{ID: newID(), SessionID: sessionID, Runtime: runtime, Generation: 1})
+}
+
+// Supervise takes care of a sandbox from Create. CommandStart makes it. Calling it again
+// changes nothing.
+func (s *Service) Supervise(ctx context.Context, sessionID string) error {
+	if s.find(sessionID) != nil {
+		return nil
 	}
-	row := Record{ID: id, Generation: 1, Spec: Spec{Runtime: runtime}}
-	if err := s.repository.Create(ctx, row); err != nil { // Refuses an ID that is taken.
+	row, err := s.repository.GetBySessionID(ctx, sessionID)
+	if err != nil {
 		return err
 	}
 	_, err = s.supervise(row, true)
@@ -178,17 +201,31 @@ func (s *Service) Create(ctx context.Context, id string) error {
 }
 
 // Do sends a command from the user and waits for its result.
-func (s *Service) Do(ctx context.Context, id string, kind CommandKind) error {
-	supervisor, err := s.supervisor(id)
+func (s *Service) Do(ctx context.Context, sessionID string, kind CommandKind) error {
+	supervisor, err := s.supervisor(sessionID)
 	if err != nil {
 		return err
 	}
 	return supervisor.do(ctx, kind, CauseOutside)
 }
 
+// Switch gives the session a sandbox of another runtime in place of the one it has, brings
+// it up, and waits for the result. Until the new one is made, the old one works. After an
+// error, Status says which of them the session has.
+func (s *Service) Switch(ctx context.Context, sessionID string, runtime RuntimeName) error {
+	if err := s.checkRuntime(runtime); err != nil {
+		return err
+	}
+	supervisor, err := s.supervisor(sessionID)
+	if err != nil {
+		return err
+	}
+	return supervisor.send(ctx, acceptedCommand{kind: CommandSwitch, cause: CauseOutside, runtime: runtime})
+}
+
 // WaitRecovered returns when no process of an earlier Minke is left in a sandbox.
-func (s *Service) WaitRecovered(ctx context.Context, id string) error {
-	supervisor, err := s.supervisor(id)
+func (s *Service) WaitRecovered(ctx context.Context, sessionID string) error {
+	supervisor, err := s.supervisor(sessionID)
 	if err != nil {
 		return err
 	}
@@ -204,26 +241,27 @@ func (s *Service) WaitRecovered(ctx context.Context, id string) error {
 
 // StartProcess runs a program in a running sandbox. The caller has to read both of
 // its outputs.
-func (s *Service) StartProcess(ctx context.Context, id string, process ProcessID, command Command) (*Process, error) {
-	supervisor, err := s.supervisor(id)
+func (s *Service) StartProcess(ctx context.Context, sessionID string, process ProcessID, command Command) (*Process, error) {
+	supervisor, err := s.supervisor(sessionID)
 	if err != nil {
 		return nil, err
 	}
 	row := supervisor.shown.Load()
-	return supervisor.backend.processes.start(ctx, Ref{Owner: s.owner, ID: id, Generation: row.Generation}, process, command)
+	return s.backends[row.Runtime].processes.start(ctx, Ref{Owner: s.owner, ID: row.ID, Generation: row.Generation}, process, command)
 }
 
 // Status is what the UI shows. It reads the last row and never waits for the
 // supervisor.
-func (s *Service) Status(id string) (Status, error) {
-	supervisor := s.find(id)
+func (s *Service) Status(sessionID string) (Status, error) {
+	supervisor := s.find(sessionID)
 	if supervisor == nil {
 		return Status{}, ErrNoRecord
 	}
-	return DeriveStatus(*supervisor.shown.Load(), supervisor.backend.Health()), nil
+	row := *supervisor.shown.Load()
+	return DeriveStatus(row, s.backends[row.Runtime].Health()), nil
 }
 
-// Starting returns the IDs of the sandboxes that are being brought up, which can take long:
+// Starting returns the IDs of the sessions whose sandboxes are being brought up, which can take long:
 // they may pull an image, and run the project's setup.
 func (s *Service) Starting() []string {
 	var ids []string
@@ -233,8 +271,8 @@ func (s *Service) Starting() []string {
 			continue
 		}
 		switch row.Operation.Kind {
-		case CommandStart, CommandRetry, CommandRestart, CommandRebuild:
-			ids = append(ids, supervisor.id)
+		case CommandStart, CommandRetry, CommandRestart, CommandRebuild, CommandSwitch:
+			ids = append(ids, supervisor.sessionID)
 		default:
 		}
 	}
@@ -251,7 +289,7 @@ func (s *Service) Runtimes() map[RuntimeName]Health {
 	return all
 }
 
-// Subscribe returns the IDs of sandboxes whose status changes from now on. The
+// Subscribe returns the IDs of the sessions whose sandbox changes from now on. The
 // caller must close it.
 func (s *Service) Subscribe() *ChangeSubscription { return s.feed.subscribe() }
 
@@ -270,7 +308,7 @@ func (s *Service) Close(ctx context.Context) {
 		}
 		stops.Go(func() {
 			if err := supervisor.do(stopCtx, CommandStop, CauseOutside); err != nil {
-				s.logger.Warn("could not stop a sandbox", "sandbox", supervisor.id, "error", err)
+				s.logger.Warn("could not stop a sandbox", "session", supervisor.sessionID, "error", err)
 			}
 		})
 	}
@@ -280,22 +318,35 @@ func (s *Service) Close(ctx context.Context) {
 	s.background.Wait()
 }
 
-func (s *Service) supervisor(id string) (*supervisor, error) {
+func (s *Service) supervisor(sessionID string) (*supervisor, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closing {
 		return nil, ErrClosing
 	}
-	if found := s.supervisors[id]; found != nil {
+	if found := s.supervisors[sessionID]; found != nil {
 		return found, nil
 	}
 	return nil, ErrNoRecord
 }
 
-func (s *Service) find(id string) *supervisor {
+func (s *Service) find(sessionID string) *supervisor {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.supervisors[id]
+	return s.supervisors[sessionID]
+}
+
+// knows says whether a session has this sandbox, or is about to get it.
+func (s *Service) knows(sandboxID string) bool { return s.findByID(sandboxID) != nil }
+
+func (s *Service) findByID(sandboxID string) *supervisor {
+	for _, supervisor := range s.all() {
+		row := supervisor.shown.Load()
+		if row.ID == sandboxID || row.Operation != nil && row.Operation.NextID == sandboxID {
+			return supervisor
+		}
+	}
+	return nil
 }
 
 func (s *Service) all() []*supervisor {
@@ -310,5 +361,13 @@ func (s *Service) all() []*supervisor {
 
 // allOf returns the supervisors of the sandboxes that a runtime holds.
 func (s *Service) allOf(b *backend) []*supervisor {
-	return slices.DeleteFunc(s.all(), func(supervisor *supervisor) bool { return supervisor.backend != b })
+	return slices.DeleteFunc(s.all(), func(supervisor *supervisor) bool { return supervisor.shown.Load().Runtime != b.name })
+}
+
+// newID returns a random UUID, version 4.
+func newID() string {
+	var id [16]byte
+	_, _ = rand.Read(id[:]) // It never fails.
+	id[6], id[8] = id[6]&0x0f|0x40, id[8]&0x3f|0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
 }

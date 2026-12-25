@@ -5,7 +5,7 @@
   import { installedApps } from '../../state/installed-apps.svelte'
   import type { LiveSession } from '../../state/live-session.svelte'
   import type { LiveWorkspace } from '../../state/live-workspace.svelte'
-  import { capitalized, isolationName } from '../../state/runtimes'
+  import { capitalized, isolationName, type RuntimeChoice } from '../../state/runtimes'
   import { doing } from '../../state/live-environment.svelte'
   import { elapsed } from '../../state/status'
   import type { SandboxConfig } from '../../state/workspace.svelte'
@@ -150,7 +150,7 @@
   const needsConfig = $derived(settings === 'not_approved' || settings === 'invalid')
 
   async function readConfig() {
-    config = await workspace.sandboxConfig(session.project)
+    config = await workspace.sandboxConfig(session.project, session.info.runtime as RuntimeChoice)
     void environment.measure()
   }
   $effect(() => {
@@ -219,6 +219,10 @@
     onact={act}
     apps={session.worktree.condition === 'ready' ? installedApps.shown : []}
     onopen={(app) => void open(openIn(app, session.info.folder))}
+    runtime={session.info.runtime}
+    onruntime={(next) => void environment.switchTo(next)}
+    whyUnavailable={(one) => workspace.whyUnavailable(one)}
+    hasTerminals={!!sidebar.terminals.length}
     onport={canOpenApps() ? (port) => void open(openServer(port)) : undefined}
   >
     {#snippet notice()}
@@ -226,7 +230,12 @@
         <p class="notice">The last try to make a new {place} failed: {sandbox.failure.message}</p>
       {/if}
       {#if needsConfig && config && (config.problem || !config.approved)}
-        <SandboxApproval {config} onapprove={approve} onreload={readConfig} />
+        <SandboxApproval
+          {config}
+          runtime={session.info.runtime}
+          onapprove={approve}
+          onreload={readConfig}
+        />
       {:else if settings === 'changed'}
         <p class="notice">
           The sandbox settings have changed. They apply the next time Claude starts, or now with a
@@ -329,8 +338,8 @@
         </Facts>
         {#if !isolated}
           <p class="notice">
-            A container sees only the worktree and what Claude needs. New sessions get one, unless
-            the sandbox settings choose this computer. This one stays as it is.
+            A container or a VM sees only the worktree and what Claude needs. You can move this
+            session to one above, under Sandbox.
           </p>
         {/if}
       </Fold>

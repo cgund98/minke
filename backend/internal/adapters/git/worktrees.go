@@ -17,9 +17,11 @@ import (
 const (
 	minkeFolder     = ".minke"
 	worktreesFolder = "worktrees"
-	// sandboxFile is the one file in .minke that belongs to the repository.
+	// A repository can track these two files in .minke, and no others.
 	sandboxFile = "sandbox.toml"
-	ignoreRule  = "*\n!" + sandboxFile + "\n"
+	ignoreFile  = ".gitignore"
+	// defaultIgnoreRules hide everything in .minke but the settings of the sandboxes.
+	defaultIgnoreRules = "*\n!" + sandboxFile + "\n"
 	// statusTimeout is for commands that read every file of a worktree.
 	statusTimeout = time.Minute
 	headRefs      = "refs/heads/"
@@ -154,8 +156,10 @@ func (g Worktrees) PrepareFolders(ctx context.Context, repository string) error 
 		return refused(err)
 	}
 	top := filepath.Join(repository, minkeFolder)
-	if tracked != "" && tracked != minkeFolder+"/"+sandboxFile+"\x00" {
-		return unusable("Minke keeps worktrees in %s, but the repository has files of its own there.", top)
+	for file := range strings.SplitSeq(tracked, "\x00") {
+		if file != "" && file != minkeFolder+"/"+sandboxFile && file != minkeFolder+"/"+ignoreFile {
+			return unusable("Minke keeps worktrees in %s, but the repository has files of its own there.", top)
+		}
 	}
 	for _, folder := range []string{top, filepath.Join(top, worktreesFolder)} {
 		info, err := os.Lstat(folder)
@@ -177,27 +181,38 @@ func unusable(format string, args ...any) error {
 	return &project.UnusableFolderError{Message: fmt.Sprintf(format, args...)}
 }
 
-// KeepIgnored lets the project's Git ignore .minke, the rule itself included, but not the
-// settings of the sandboxes: a project can commit them.
+// KeepIgnored writes the default .minke/.gitignore when there is none. It ignores
+// everything there, itself included, but not the settings of the sandboxes: a project can
+// commit them. A file that exists is the user's, and stays as it is.
 // It does nothing where there are no worktrees.
 func (Worktrees) KeepIgnored(repository string) error {
 	top := filepath.Join(repository, minkeFolder)
 	if info, err := os.Lstat(filepath.Join(top, worktreesFolder)); err != nil || !info.IsDir() {
 		return nil
 	}
-	rule := filepath.Join(top, ".gitignore")
+	rule := filepath.Join(top, ignoreFile)
 	info, err := os.Lstat(rule)
 	switch {
 	case err == nil && !info.Mode().IsRegular():
 		return unusable("Minke needs the file %s, but something else is there.", rule)
 	case err == nil:
-		if content, err := os.ReadFile(rule); err != nil || string(content) == ignoreRule { //nolint:gosec // A fixed name in the project.
-			return err
-		}
+		return nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return err
 	}
-	return os.WriteFile(rule, []byte(ignoreRule), 0o644) //nolint:gosec // As the rest of the repository.
+	// O_EXCL, because the user can save a file of their own since the look above.
+	file, err := os.OpenFile(rule, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // As the rest of the repository.
+	if errors.Is(err, fs.ErrExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	_, err = file.WriteString(defaultIgnoreRules)
+	if err = errors.Join(err, file.Close()); err != nil {
+		// Half a file would count as the user's from now on.
+		return errors.Join(err, os.Remove(rule))
+	}
+	return nil
 }
 
 // Occupied also sees a link that leads nowhere.

@@ -2302,6 +2302,15 @@
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
+          },
+          "runtime": {
+            "description": "What runs its sandbox. Missing: what the project's settings say. host is this computer itself, where the agent can do all that the user can do",
+            "enum": [
+              "host",
+              "docker",
+              "microvm"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -3153,6 +3162,24 @@
         ],
         "type": "object"
       },
+      "SandboxRuntimeChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "runtime": {
+            "description": "host is this computer itself, where the agent can do all that the user can do",
+            "enum": [
+              "host",
+              "docker",
+              "microvm"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "runtime"
+        ],
+        "type": "object"
+      },
       "SandboxRuntimeList": {
         "additionalProperties": false,
         "properties": {
@@ -3216,7 +3243,7 @@
             "type": "integer"
           },
           "runtime": {
-            "description": "docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is",
+            "description": "docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is, until the user changes it",
             "type": "string"
           },
           "setup": {
@@ -3373,7 +3400,7 @@
             "type": "string"
           },
           "runtime": {
-            "description": "What runs its sandbox: host, docker, or microvm. It never changes",
+            "description": "What runs its sandbox: host, docker, or microvm. The user can change it",
             "type": "string"
           },
           "terminals": {
@@ -4332,6 +4359,21 @@
             "schema": {
               "maxLength": 64,
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the session will choose instead of the project's. effective and problem are about that one then",
+            "explode": false,
+            "in": "query",
+            "name": "runtime",
+            "schema": {
+              "description": "What the session will choose instead of the project's. effective and problem are about that one then",
+              "enum": [
+                "host",
+                "docker",
+                "microvm"
+              ],
               "type": "string"
             }
           }
@@ -6631,6 +6673,60 @@
           }
         },
         "summary": "Measure a sandbox, and open its servers on this computer",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/sandbox/runtime": {
+      "put": {
+        "operationId": "change-sandbox-runtime",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxRuntimeChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Give a session a sandbox of another kind, and wait until it runs. The worktree and the conversation stay",
         "tags": [
           "Sessions"
         ]

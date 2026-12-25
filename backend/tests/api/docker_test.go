@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -55,8 +56,30 @@ type isolatingRuntime struct {
 	env   []string // Of the API.
 	// inspect prints all that the runtime tells about a sandbox.
 	inspect func(name string) (string, error)
-	// list prints the sandboxes of the session, and only those that run, if wanted.
-	list func(onlyRunning bool) (string, error)
+	// list prints the sandboxes with this ID, and only those that run, if wanted.
+	list func(id string, onlyRunning bool) (string, error)
+	// remove deletes what a failed test leaves of a sandbox.
+	remove func(id string)
+}
+
+var sandboxName = regexp.MustCompile(`^minke-(?:[a-z0-9]{8}-)?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})-g[0-9]+$`)
+
+// sandboxID returns the ID of the session's sandbox, which runs. It is removed at the end of
+// the test, if it is still there.
+func (s *server) sandboxID(t *testing.T, session string, remove func(id string)) string {
+	t.Helper()
+	details := decode[sessions.SandboxDetails](t, s.do(t, http.MethodGet, session+"/sandbox/details", nil, nil), http.StatusOK)
+	found := sandboxName.FindStringSubmatch(details.Name)
+	require.NotNil(t, found, "%q", details.Name)
+	t.Cleanup(func() { remove(found[1]) })
+	return found[1]
+}
+
+func removeContainers(id string) {
+	out, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=dev.minke.id="+id).Output() //nolint:gosec,usetesting // The test's context has ended.
+	if found := strings.Fields(string(out)); len(found) > 0 {
+		_ = exec.Command("docker", append([]string{"rm", "-f"}, found...)...).Run() //nolint:gosec,usetesting // As above.
+	}
 }
 
 func TestAgentInAContainer(t *testing.T) {
@@ -65,20 +88,16 @@ func TestAgentInAContainer(t *testing.T) {
 		out, err := exec.Command("docker", args...).CombinedOutput() //nolint:usetesting // Also at the end of the test.
 		return strings.TrimSpace(string(out)), err
 	}
-	t.Cleanup(func() {
-		if ids, _ := docker("ps", "-aq", "--filter", "label=dev.minke.id=s1"); ids != "" {
-			_, _ = docker(append([]string{"rm", "-f"}, strings.Fields(ids)...)...)
-		}
-	})
 	testIsolatedAgent(t, isolatingRuntime{
 		name: "docker", image: image, env: []string{"DOCKER_HOST=" + os.Getenv("DOCKER_HOST")},
 		inspect: func(name string) (string, error) { return docker("inspect", name) },
-		list: func(onlyRunning bool) (string, error) {
+		list: func(id string, onlyRunning bool) (string, error) {
 			if onlyRunning {
-				return docker("ps", "-q", "--filter", "label=dev.minke.id=s1")
+				return docker("ps", "-q", "--filter", "label=dev.minke.id="+id)
 			}
-			return docker("ps", "-aq", "--filter", "label=dev.minke.id=s1")
+			return docker("ps", "-aq", "--filter", "label=dev.minke.id="+id)
 		},
+		remove: removeContainers,
 	})
 }
 
@@ -117,17 +136,15 @@ func loadForVMs(t *testing.T, msb msbCommand, image string) {
 	require.NoError(t, err, printed)
 }
 
-// removeVMs removes those of sessions that no person has, and their disks.
-func removeVMs(msb msbCommand, sessions ...string) {
-	for _, id := range sessions {
-		if names, _ := msb("list", "--quiet", "--label", "dev.minke.id="+id); names != "" {
-			_, _ = msb(append([]string{"remove", "--force"}, strings.Fields(names)...)...)
-		}
-		volumes, _ := msb("volume", "list", "--quiet")
-		for _, name := range strings.Fields(volumes) {
-			if strings.Contains(name, "."+id+".") {
-				_, _ = msb("volume", "remove", name)
-			}
+// removeVM removes the VM of a test, and its disks.
+func removeVM(msb msbCommand, id string) {
+	if names, _ := msb("list", "--quiet", "--label", "dev.minke.id="+id); names != "" {
+		_, _ = msb(append([]string{"remove", "--force"}, strings.Fields(names)...)...)
+	}
+	volumes, _ := msb("volume", "list", "--quiet")
+	for _, name := range strings.Fields(volumes) {
+		if strings.Contains(name, "."+id+".") {
+			_, _ = msb("volume", "remove", name)
 		}
 	}
 }
@@ -136,29 +153,32 @@ func TestAgentInAVM(t *testing.T) {
 	image := buildImage(t, "MINKE_TEST_MICROVM_IMAGE")
 	home, msb := microsandboxProgram(t)
 	loadForVMs(t, msb, image)
-	list := func(onlyRunning bool) (string, error) {
-		args := []string{"list", "--quiet", "--label", "dev.minke.id=s1"}
+	list := func(id string, onlyRunning bool) (string, error) {
+		args := []string{"list", "--quiet", "--label", "dev.minke.id=" + id}
 		if onlyRunning {
 			args = append(args, "--running")
 		}
 		return msb(args...)
 	}
 	t.Cleanup(func() {
-		removeVMs(msb, "s1")
 		printed, err := msb("image", "remove", "--force", image)
 		assert.NoError(t, err, printed)
 	})
-	testIsolatedAgent(t, isolatingRuntime{
+	ids := testIsolatedAgent(t, isolatingRuntime{
 		name: "microvm", image: image, env: []string{"MINKE_MICROSANDBOX_HOME=" + home},
 		inspect: func(name string) (string, error) { return msb("inspect", name, "--format", "json") },
 		list:    list,
+		remove:  func(id string) { removeVM(msb, id) },
 	})
 	volumes, err := msb("volume", "list")
 	require.NoError(t, err)
-	assert.NotContains(t, volumes, ".s1.", "its disk is gone with the session")
+	for _, id := range ids {
+		assert.NotContains(t, volumes, "."+id+".", "its disk is gone with it")
+	}
 }
 
-func testIsolatedAgent(t *testing.T, runtime isolatingRuntime) {
+// testIsolatedAgent returns the IDs of the sandboxes that there were.
+func testIsolatedAgent(t *testing.T, runtime isolatingRuntime) []string {
 	t.Helper()
 	image := runtime.image
 	appPath, tokens := t.TempDir(), t.TempDir()
@@ -190,6 +210,7 @@ func testIsolatedAgent(t *testing.T, runtime isolatingRuntime) {
 	}
 
 	assert.Equal(t, "Linux "+worktree+" yes", ask("echo $(uname) $(pwd) $FROM_FILE"))
+	id := s.sandboxID(t, session, runtime.remove)
 	// In a container, nobody is asked before a command runs.
 	w = s.openWindow(t)
 	before := len(w.texts())
@@ -247,7 +268,7 @@ func testIsolatedAgent(t *testing.T, runtime isolatingRuntime) {
 	require.NoError(t, err)
 	require.NoError(t, reached.Body.Close())
 	assert.Equal(t, "from inside", string(body))
-	assert.Regexp(t, "^minke-([a-z0-9]{8}-)?s1-g1$", details.Name)
+	assert.Regexp(t, id+"-g1$", details.Name)
 	assert.Empty(t, details.DockerProblem)
 	assert.Equal(t, 512, details.MemoryLimitMB)
 	assert.Positive(t, *details.MemoryUsedMB)
@@ -309,15 +330,38 @@ func testIsolatedAgent(t *testing.T, runtime isolatingRuntime) {
 	s.send(t, `{"event":"shutdown"}`)
 	s.waitForCleanExit(t)
 	assert.Less(t, time.Since(begin), 6*time.Second)
-	running, err := runtime.list(true)
+	running, err := runtime.list(id, true)
 	require.NoError(t, err)
 	assert.Empty(t, running)
 	s = startServerIn(t, appPath, env...)
 	s.useContainers(t)
 	assert.Equal(t, "twice", ask("echo $FROM_FILE"))
+
+	// Out of the sandbox and into another one. The conversation goes along.
+	moveTo := func(name string) {
+		t.Helper()
+		moved := decode[sessions.SandboxState](t, s.do(t, http.MethodPut, session+"/sandbox/runtime", sessions.SandboxRuntimeChoice{Runtime: name}, nil), http.StatusOK)
+		assert.Equal(t, "running", moved.Phase, "%+v", moved.Failure)
+		assert.Equal(t, name, moved.Runtime)
+		assert.Equal(t, name, s.list(t)[0].Runtime)
+	}
+	moveTo("host")
+	left, err := runtime.list(id, false)
+	require.NoError(t, err)
+	assert.Empty(t, left)
+	assert.Equal(t, "outside", ask(`echo ${FROM_FILE:-outside}`))
+	assert.Contains(t, w.texts(), "twice")
+	moveTo(runtime.name)
+	next := s.sandboxID(t, session, runtime.remove)
+	assert.NotEqual(t, id, next)
+	assert.Equal(t, "twice", ask("echo $FROM_FILE"))
+	assert.Contains(t, w.texts(), "outside")
+	assert.Contains(t, w.texts(), "Linux "+worktree+" yes")
+
 	require.Equal(t, http.StatusNoContent, s.do(t, http.MethodDelete, session+"?worktree=discard", nil, nil).status)
 	require.Eventually(t, func() bool {
-		left, err := runtime.list(false)
+		left, err := runtime.list(next, false)
 		return err == nil && left == ""
 	}, 10*time.Second, 100*time.Millisecond)
+	return []string{id, next}
 }

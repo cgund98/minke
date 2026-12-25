@@ -1,5 +1,6 @@
 import type { Schemas } from '../api/events'
 import type { NewSession } from './draft.svelte'
+import type { RuntimeChoice } from './runtimes'
 import type { Status } from './status'
 import type { Model, ModelChoice, Session } from './types'
 
@@ -46,7 +47,7 @@ export abstract class Workspace<S extends Session = Session> {
   abstract readonly models: Model[]
   /** What a new session begins with. */
   abstract readonly choice: ModelChoice
-  /** The sample data also has what is not built, such as a choice of sandboxes. */
+  /** The sample data also has what is not built, such as servers of its own. */
   readonly isSample: boolean = false
   /** Counts the changes of any project's sandbox settings. What was read before is out of date. */
   sandboxChanges = $state(0)
@@ -57,8 +58,11 @@ export abstract class Workspace<S extends Session = Session> {
   abstract start(project: string, starting: NewSession): Now<S | string>
   /** The branches that a session can start from. */
   abstract branches(project: string): Now<BranchChoice>
-  /** Where a new session would work. Nothing if that is not known. */
-  abstract sandboxConfig(project: string): Now<SandboxConfig | undefined>
+  /**
+   * Where a new session would work: as the project says, or in the runtime that the person has
+   * chosen instead. Nothing if that is not known.
+   */
+  abstract sandboxConfig(project: string, runtime?: RuntimeChoice): Now<SandboxConfig | undefined>
   /** Why this computer cannot run sandboxes of this kind now. Empty if it can, or if nobody knows. */
   abstract whyUnavailable(runtime: string): Now<string>
   /** Agrees to what the project's settings run. Returns them as they are then, or what is wrong. */

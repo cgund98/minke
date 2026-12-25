@@ -14,8 +14,10 @@
 </script>
 
 <span class="copyable">
-  {#if href}<a {href} target="_blank" rel="noreferrer" onclick={onopen}><code>{text}</code></a>
-  {:else}<code>{text}</code>{/if}
+  {#if href}<a {href} target="_blank" rel="noreferrer" onclick={onopen}>
+      <code title={text}>{text}</code>
+    </a>
+  {:else}<code title={text}>{text}</code>{/if}
   <CopyButton {text} {what} />
 </span>
 
@@ -32,11 +34,14 @@
 
   code {
     min-width: 0;
+    overflow: hidden;
     font-size: 12px;
-    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   a {
+    display: flex;
     min-width: 0;
     color: inherit;
     text-decoration: underline;

@@ -6,6 +6,7 @@ import type { NewSession } from './draft.svelte'
 import { applyChange, type LiveList } from './live-list'
 import { LiveSession } from './live-session.svelte'
 import { projectNames } from './project-names'
+import type { RuntimeChoice } from './runtimes'
 import { liveStatus, terms, type Status } from './status'
 import type { Model, ModelChoice } from './types'
 import {
@@ -172,10 +173,14 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       session.info = { ...session.info, worktree: event.data as Schemas['WorktreeChangedPayload'] }
       if (session === this.#shown) session.readBranch()
     }
-    if (event.type === 'minke.sandbox.v1.changed')
-      this.#sessions
-        .get(event.subject ?? '')
-        ?.environment.apply(event.data as Schemas['SandboxChangedPayload'])
+    if (event.type === 'minke.sandbox.v1.changed') {
+      const session = this.#sessions.get(event.subject ?? '')
+      if (!session) return
+      const state = event.data as Schemas['SandboxChangedPayload']
+      const { runtime, isolated } = state
+      if (runtime !== session.info.runtime) session.info = { ...session.info, runtime, isolated }
+      session.environment.apply(state)
+    }
     if (event.type === 'minke.code_review.v1.changed') {
       const session = this.#sessions.get(event.subject ?? '')
       if (!session) return
@@ -249,12 +254,15 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     return { names: data?.branches ?? [], byDefault: data?.default ?? '' }
   }
 
-  async sandboxConfig(project: string): Promise<SandboxConfig | undefined> {
+  async sandboxConfig(
+    project: string,
+    runtime?: RuntimeChoice
+  ): Promise<SandboxConfig | undefined> {
     const projectId = this.#idOf(project)
     if (!projectId) return undefined
     const { data } = await answerOf(
       this.client.GET('/api/v1/projects/{projectId}/sandbox-config', {
-        params: { path: { projectId } }
+        params: { path: { projectId }, query: { runtime } }
       })
     )
     return data
@@ -313,13 +321,16 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     return data ? { ...data, approved: true } : (problem ?? '')
   }
 
-  async start(project: string, { name, base, draft }: NewSession): Promise<LiveSession | string> {
+  async start(
+    project: string,
+    { name, base, runtime, draft }: NewSession
+  ): Promise<LiveSession | string> {
     const projectId = this.#idOf(project)
     if (!projectId) return 'Choose a project.'
     const { data, problem } = await answerOf(
       this.client.PUT('/api/v1/sessions/{sessionId}', {
         params: { path: { sessionId: crypto.randomUUID() } },
-        body: { projectId, name, baseBranch: base }
+        body: { projectId, name, baseBranch: base, runtime: runtime || undefined }
       })
     )
     if (!data) return problem ?? ''

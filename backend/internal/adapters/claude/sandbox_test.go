@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 )
@@ -18,13 +19,20 @@ type someProjects []project.Project
 
 func (p someProjects) List(context.Context) ([]project.Project, error) { return p, nil }
 
+// talking is one conversation, which every session has.
+type talking agent.ConversationID
+
+func (c talking) GetBySessionID(context.Context, string) (agent.StoredSession, error) {
+	return agent.StoredSession{ConversationID: agent.ConversationID(c)}, nil
+}
+
 func attachedIn(folder string) func(string) string {
 	return func(sessionID string) string { return filepath.Join(folder, sessionID) }
 }
 
 func TestSessionsThatCannotShareHaveTheirOwnSettings(t *testing.T) {
 	data := t.TempDir()
-	files := NewSandboxFiles(data, attachedIn(data), t.TempDir(), TokenFile{}, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(data, attachedIn(data), t.TempDir(), TokenFile{}, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
 	needs, err := files.Prepare(t.Context(), "s1", "p1", false)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(data, "sessions/s1/claude"), needs.Mounts[0].Source)
@@ -36,7 +44,7 @@ func TestSandboxFiles(t *testing.T) {
 	require.NoError(t, os.Mkdir(filepath.Join(user, "skills"), 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(user, "CLAUDE.md"), []byte("be kind"), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(user, "settings.json"), []byte("{}"), 0o600))
-	files := NewSandboxFiles(data, attachedIn(data), user, TokenFile{}, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(data, attachedIn(data), user, TokenFile{}, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
 
 	needs, err := files.Prepare(t.Context(), "s1", "p1", true)
 	require.NoError(t, err)
@@ -74,7 +82,7 @@ func TestSandboxFiles(t *testing.T) {
 func TestADamagedFolderIsRepaired(t *testing.T) {
 	data, user := t.TempDir(), t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(user, "CLAUDE.md"), []byte("be kind"), 0o600))
-	files := NewSandboxFiles(data, attachedIn(data), user, TokenFile{}, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(data, attachedIn(data), user, TokenFile{}, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
 	settings := filepath.Join(data, "projects/p1/claude")
 	instructions := filepath.Join(settings, "CLAUDE.md")
 	require.NoError(t, os.MkdirAll(filepath.Join(instructions, "inside", "deeper"), 0o700))
@@ -101,7 +109,7 @@ func TestADamagedFolderIsRepaired(t *testing.T) {
 func TestAReplacedTokenFileIsNoticed(t *testing.T) {
 	folder := t.TempDir()
 	token := filepath.Join(folder, "token")
-	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: token}, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: token}, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
 	prepare := func() []sandbox.Mount {
 		needs, err := files.Prepare(t.Context(), "s1", "p1", true)
 		require.NoError(t, err)
@@ -118,7 +126,7 @@ func TestAReplacedTokenFileIsNoticed(t *testing.T) {
 
 func TestTheUsualTokenFileMayComeLater(t *testing.T) {
 	usual := TokenFile{Path: filepath.Join(t.TempDir(), "secrets", "claude-token"), MayBeMissing: true}
-	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), usual, someProjects{}, slog.New(slog.DiscardHandler))
+	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), usual, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
 	without, err := files.Prepare(t.Context(), "s1", "p1", true)
 	require.NoError(t, err)
 	require.NoError(t, os.Mkdir(filepath.Dir(usual.Path), 0o700))
@@ -145,7 +153,7 @@ func TestTokenFile(t *testing.T) {
 	for path, refused := range map[string]bool{
 		token: false, link: false, committed: true, hidden: true, outside: true, filepath.Join(outside, "none"): true,
 	} {
-		files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: path}, someProjects{{ID: "p", Folder: inside}}, slog.New(slog.DiscardHandler))
+		files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: path}, someProjects{{ID: "p", Folder: inside}}, talking(""), slog.New(slog.DiscardHandler))
 		needs, err := files.Prepare(t.Context(), "s1", "p1", true)
 		if refused {
 			require.Error(t, err, path)

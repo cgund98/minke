@@ -39,7 +39,9 @@ var conversationID = regexp.MustCompile(`^[0-9a-fA-F-]{36}$`)
 // The agent can write to the folder. So a file is opened inside it only, has to be
 // a regular file, and nothing in it is trusted with more than being shown.
 type history struct {
-	projects string // The CLI's folder of transcripts.
+	// projects returns the CLI's folder of transcripts. It is another one once the session has
+	// moved into a sandbox, or out of one.
+	projects func() string
 	id       agent.ConversationID
 
 	mu      sync.Mutex // Held during reads of the file, which is local.
@@ -66,7 +68,7 @@ type indexedLine struct {
 	startsModelAnswer bool
 }
 
-func newHistory(projects string, id agent.ConversationID) *history {
+func newHistory(projects func() string, id agent.ConversationID) *history {
 	h := &history{projects: projects, id: id}
 	h.reset()
 	return h
@@ -85,7 +87,7 @@ func (h *history) open() (*os.File, error) {
 	if !conversationID.MatchString(string(h.id)) {
 		return nil, errNoTranscript
 	}
-	root, err := os.OpenRoot(h.projects)
+	root, err := os.OpenRoot(h.projects())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errNoTranscript
 	}

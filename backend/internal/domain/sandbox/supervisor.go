@@ -9,18 +9,18 @@ import (
 	"time"
 )
 
-// supervisor owns one sandbox. Its loop takes one command at a time, and is the
+// supervisor owns the sandbox of one session. Its loop takes one command at a time, and is the
 // only way to change the sandbox or its row.
 //
 // The loop itself does no slow work. It hands the current command to one job, a
 // goroutine that it starts, can cancel, and always waits for. So there is never
 // more than one job, and a Stop is heard while `pnpm install` runs.
 type supervisor struct {
-	id         string
+	sessionID  string
 	owner      string
 	repository Repository
 	workspace  SessionWorkspace
-	backend    *backend
+	backends   map[RuntimeName]*backend // Never changes.
 	feed       *ChangeFeed
 	logger     *slog.Logger
 
@@ -40,15 +40,17 @@ type supervisor struct {
 }
 
 type acceptedCommand struct {
-	kind  CommandKind
-	cause StopCause  // For commandResume: why a sandbox that ended meanwhile did.
-	reply chan error // Holds one, so answering never blocks.
+	kind    CommandKind
+	cause   StopCause   // For commandResume: why a sandbox that ended meanwhile did.
+	runtime RuntimeName // For CommandSwitch: where to.
+	reply   chan error  // Holds one, so answering never blocks.
 }
 
 // job is one command at work or queued, with everybody who waits for its result.
 type job struct {
 	kind     CommandKind
 	cause    StopCause
+	runtime  RuntimeName
 	waiters  []chan error
 	replaced bool                    // Canceled, and unwinding: nobody may join it.
 	cancel   context.CancelCauseFunc // Nil until it starts.
@@ -116,7 +118,7 @@ func (s *supervisor) start(ctx context.Context, j *job) {
 	j.done = make(chan error, 1)
 	go func() {
 		defer j.cancel(nil)
-		j.done <- s.perform(ctx, j.kind, j.cause)
+		j.done <- s.perform(ctx, j.kind, j.cause, j.runtime)
 	}()
 }
 
@@ -150,7 +152,7 @@ func accept(current *job, queue []*job, c acceptedCommand) []*job {
 			last.replaced = true
 			last.cancel(ErrReplaced) // It unwinds, sends on done, and then c starts.
 		}
-		return append(queue, &job{kind: c.kind, cause: c.cause, waiters: []chan error{c.reply}})
+		return append(queue, &job{kind: c.kind, cause: c.cause, runtime: c.runtime, waiters: []chan error{c.reply}})
 	}
 }
 
@@ -158,7 +160,11 @@ func accept(current *job, queue []*job, c acceptedCommand) []*job {
 // does: an accepted command belongs to the supervisor, not to the page that sent
 // it.
 func (s *supervisor) do(ctx context.Context, kind CommandKind, cause StopCause) error {
-	c := acceptedCommand{kind: kind, cause: cause, reply: make(chan error, 1)}
+	return s.send(ctx, acceptedCommand{kind: kind, cause: cause})
+}
+
+func (s *supervisor) send(ctx context.Context, c acceptedCommand) error {
+	c.reply = make(chan error, 1)
 	select {
 	case s.commands <- c:
 	case <-s.gone:
@@ -195,10 +201,15 @@ func (s *supervisor) save(ctx context.Context) error {
 	}
 	row := s.row // Shown even if storing failed: it is what we know to be true.
 	s.shown.Store(&row)
-	s.feed.changed(s.id)
+	s.feed.changed(s.sessionID)
 	return err
 }
 
-func (s *supervisor) ref() Ref { return Ref{Owner: s.owner, ID: s.id, Generation: s.row.Generation} }
+func (s *supervisor) ref() Ref {
+	return Ref{Owner: s.owner, ID: s.row.ID, Generation: s.row.Generation}
+}
+
+// backend is the one that has the sandbox. Only who owns the row may ask.
+func (s *supervisor) backend() *backend { return s.backends[s.row.Runtime] }
 
 func now() time.Time { return time.Now().UTC() }

@@ -15,7 +15,7 @@ type ChangedPayload struct{ Status Status }
 // NewChanged returns the event for a sandbox whose status is now this.
 func NewChanged(status Status) events.Event {
 	return events.New(events.NewParams{
-		Source: "minke/sandbox", Type: TypeChanged, Subject: status.ID,
+		Source: "minke/sandbox", Type: TypeChanged, Subject: status.SessionID,
 		Data: ChangedPayload{Status: status},
 	})
 }

@@ -88,7 +88,7 @@ func BuildSpec(config Config, runtime sandbox.RuntimeName, session SessionPaths,
 		archive = config.Archive.Path
 	}
 	return sandbox.Spec{
-		Runtime: runtime, Dir: session.Worktree, Env: env, ImageArchive: archive,
+		Dir: session.Worktree, Env: env, ImageArchive: archive,
 		Image: config.ImageFor(runtime), User: user, Home: home, MemoryMB: config.MemoryMB, CPUs: config.CPUs,
 		Mounts: mounts, Checks: append(checks, needs.Checks...),
 	}, nil
@@ -100,9 +100,9 @@ func cacheVolume(projectID, folder string) string {
 	return fmt.Sprintf("minke-cache-%s-%x", projectID, sha256.Sum256([]byte(folder)))[:len("minke-cache-")+len(projectID)+1+12]
 }
 
-// HasMade says whether a sandbox was made of these settings. The runtime is no part of
-// that: it only counts for new sessions.
-func (c Config) HasMade(projectID string, spec sandbox.Spec, setup []string) bool {
+// HasMade says whether a sandbox of this runtime was made of these settings. Which runtime
+// they name is no part of that: it only counts for new sessions.
+func (c Config) HasMade(projectID string, runtime sandbox.RuntimeName, spec sandbox.Spec, setup []string) bool {
 	var volumes, wanted []string
 	for _, m := range spec.Mounts {
 		if m.Volume && m.DiskGB == 0 {
@@ -119,6 +119,6 @@ func (c Config) HasMade(projectID string, spec sandbox.Spec, setup []string) boo
 			env[name] = value
 		}
 	}
-	return c.ImageFor(spec.Runtime) == spec.Image && c.MemoryMB == spec.MemoryMB && c.CPUs == spec.CPUs &&
+	return c.ImageFor(runtime) == spec.Image && c.MemoryMB == spec.MemoryMB && c.CPUs == spec.CPUs &&
 		slices.Equal(c.Setup, setup) && slices.Equal(wanted, volumes) && maps.Equal(c.Env, env)
 }

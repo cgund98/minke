@@ -1,4 +1,5 @@
-import type { ModelChoice, Sandbox } from './types'
+import type { RuntimeChoice } from './runtimes'
+import type { ModelChoice } from './types'
 
 /** The API has the same limit. Checked here too, so that nobody waits for a copy in vain. */
 const MAX_BYTES = 100 * 1024 * 1024
@@ -120,7 +121,8 @@ export class NewSession {
   name = $state('')
   /** The source branch. Empty until the project's branches are known. */
   base = $state('')
-  sandbox = $state<Sandbox>('Container')
+  /** Where Claude works. Empty: where the project's settings say. */
+  runtime = $state<RuntimeChoice | ''>('')
   readonly draft: Draft
 
   constructor(choice?: ModelChoice) {

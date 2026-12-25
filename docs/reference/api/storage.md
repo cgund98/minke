@@ -11,7 +11,7 @@ Everything is in one folder, the app path. The shell passes the operating system
 | `db/` | The SQLite database. `--db-subpath` or `MINKE_DB_SUBPATH` names another folder inside the app path |
 | `sandbox.toml` | The user's [defaults](../sandboxes/sandbox-config.md#the-users-defaults) for the sandboxes of all projects. Missing until there are any |
 | `projects/<id>/claude/` | Claude's settings in the project's [containers](../sandboxes/sandbox.md#containers) |
-| `sessions/<id>/transcripts/` | The conversations of a session that runs in a container or VM. They stay when the session is deleted |
+| `sessions/<id>/transcripts/` | The conversations of a session that runs, or once ran, in a container or VM. They stay when the session is deleted |
 | `sessions/<id>/claude/` | Claude's settings of a session that runs in a [VM](../sandboxes/sandbox.md#vms). Deleted with the session |
 | `sessions/<id>/uploads/`, `sessions/<id>/attachments/` | Copies of [attached files](../agents/attachments.md#where-they-are) |
 | `host-sandboxes/` | A small file for each [host sandbox](../sandboxes/sandbox.md#the-host-sandbox) and each program in it |
@@ -23,6 +23,19 @@ The conversations of other sessions are not here, but in the CLI's own files. Ca
 ## Database
 
 `backend/internal/adapters/sqlite/` holds the connection, the migrations, and the transaction manager. Migrations run at the start, each once and in a transaction. While nothing is released, there is only one, `0001_initial.sql`. Change it, and [start afresh](../codebase/environment.md#files) with your copy. From the first release on, add another instead. The driver is `modernc.org/sqlite`, which needs no C compiler.
+
+### Sandboxes
+
+Each session has one row in `sandboxes`, made in the same transaction as the session's own.
+
+| Column | Holds |
+| --- | --- |
+| `id` | A UUID of its own, which the container or VM has in its name and labels. It is a new one with [another kind of sandbox](../sandboxes/sandbox.md#another-kind-of-sandbox) |
+| `session_id` | The session. The row of a session cannot be deleted while its sandbox has one (`ON DELETE RESTRICT`), so nothing is left behind that no row explains |
+| `runtime` | `host`, `docker`, or `microvm` |
+| `record` | The rest of its state, as JSON. Only the engine reads it, and always as a whole |
+
+Everything outside of the engine, such as routes and events, names a sandbox by its session.
 
 ## Repositories
 

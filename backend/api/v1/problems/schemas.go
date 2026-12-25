@@ -44,6 +44,7 @@ const (
 	TypeSandboxDeleting         = documentation + "sandbox-deleting"
 	TypeSandboxCommandReplaced  = documentation + "sandbox-command-replaced"
 	TypeSandboxUnavailable      = documentation + "sandbox-unavailable"
+	TypeSandboxNotChanged       = documentation + "sandbox-not-changed"
 	TypeSandboxNotRunning       = documentation + "sandbox-not-running"
 	TypeTooManyTerminals        = documentation + "too-many-terminals"
 	TypeInputNotRead            = documentation + "input-not-read"

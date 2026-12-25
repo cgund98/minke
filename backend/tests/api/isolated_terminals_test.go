@@ -5,9 +5,7 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,15 +23,7 @@ func TestDockerTerminals(t *testing.T) {
 	if image == "" {
 		t.Skip("set MINKE_TEST_DOCKER_IMAGE to an image with git")
 	}
-	t.Cleanup(func() {
-		for _, id := range terminalSessions {
-			out, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=dev.minke.id="+id).Output() //nolint:gosec,usetesting // The test's context has ended.
-			if found := strings.Fields(string(out)); len(found) > 0 {
-				_ = exec.Command("docker", append([]string{"rm", "-f"}, found...)...).Run() //nolint:gosec,usetesting // As above.
-			}
-		}
-	})
-	testIsolatedTerminals(t, isolatingRuntime{name: "docker", image: image, env: []string{"DOCKER_HOST=" + os.Getenv("DOCKER_HOST")}})
+	testIsolatedTerminals(t, isolatingRuntime{name: "docker", image: image, env: []string{"DOCKER_HOST=" + os.Getenv("DOCKER_HOST")}, remove: removeContainers})
 }
 
 func TestMicroVMTerminals(t *testing.T) {
@@ -43,17 +33,13 @@ func TestMicroVMTerminals(t *testing.T) {
 	}
 	home, msb := microsandboxProgram(t)
 	loadForVMs(t, msb, image)
-	t.Cleanup(func() { removeVMs(msb, terminalSessions...) })
-	testIsolatedTerminals(t, isolatingRuntime{name: "microvm", image: image, env: []string{"MINKE_MICROSANDBOX_HOME=" + home}})
+	testIsolatedTerminals(t, isolatingRuntime{name: "microvm", image: image, env: []string{"MINKE_MICROSANDBOX_HOME=" + home}, remove: func(id string) { removeVM(msb, id) }})
 }
-
-// terminalSessions are the IDs that testIsolatedTerminals uses.
-var terminalSessions = []string{"terminals1", "terminals2"}
 
 // Two sessions of one project each run a server on the same port, from a terminal.
 func testIsolatedTerminals(t *testing.T, runtime isolatingRuntime) {
 	t.Helper()
-	ids := terminalSessions
+	ids := []string{"terminals1", "terminals2"}
 	s := startServerIn(t, t.TempDir(), runtime.env...)
 	s.useContainers(t)
 	project := s.openProject(t, newRepository(t))
@@ -66,6 +52,7 @@ func testIsolatedTerminals(t *testing.T, runtime isolatingRuntime) {
 		added := decode[sessions.Session](t, s.do(t, http.MethodPut, path, sessions.NewSession{ProjectID: project.ID, Name: id, BaseBranch: "main"}, nil), http.StatusOK)
 		state := decode[sessions.SandboxState](t, s.do(t, http.MethodPost, path+"/sandbox/start", nil, nil), http.StatusOK)
 		require.Equal(t, "running", state.Phase, "%+v", state.Failure)
+		s.sandboxID(t, path, runtime.remove)
 		shell := s.openTabAt(t, path+"/terminals/a")
 		shells = append(shells, shell)
 		assert.Equal(t, "$ ", shell.reads(`^(?:\x1b\[\?2004h)?([^\r\n]*\$ )`), "the prompt does not repeat what the window says")

@@ -3,6 +3,7 @@ package agentprocess
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
@@ -41,7 +42,7 @@ func (s *Sandboxes) Status(sessionID string) agent.SandboxStatus {
 		// With a failure, the settings could not be applied. Taken for ready, it would be
 		// tried again without end.
 		Running:    status.Phase == sandbox.PhaseRunning && status.Failure == nil,
-		Restarting: status.Operation == sandbox.CommandRestart || status.Operation == sandbox.CommandRebuild,
+		Restarting: slices.Contains([]sandbox.CommandKind{sandbox.CommandRestart, sandbox.CommandRebuild, sandbox.CommandSwitch}, status.Operation),
 		Stage:      stageText[status.Stage],
 	}
 }

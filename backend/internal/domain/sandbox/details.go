@@ -17,7 +17,8 @@ const (
 type Details struct {
 	RuntimeName string // For people, such as "Docker".
 	Name, ID    string // In the runtime. Empty when there is none.
-	Spec        Spec   // What it was made of. Almost empty before the first start.
+	Runtime     RuntimeName
+	Spec        Spec // What it was made of. Empty before the first start.
 	Setup       []string
 	SetupDone   int   // How many of Setup have succeeded in this sandbox.
 	MemoryUsed  int64 // In bytes. 0 when unknown.
@@ -28,36 +29,37 @@ type Details struct {
 
 // Details measures a sandbox that runs. It also opens the ports on this computer that
 // lead to the servers in it, and closes those whose server has gone.
-func (s *Service) Details(ctx context.Context, id string) (Details, error) {
-	supervisor := s.find(id)
+func (s *Service) Details(ctx context.Context, sessionID string) (Details, error) {
+	supervisor := s.find(sessionID)
 	if supervisor == nil {
 		return Details{}, ErrNoRecord
 	}
 	row := *supervisor.shown.Load()
-	details := Details{RuntimeName: supervisor.backend.Health().Info.Name, Spec: row.Spec, Setup: row.Setup}
+	backend := s.backends[row.Runtime]
+	details := Details{RuntimeName: backend.Health().Info.Name, Runtime: row.Runtime, Spec: row.Spec, Setup: row.Setup}
 	if row.Seen != nil {
 		details.Name, details.ID = row.Seen.Name, row.Seen.Layer
 		if row.SetupLayer == row.Seen.Layer {
 			details.SetupDone = min(row.SetupDone, len(row.Setup))
 		}
 	}
-	if !row.running() || !supervisor.backend.Health().Up {
+	if !row.running() || !backend.Health().Up {
 		return details, nil
 	}
-	ref := Ref{Owner: s.owner, ID: id, Generation: row.Generation}
+	ref := Ref{Owner: s.owner, ID: row.ID, Generation: row.Generation}
 	sampleCtx, cancel := context.WithTimeout(ctx, sampleTimeout)
 	defer cancel()
-	sample, err := supervisor.backend.runtime.Sample(sampleCtx, ref)
+	sample, err := backend.runtime.Sample(sampleCtx, ref)
 	if err != nil {
 		if ctx.Err() == nil && !errors.Is(err, ErrNotRunning) && !errors.Is(err, ErrNotFound) {
-			s.logger.Warn("could not measure a sandbox", "sandbox", id, "error", err)
+			s.logger.Warn("could not measure a sandbox", "session", sessionID, "error", err)
 		}
 		return details, nil // It may just have stopped. The rest is still true.
 	}
 	details.MemoryUsed, details.DockerProblem = sample.MemoryUsed, sample.DockerProblem
-	details.Ports, err = supervisor.backend.processes.forward(ref, sample.Listening)
+	details.Ports, err = backend.processes.forward(ref, sample.Listening)
 	if err != nil {
-		s.logger.Warn("could not open a port for a sandbox", "sandbox", id, "error", err)
+		s.logger.Warn("could not open a port for a sandbox", "session", sessionID, "error", err)
 	}
 	return details, nil
 }
@@ -140,7 +142,7 @@ func (p *Processes) forward(ref Ref, inside []int) (ports []Port, err error) {
 	return ports, err
 }
 
-// usedPort is a port in a session's sandbox, of any generation.
+// usedPort is a port in a sandbox, of any generation.
 type usedPort struct {
 	id     string
 	number int

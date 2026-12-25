@@ -36,12 +36,12 @@ func TestAnImageArchiveIsForVMs(t *testing.T) {
 	spec, err := BuildSpec(vm, sandbox.RuntimeMicroVM, SessionPaths{ProjectID: "p1", Worktree: "/work/w", GitFolder: "/work/.git"}, AgentNeeds{}, sandbox.User{})
 	require.NoError(t, err)
 	assert.Equal(t, "/work/a.tar", spec.ImageArchive)
-	assert.True(t, vm.HasMade("p1", spec, nil))
+	assert.True(t, vm.HasMade("p1", sandbox.RuntimeMicroVM, spec, nil))
 
 	built.id = "sha256:" + strings.Repeat("b2", 32)
 	rebuilt, err := factory.ForRuntime(t.Context(), work, sandbox.RuntimeMicroVM)
 	require.NoError(t, err)
-	assert.False(t, rebuilt.HasMade("p1", spec, nil), "another image was built")
+	assert.False(t, rebuilt.HasMade("p1", sandbox.RuntimeMicroVM, spec, nil), "another image was built")
 
 	_, err = factory.ForRuntime(t.Context(), work, sandbox.RuntimeDocker)
 	require.ErrorContains(t, err, "only for VMs")
@@ -68,6 +68,8 @@ func TestAnImageArchiveIsForVMs(t *testing.T) {
 	state, err = service.Approve(t.Context(), "p1", "r9")
 	require.NoError(t, err)
 	require.ErrorContains(t, state.NewSessionProblem(), "there is no image")
+	require.ErrorContains(t, state.InRuntime(sandbox.RuntimeDocker).NewSessionProblem(), "only for VMs")
+	require.NoError(t, state.InRuntime(sandbox.RuntimeHost).NewSessionProblem())
 	assert.Equal(t, "build a.tar", service.BuildCommand(state))
 }
 

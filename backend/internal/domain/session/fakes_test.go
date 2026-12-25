@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sync"
 	"testing"
 
@@ -28,6 +29,7 @@ type world struct {
 	losses           []worktree.Losses // What each CheckRemoval finds, one after another.
 	config           sandboxconfig.Config
 	details          sandbox.Details
+	switched         bool // Also when "sandbox switch" fails.
 }
 
 // repository is the world's sessions.
@@ -52,7 +54,7 @@ func newWorld() *world {
 func (w *world) service(t *testing.T) *Service {
 	t.Helper()
 	s := NewService(Options{
-		Repository: repository{w}, Projects: projects{}, Folders: w, Configs: w, Worktrees: worktrees{w}, Attachments: w, AgentSettings: w, Turns: w.turns, Sandboxes: w, Agents: w,
+		Repository: repository{w}, Transactions: w, Projects: projects{}, Folders: w, Configs: w, Worktrees: worktrees{w}, Attachments: w, AgentSettings: w, Turns: w.turns, Sandboxes: w, Agents: w,
 		Logger: slog.New(slog.DiscardHandler),
 	})
 	t.Cleanup(s.Close)
@@ -252,14 +254,46 @@ func (w *world) UnlockGitFile(tree worktree.Worktree) (bool, error) {
 	return true, w.call("unlock " + tree.Folder)
 }
 
-func (w *world) Create(_ context.Context, id string) error {
+func (w *world) CopyConversation(_ context.Context, _ string, intoSandbox bool) error {
+	return w.call(fmt.Sprint("copy conversation, into a sandbox: ", intoSandbox))
+}
+
+func (w *world) WithTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
+	w.mu.Lock()
+	before := maps.Clone(w.sessions)
+	w.mu.Unlock()
+	err := fn(ctx)
+	if err != nil {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.sessions = before
+	}
+	return err
+}
+
+func (w *world) Create(_ context.Context, id string, runtime sandbox.RuntimeName) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if err := w.call("create sandbox"); err != nil {
 		return err
 	}
-	w.sandboxes[id] = sandbox.Status{Phase: sandbox.PhaseStopped}
+	w.sandboxes[id] = sandbox.Status{Phase: sandbox.PhaseStopped, Runtime: runtime}
 	return nil
+}
+
+func (w *world) Supervise(_ context.Context, id string) error {
+	_, err := w.Status(id)
+	return err
+}
+
+func (w *world) Switch(_ context.Context, id string, runtime sandbox.RuntimeName) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	err := w.call("sandbox switch")
+	if err == nil || w.switched {
+		w.sandboxes[id] = sandbox.Status{Phase: sandbox.PhaseRunning, Runtime: runtime}
+	}
+	return err
 }
 
 func (w *world) Do(ctx context.Context, id string, kind sandbox.CommandKind) error {

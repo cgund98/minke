@@ -76,10 +76,13 @@ CREATE TABLE sent_feedback (
   PRIMARY KEY (session_id, item_id)
 ) STRICT;
 
--- Without a foreign key: a sandbox may outlive its session until it is removed.
+-- Where a session works. The container or VM is outside the database, so the session cannot
+-- be deleted before somebody has removed it, and this row.
 CREATE TABLE sandboxes (
-  id     TEXT PRIMARY KEY,
-  record TEXT NOT NULL -- JSON.
+  id         TEXT PRIMARY KEY, -- A UUID. The session gets another one with another runtime.
+  session_id TEXT NOT NULL UNIQUE REFERENCES sessions (id) ON DELETE RESTRICT,
+  runtime    TEXT NOT NULL CHECK (runtime IN ('host', 'docker', 'microvm')),
+  record     TEXT NOT NULL -- What the engine knows beside that. JSON.
 ) STRICT;
 
 -- The conversation itself is in the CLI's own files.

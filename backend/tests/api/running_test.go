@@ -3,9 +3,7 @@ package api
 import (
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -68,12 +66,6 @@ func TestDockerSandboxThatIsSetUpIsRunning(t *testing.T) {
 	const id = "setup1"
 	s := startServerIn(t, t.TempDir(), "DOCKER_HOST="+os.Getenv("DOCKER_HOST"))
 	s.useContainers(t)
-	t.Cleanup(func() {
-		out, _ := exec.Command("docker", "ps", "-aq", "--filter", "label=dev.minke.id="+id).Output() //nolint:usetesting // The test's context has ended.
-		if found := strings.Fields(string(out)); len(found) > 0 {
-			_ = exec.Command("docker", append([]string{"rm", "-f"}, found...)...).Run() //nolint:gosec,usetesting // As above.
-		}
-	})
 	project := s.openProject(t, newRepository(t))
 	settings := projects.SandboxSettings{
 		Image: &image, MemoryMB: new(512), CPUs: new(1),
@@ -102,6 +94,7 @@ func TestDockerSandboxThatIsSetUpIsRunning(t *testing.T) {
 		_, err := os.Stat(filepath.Join(added.Folder, "begun"))
 		return err == nil
 	}, 30*time.Second, 50*time.Millisecond)
+	s.sandboxID(t, path, removeContainers)
 	assert.Equal(t, running.Running{Agents: []string{}, Sandboxes: []string{id}, Terminals: []running.SessionTerminals{}}, s.running(t))
 
 	require.NoError(t, os.WriteFile(filepath.Join(added.Folder, "go-on"), nil, 0o600))

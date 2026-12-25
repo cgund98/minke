@@ -6,6 +6,13 @@
   import Icon from '../../components/ui/Icon.svelte'
   import type { Port } from '../../state/environment.svelte'
   import { APP_NAMES, type AppId } from '../../state/installed-apps.svelte'
+  import {
+    capitalized,
+    placeName,
+    runtimeLabel,
+    RUNTIMES,
+    type RuntimeChoice
+  } from '../../state/runtimes'
   import type { Sidebar } from '../../state/sidebar.svelte'
   import Copyable from './Copyable.svelte'
   import type { Act, EnvironmentAbout, SetupStep } from './environment'
@@ -33,6 +40,14 @@
     onopen: (app: AppId) => void
     /** Opens a server. Without it, the browser follows the link. */
     onport?: (outside: number) => void
+    /** What runs the sandbox. */
+    runtime?: string
+    /** Moves the session to a sandbox of another kind. Without it, there is no choice. */
+    onruntime?: (runtime: RuntimeChoice) => void
+    /** Why a kind of sandbox cannot be had now, or nothing. */
+    whyUnavailable?: (runtime: RuntimeChoice) => string | Promise<string>
+    /** Shells would end. */
+    hasTerminals?: boolean
     /** What the person has to know or decide first. */
     notice?: Snippet
     /** Says what a rebuild costs. */
@@ -56,17 +71,35 @@
     onact,
     onopen,
     onport,
+    runtime,
+    onruntime,
+    whyUnavailable,
+    hasTerminals = false,
     notice,
     rebuilding,
     folds
   }: Props = $props()
 
   const on = $derived(about.lamp === 'on')
+  const canMove = $derived(about.lamp !== 'working')
   const SAID = { done: 'Done:', now: 'Now:', failed: 'Failed:', next: 'Next:' } as const
 
   /** What waits for a yes. */
   let asking = $state<Act>('Stop')
   let confirming = $state(false)
+
+  /** Where the session would move, which waits for a yes. */
+  let target = $state<RuntimeChoice>('docker')
+  let moving = $state(false)
+  let reasons = $state.raw<Partial<Record<RuntimeChoice, string>>>({})
+
+  async function readReasons() {
+    if (!whyUnavailable) return
+    const found = await Promise.all(
+      RUNTIMES.map(async (one) => [one, (await whyUnavailable(one)).split('\n')[0]] as const) // The rest is for the log.
+    )
+    reasons = Object.fromEntries(found)
+  }
 
   /** Rebuilding always asks. The others ask only while Claude would be stopped. */
   function ask(act: Act) {
@@ -142,6 +175,44 @@
       </div>
     </section>
 
+    {#if onruntime && runtime}
+      <section>
+        <h3>Sandbox</h3>
+        <div class="path">
+          <span>
+            {runtimeLabel(runtime)}
+          </span>
+          <DropdownMenu.Root onOpenChange={(open) => open && void readReasons()}>
+            <DropdownMenu.Trigger class="trigger" aria-label="Change sandbox" disabled={!canMove}>
+              Change <Icon name="down" size={12} />
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal>
+              <DropdownMenu.Content class="popover" style="width: 240px" align="end" sideOffset={4}>
+                {#each RUNTIMES as one (one)}
+                  <DropdownMenu.Item
+                    class="item"
+                    disabled={one === runtime || !!reasons[one]}
+                    onSelect={() => {
+                      target = one
+                      moving = true
+                    }}
+                  >
+                    <span class="choice">
+                      {runtimeLabel(one)}
+                      {#if one !== runtime && reasons[one]}<small>
+                          {capitalized(reasons[one])}
+                        </small>{/if}
+                    </span>
+                    {#if one === runtime}<Icon name="check" size={14} />{/if}
+                  </DropdownMenu.Item>
+                {/each}
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+        </div>
+      </section>
+    {/if}
+
     {#if on && ports.length}
       <section>
         <h3>{ports.length === 1 ? 'Server' : 'Servers'}</h3>
@@ -188,6 +259,44 @@
           }}
         >
           {#snippet child({ props })}<Button {...props}>{asking}</Button>{/snippet}
+        </AlertDialog.Action>
+      </div>
+    </AlertDialog.Content>
+  </AlertDialog.Portal>
+</AlertDialog.Root>
+
+<AlertDialog.Root bind:open={moving}>
+  <AlertDialog.Portal>
+    <AlertDialog.Overlay class="overlay" />
+    <AlertDialog.Content class="dialog">
+      <AlertDialog.Title class="dialog-title">
+        Move this session {target === 'host' ? 'out of its sandbox' : `to ${placeName(target)}`}?
+      </AlertDialog.Title>
+      <AlertDialog.Description class="dialog-text">
+        {#if target === 'host'}
+          Nothing restricts Claude on this computer: it can reach all of your files, and whatever
+          your programs can use.
+        {:else}
+          Minke makes {placeName(target)} from the project’s settings and runs its setup.
+        {/if}
+        {#if runtime === 'microvm'}What was installed by hand in the old VM is lost, with its Docker
+          images and volumes.
+        {:else if runtime === 'docker'}What was installed by hand in the old container is lost.{/if}
+        {#if busy}Claude is in the middle of something and will be stopped.{/if}
+        {#if hasTerminals}The shells in this session’s terminals end.{/if}
+        The conversation and your changes stay.
+      </AlertDialog.Description>
+      <div class="dialog-actions">
+        <AlertDialog.Cancel>
+          {#snippet child({ props })}<Button {...props} kind="second">Cancel</Button>{/snippet}
+        </AlertDialog.Cancel>
+        <AlertDialog.Action
+          onclick={() => {
+            moving = false
+            onruntime?.(target)
+          }}
+        >
+          {#snippet child({ props })}<Button {...props}>Move</Button>{/snippet}
         </AlertDialog.Action>
       </div>
     </AlertDialog.Content>
@@ -294,19 +403,33 @@
   .port {
     display: flex;
     min-height: 20px;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0 10px;
   }
 
   .path :global(.trigger) {
+    flex: none;
     margin: -3px 0;
   }
 
   .port {
+    flex-wrap: wrap;
     justify-content: flex-start;
     color: var(--muted);
+  }
+
+  .choice {
+    display: grid;
+    padding: 5px 0;
+    min-width: 0;
+  }
+
+  small {
+    color: var(--muted);
+    font-size: 11.5px;
+    line-height: 16px;
+    white-space: normal;
   }
 
   .problem {

@@ -36,7 +36,7 @@ A container shares the kernel of Docker's virtual machine with the user's other 
 
 Its caches and Claude settings belong to its session alone.
 
-**On this computer,** which the user or a project has to [choose](../reference/sandboxes/sandbox-config.md#the-file), nothing is isolated. An agent runs as the user. It can read and change all that the user can, and reach the network.
+**On this computer,** which the user or a project has to [choose](../reference/sandboxes/sandbox-config.md#the-file), for all sessions or [for one](../reference/sandboxes/sandbox.md#another-kind-of-sandbox), nothing is isolated. An agent runs as the user. It can read and change all that the user can, and reach the network.
 
 There, what stands between an agent and the computer is the CLI's own rules and the user's approval of each call. That protects from mistakes one can see, not from a program that hides what it does. An approval for the session therefore covers only exactly the same call: a pattern that is a little too wide would approve what nobody has read.
 

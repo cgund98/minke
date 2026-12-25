@@ -46,6 +46,8 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 		"Measure a sandbox, and open its servers on this computer"), c.SandboxDetails)
 	huma.Register(api, operation("control-sandbox", http.MethodPost, "/{sessionId}/sandbox/{command}",
 		"Start, stop, or renew a sandbox, and wait for the result"), c.Control)
+	huma.Register(api, operation("change-sandbox-runtime", http.MethodPut, "/{sessionId}/sandbox/runtime",
+		"Give a session a sandbox of another kind, and wait until it runs. The worktree and the conversation stay"), c.SwitchSandbox)
 }
 
 // List handles GET /api/v1/sessions.
@@ -63,7 +65,10 @@ func (c *Controller) List(ctx context.Context, _ *struct{}) (*apiv1.ListOutput, 
 
 // Put handles PUT /api/v1/sessions/{sessionId}.
 func (c *Controller) Put(ctx context.Context, in *apiv1.PutInput) (*apiv1.SessionOutput, error) {
-	added, err := c.sessions.Add(ctx, in.SessionID, in.Body.ProjectID, in.Body.Name, in.Body.BaseBranch)
+	added, err := c.sessions.Add(ctx, session.NewSession{
+		ID: in.SessionID, ProjectID: in.Body.ProjectID, Name: in.Body.Name, BaseBranch: in.Body.BaseBranch,
+		Runtime: sandbox.RuntimeName(in.Body.Runtime),
+	})
 	if err != nil {
 		return nil, problems.From(ctx, err)
 	}
@@ -118,6 +123,18 @@ func (c *Controller) Control(ctx context.Context, in *apiv1.SandboxInput) (*apiv
 	err := c.sessions.ControlSandbox(ctx, in.SessionID, sandbox.CommandKind(in.Command))
 	var failure *sandbox.Failure
 	if err != nil && !errors.As(err, &failure) {
+		return nil, problems.From(ctx, err)
+	}
+	return c.Sandbox(ctx, &in.SessionInput)
+}
+
+// SwitchSandbox handles PUT /api/v1/sessions/{sessionId}/sandbox/runtime. When the session
+// has moved and the new sandbox does not work, the state says why, as for Control.
+func (c *Controller) SwitchSandbox(ctx context.Context, in *apiv1.SandboxRuntimeInput) (*apiv1.SandboxOutput, error) {
+	err := c.sessions.SwitchSandbox(ctx, in.SessionID, sandbox.RuntimeName(in.Body.Runtime))
+	var kept *session.SwitchError
+	var failure *sandbox.Failure
+	if err != nil && (errors.As(err, &kept) || !errors.As(err, &failure)) {
 		return nil, problems.From(ctx, err)
 	}
 	return c.Sandbox(ctx, &in.SessionInput)

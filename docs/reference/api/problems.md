@@ -171,6 +171,10 @@ A type is an identifier. It does not change, also when this page moves.
 
 503. What runs the sandboxes does not answer.
 
+### sandbox-not-changed
+
+502. The new sandbox could not be made ready, so the session keeps the one it has. `detail` says why.
+
 ### sandbox-not-running
 
 409. A terminal needs a sandbox that runs. Opening one does not start it.

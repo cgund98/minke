@@ -37,7 +37,7 @@ func TestStartStopDelete(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld("install")
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		synctest.Wait()
 		assert.Equal(t, PhaseStopped, phase(t, service))
 
@@ -60,7 +60,7 @@ func TestStopReplacesAStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		// The start takes a while to give up, so the stop has to wait.
 		gaveUp := make(chan struct{})
 		w.runtime.setBefore(func(ctx context.Context, called string) error {
@@ -94,7 +94,7 @@ func TestStartingIsWhatIsBeingBroughtUp(t *testing.T) {
 		w := newWorld("install")
 		before, release := block("Create")
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		synctest.Wait()
 		assert.Empty(t, service.Starting())
 		w.runtime.setBefore(before)
@@ -112,7 +112,7 @@ func TestAStartAfterAStopRuns(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		before, release := block("Stop")
 		w.runtime.setBefore(before)
@@ -139,7 +139,7 @@ func TestAFailedSetupWaitsForTryAgain(t *testing.T) {
 			return "", 0, nil
 		}
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 
 		var failure *Failure
 		require.ErrorAs(t, service.Do(t.Context(), "s", CommandStart), &failure)
@@ -165,7 +165,7 @@ func TestStopEndsASetupCommand(t *testing.T) {
 		w := newWorld("install")
 		w.runtime.exit = func(string) (string, int, <-chan struct{}) { return "", 0, t.Context().Done() }
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		started := async(func() error { return service.Do(t.Context(), "s", CommandStart) })
 		synctest.Wait()
 		assert.Equal(t, PhaseSettingUp, phase(t, service))
@@ -180,7 +180,7 @@ func TestAFailedRebuildKeepsTheOldSandbox(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		broken := errors.New("no image")
 		w.runtime.setBefore(func(_ context.Context, method string) error {
@@ -194,7 +194,8 @@ func TestAFailedRebuildKeepsTheOldSandbox(t *testing.T) {
 
 		w.runtime.setBefore(nil)
 		require.NoError(t, service.Do(t.Context(), "s", CommandRebuild))
-		assert.Equal(t, []Ref{{Owner: "me", ID: "s", Generation: 2}}, w.runtime.refs())
+		assert.Equal(t, []Ref{w.ref()}, w.runtime.refs())
+		assert.Equal(t, 2, w.ref().Generation)
 		service.Close(t.Context())
 	})
 }
@@ -203,25 +204,32 @@ func TestAFailedRebuildKeepsTheOldSandbox(t *testing.T) {
 // unfinished, at most one sandbox, and no process of the earlier Minke.
 func TestCrashAnywhere(t *testing.T) {
 	methods := []string{"Probe", "Create", "Start", "Stop", "Remove", "Inspect", "List", "KillProcesses"}
-	for _, kind := range []CommandKind{CommandStart, CommandStop, CommandRestart, CommandRebuild, CommandDelete} {
+	for _, kind := range []CommandKind{CommandStart, CommandStop, CommandRestart, CommandRebuild, CommandDelete, CommandSwitch} {
 		for _, method := range methods {
 			t.Run(string(kind)+" "+method, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					w := newWorld()
 					service := w.start(t)
-					require.NoError(t, service.Create(t.Context(), "s"))
+					w.add(t, service)
 					if kind != CommandStart {
 						require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 					}
 					synctest.Wait()
 					before, _ := block(method)
 					w.runtime.setBefore(before)
-					done := async(func() error { return service.Do(t.Context(), "s", kind) })
+					w.other.setBefore(before)
+					done := async(func() error {
+						if kind == CommandSwitch {
+							return service.Switch(t.Context(), "s", w.otherName())
+						}
+						return service.Do(t.Context(), "s", kind)
+					})
 					synctest.Wait()
 					crash(service)
 					t.Log("the command ended with", <-done) // Whatever that is, the next start repairs it.
 
 					w.runtime.setBefore(nil)
+					w.other.setBefore(nil)
 					next := w.start(t)
 					time.Sleep(time.Second)
 					synctest.Wait()
@@ -234,7 +242,7 @@ func TestCrashAnywhere(t *testing.T) {
 					assert.Nil(t, w.repository.row("s").Operation)
 					require.NoError(t, next.WaitRecovered(t.Context(), "s"))
 					require.NoError(t, next.Do(t.Context(), "s", CommandRetry))
-					assert.Len(t, w.runtime.refs(), 1)
+					assert.Equal(t, []Ref{w.ref()}, append(w.runtime.refs(), w.other.refs()...))
 					next.Close(t.Context())
 				})
 			})
@@ -246,7 +254,7 @@ func TestAnOutageIsNotAStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		synctest.Wait()
 
@@ -276,7 +284,7 @@ func TestASandboxOfAnotherDaemonCanBeGivenUp(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				w := newWorld("make")
 				service := w.start(t)
-				require.NoError(t, service.Create(t.Context(), "s"))
+				w.add(t, service)
 				require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 				synctest.Wait()
 				w.runtime.mu.Lock()
@@ -301,7 +309,7 @@ func TestCloseStopsWhatRunsWithinItsTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		synctest.Wait()
 		before, _ := block("Stop")
@@ -318,7 +326,7 @@ func TestCloseDoesNotWaitForAProgramThatHangsAtItsStart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		synctest.Wait()
 		before, _ := block("Exec")
@@ -350,8 +358,9 @@ func TestOrphansAreRemoved(t *testing.T) {
 
 func TestSubscribersLearnOfChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		service := newWorld().start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w := newWorld()
+		service := w.start(t)
+		w.add(t, service)
 		changes := service.Subscribe()
 		defer changes.Close()
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))

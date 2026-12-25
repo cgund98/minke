@@ -59,7 +59,7 @@ func TestRepositoriesShareATransaction(t *testing.T) {
 		require.NoError(t, err)
 		_, err = sessions.Create(ctx, one)
 		require.NoError(t, err)
-		require.NoError(t, sandboxes.Create(ctx, sandbox.Record{ID: "s1"}))
+		require.NoError(t, sandboxes.Create(ctx, sandbox.Record{ID: "b1", SessionID: "s1", Runtime: sandbox.RuntimeHost}))
 		require.NoError(t, agents.AddToOutbox(ctx, "s1", agent.Message{ID: "m1"}))
 		stored, err := agents.GetBySessionID(ctx, "s1")
 		require.NoError(t, err)
@@ -170,19 +170,31 @@ func TestSessionsAndSandboxes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, got, "the first one stays")
 
-	record := sandbox.Record{ID: "s1", Generation: 2, Spec: sandbox.Spec{Dir: "/work"}, Failure: &sandbox.Failure{Message: "no", At: created}}
+	record := sandbox.Record{ID: "b1", SessionID: "s1", Runtime: sandbox.RuntimeDocker, Generation: 2, Spec: sandbox.Spec{Dir: "/work"}, Failure: &sandbox.Failure{Message: "no", At: created}}
 	require.NoError(t, NewSandboxRepository(d).Create(t.Context(), record))
 	require.Error(t, NewSandboxRepository(d).Create(t.Context(), record))
-	record.Generation = 3
+	second := record
+	second.ID = "b2"
+	require.Error(t, NewSandboxRepository(d).Create(t.Context(), second), "a session has one")
+	second.SessionID = "none"
+	require.Error(t, NewSandboxRepository(d).Create(t.Context(), second), "no session")
+	// Another sandbox takes the place of the first.
+	record.ID, record.Runtime, record.Generation = "b3", sandbox.RuntimeMicroVM, 3
 	require.NoError(t, NewSandboxRepository(d).Update(t.Context(), record))
-	require.Error(t, NewSandboxRepository(d).Update(t.Context(), sandbox.Record{ID: "other"}))
+	require.Error(t, NewSandboxRepository(d).Update(t.Context(), sandbox.Record{ID: "other", SessionID: "other", Runtime: sandbox.RuntimeHost}))
 
 	require.NoError(t, d.Close())
 	d = open(t, dir)
 	all, err := NewSandboxRepository(d).List(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, []sandbox.Record{record}, all)
-	require.NoError(t, NewSandboxRepository(d).Delete(t.Context(), "s1"))
+	found, err := NewSandboxRepository(d).GetBySessionID(t.Context(), "s1")
+	require.NoError(t, err)
+	assert.Equal(t, record, found)
+	require.Error(t, NewSessionRepository(d).Delete(t.Context(), "s1"), "its container or VM is still there")
+	require.NoError(t, NewSandboxRepository(d).DeleteBySessionID(t.Context(), "s1"))
+	_, err = NewSandboxRepository(d).GetBySessionID(t.Context(), "s1")
+	require.ErrorIs(t, err, sandbox.ErrNoRecord)
 
 	require.NoError(t, NewSessionRepository(d).MarkDeleting(t.Context(), "s1", worktree.RemovalNone))
 	got, err = NewSessionRepository(d).GetByID(t.Context(), "s1")

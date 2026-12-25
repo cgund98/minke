@@ -86,7 +86,8 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     this.projects = [name, ...this.projects.filter((project) => project !== name)]
   }
 
-  start(project: string, { name, sandbox, draft }: NewSession): SampleSession {
+  start(project: string, { name, runtime, draft }: NewSession): SampleSession {
+    const sandbox = runtime === 'microvm' ? 'VM' : 'Container'
     const id = `${project}/${name}`
     const next = new Draft(draft.choice)
     const environment = new Environment(sandbox)

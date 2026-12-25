@@ -2,8 +2,8 @@ package sandbox
 
 import "sync"
 
-// ChangeFeed tells readers which sandboxes changed. It carries IDs and not
-// values: a slow reader finds one entry per sandbox, reads the latest status, and
+// ChangeFeed tells readers of which sessions the sandbox changed. It carries their IDs and
+// not values: a slow reader finds one entry per session, reads the latest status, and
 // holds nobody up.
 type ChangeFeed struct {
 	mu            sync.Mutex
@@ -14,7 +14,7 @@ func newChangeFeed() *ChangeFeed {
 	return &ChangeFeed{subscriptions: make(map[*ChangeSubscription]struct{})}
 }
 
-// ChangeSubscription is one reader's set of changed sandboxes.
+// ChangeSubscription is one reader's set of sessions.
 type ChangeSubscription struct {
 	feed *ChangeFeed
 	wake chan struct{}       // Holds one.
@@ -24,7 +24,7 @@ type ChangeSubscription struct {
 // Wake receives when there is something to Take. It is never closed.
 func (s *ChangeSubscription) Wake() <-chan struct{} { return s.wake }
 
-// Take returns the IDs that changed since the last call.
+// Take returns the IDs of the sessions that changed since the last call.
 func (s *ChangeSubscription) Take() []string {
 	s.feed.mu.Lock()
 	defer s.feed.mu.Unlock()

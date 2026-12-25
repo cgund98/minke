@@ -73,6 +73,7 @@ test('files are picked, pasted, taken out, and dropped', async ({ page, shell, r
   await startedWith(page, shell, repository, 'say Hello')
   await expectIdle(page, 'first')
   await expect(send(page)).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Attach files' })).toHaveText('Attach')
   await page.locator('input[type=file]').setInputFiles({
     name: 'notes.txt',
     mimeType: 'text/plain',

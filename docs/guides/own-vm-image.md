@@ -14,7 +14,7 @@ Do this once per computer. You need a Mac with Apple silicon, Docker to build th
     make microvm-runtime
     ```
 
-2. In Minke, open **Settings**, and choose your project under **Projects**. Under **New sessions work in**, **A VM** can now be chosen. If it cannot, the reason is beside it.
+2. In Minke, open **Settings**, and choose your project under **Projects**. Under **New sessions work in**, **MicroVM** can now be chosen. If it cannot, the reason is beside it.
 
 To see a VM work before you build an image, choose it, click **Save**, and start a session. It downloads Minke's own image, about 350 MB.
 
@@ -37,7 +37,7 @@ To see a VM work before you build an image, choose it, click **Save**, and start
 
     On this first build, Docker creates the folder `.minke/images`. Settings shows this command with your path, to copy.
 
-3. In Settings, under the project's name, choose **A VM**, type `.minke/images/agent.tar` under **Image file for VMs**, and click **Save**. Settings then says which image is in the file.
+3. In Settings, under the project's name, choose **MicroVM**, type `.minke/images/agent.tar` under **Image file for VMs**, and click **Save**. Settings then says which image is in the file.
 
     Or write it to `.minke/sandbox.toml` yourself, and [approve](../reference/sandboxes/sandbox-config.md#approval) it on the new-session screen:
 
@@ -64,7 +64,7 @@ The image's variables count. Its `USER`, `ENTRYPOINT`, and `CMD` do not.
 
 ## Share it
 
-Do not commit the file: Minke [refuses it](../reference/sandboxes/sandbox-config.md#approval). In `.minke/`, Git ignores it once the project has had a session. Commit the Dockerfile and the settings. Whoever has no file yet gets an error with the command that builds it. Or push the image to a registry, and use `image`.
+Do not commit the file: Minke [refuses it](../reference/sandboxes/sandbox-config.md#approval). In `.minke/`, Git ignores it once the project has had a session, unless you [changed the rules](../reference/projects/worktrees.md#where-they-are). Commit the Dockerfile and the settings. Whoever has no file yet gets an error with the command that builds it. Or push the image to a registry, and use `image`.
 
 `docker save acme/agent:dev -o .minke/images/agent.tar` works as well.
 

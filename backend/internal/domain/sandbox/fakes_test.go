@@ -264,7 +264,7 @@ func (s *fakeStream) Wait() (int, error) {
 // fakeRepository keeps rows in memory, and outlives a Service as a database does.
 type fakeRepository struct {
 	mu   sync.Mutex
-	rows map[string]Record
+	rows map[string]Record // By the session's ID.
 }
 
 func (f *fakeRepository) List(context.Context) ([]Record, error) {
@@ -273,16 +273,26 @@ func (f *fakeRepository) List(context.Context) ([]Record, error) {
 	return slices.Collect(maps.Values(f.rows)), nil
 }
 
+func (f *fakeRepository) GetBySessionID(_ context.Context, sessionID string) (Record, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	row, ok := f.rows[sessionID]
+	if !ok {
+		return Record{}, ErrNoRecord
+	}
+	return row, nil
+}
+
 func (f *fakeRepository) Create(ctx context.Context, r Record) error { return f.Update(ctx, r) }
 
 func (f *fakeRepository) Update(_ context.Context, r Record) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.rows[r.ID] = r
+	f.rows[r.SessionID] = r
 	return nil
 }
 
-func (f *fakeRepository) Delete(_ context.Context, id string) error {
+func (f *fakeRepository) DeleteBySessionID(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.rows, id)
@@ -299,6 +309,7 @@ func (f *fakeRepository) row(id string) Record {
 // changes with configure.
 type world struct {
 	runtime    *fakeRuntime
+	other      *fakeRuntime // To which a session can switch.
 	repository *fakeRepository
 
 	mu      sync.Mutex
@@ -309,6 +320,8 @@ type world struct {
 	// protected has each call of BeforeStart, as true, and AfterStop.
 	protected  []bool
 	protectErr error
+	moves      []RuntimeName // To where a conversation was moved.
+	moveErr    error
 
 	hostPorts HostPorts
 	bus       *events.Bus
@@ -316,18 +329,38 @@ type world struct {
 
 func (w *world) EnsureFolder(context.Context, string) error { return nil }
 
-func (w *world) ChooseRuntime(context.Context, string) (RuntimeName, error) {
+func (w *world) MoveConversation(_ context.Context, _ string, _, to RuntimeName) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.name, nil
+	w.moves = append(w.moves, to)
+	return w.moveErr
 }
 
-func (w *world) Plan(_ context.Context, _ string, runtime RuntimeName) (Spec, []string, error) {
+// otherName is the runtime that name is not.
+func (w *world) otherName() RuntimeName {
+	if w.name == RuntimeMicroVM {
+		return RuntimeDocker
+	}
+	return RuntimeMicroVM
+}
+
+// add gives the session "s" a sandbox.
+func (w *world) add(t *testing.T, service *Service) {
+	t.Helper()
+	require.NoError(t, service.Create(t.Context(), "s", w.name))
+	require.NoError(t, service.Supervise(t.Context(), "s"))
+}
+
+// ref is that of the session's sandbox.
+func (w *world) ref() Ref {
+	row := w.repository.row("s")
+	return Ref{Owner: "me", ID: row.ID, Generation: row.Generation}
+}
+
+func (w *world) Plan(context.Context, string, RuntimeName) (Spec, []string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	spec := w.spec
-	spec.Runtime = runtime
-	return spec, w.setup, w.planErr
+	return w.spec, w.setup, w.planErr
 }
 
 func (w *world) BeforeStart(context.Context, string, RuntimeName) error {
@@ -366,7 +399,7 @@ func (w *world) configure(change func(w *world)) {
 
 func newWorld(setup ...string) *world {
 	return &world{
-		runtime: newFakeRuntime(), repository: &fakeRepository{rows: map[string]Record{}},
+		runtime: newFakeRuntime(), other: newFakeRuntime(), repository: &fakeRepository{rows: map[string]Record{}},
 		name: RuntimeDocker, spec: Spec{Dir: "/work"}, setup: setup,
 	}
 }
@@ -375,7 +408,7 @@ func newWorld(setup ...string) *world {
 func (w *world) start(t *testing.T) *Service {
 	t.Helper()
 	service := NewService(Options{
-		Owner: "me", Repository: w.repository, Runtimes: map[RuntimeName]Runtime{w.name: w.runtime},
+		Owner: "me", Repository: w.repository, Runtimes: map[RuntimeName]Runtime{w.name: w.runtime, w.otherName(): w.other},
 		Workspace: w, HostPorts: w.hostPorts, Events: w.bus, Logger: slog.New(slog.DiscardHandler),
 	})
 	require.NoError(t, service.Start(t.Context()))

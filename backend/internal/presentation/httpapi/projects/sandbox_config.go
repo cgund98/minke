@@ -47,8 +47,12 @@ func (c *Controller) registerSandboxConfig(api huma.API) {
 }
 
 // SandboxConfig handles GET /api/v1/projects/{projectId}/sandbox-config.
-func (c *Controller) SandboxConfig(ctx context.Context, in *apiv1.ProjectInput) (*apiv1.SandboxConfigOutput, error) {
-	return c.toSandboxConfig(ctx)(c.configs.Get(ctx, in.ProjectID))
+func (c *Controller) SandboxConfig(ctx context.Context, in *apiv1.SandboxConfigInput) (*apiv1.SandboxConfigOutput, error) {
+	state, err := c.configs.Get(ctx, in.ProjectID)
+	if in.Runtime != "" {
+		state = state.InRuntime(sandbox.RuntimeName(in.Runtime))
+	}
+	return c.toSandboxConfig(ctx)(state, err)
 }
 
 // ChangeSandboxConfig handles PUT /api/v1/projects/{projectId}/sandbox-config.

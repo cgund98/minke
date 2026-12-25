@@ -4,6 +4,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cgund98/minke/backend/internal/domain/db"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
@@ -69,10 +71,13 @@ type Worktrees interface {
 
 // Sandboxes is the sandbox engine.
 type Sandboxes interface {
-	Create(ctx context.Context, id string) error
-	Do(ctx context.Context, id string, kind sandbox.CommandKind) error
-	Status(id string) (sandbox.Status, error)
-	Details(ctx context.Context, id string) (sandbox.Details, error)
+	// Create only stores a row, in the transaction of ctx.
+	Create(ctx context.Context, sessionID string, runtime sandbox.RuntimeName) error
+	Supervise(ctx context.Context, sessionID string) error
+	Do(ctx context.Context, sessionID string, kind sandbox.CommandKind) error
+	Switch(ctx context.Context, sessionID string, runtime sandbox.RuntimeName) error
+	Status(sessionID string) (sandbox.Status, error)
+	Details(ctx context.Context, sessionID string) (sandbox.Details, error)
 }
 
 // Agents is the agent runner.
@@ -105,6 +110,7 @@ var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 // Service adds, changes, and deletes sessions, and stops their sandboxes.
 type Service struct {
 	repository    Repository
+	transactions  db.TransactionManager
 	projects      Projects
 	folders       project.FolderChecker
 	configs       SandboxConfigs
@@ -129,6 +135,7 @@ type Service struct {
 // Options is what a Service needs.
 type Options struct {
 	Repository    Repository
+	Transactions  db.TransactionManager
 	Projects      Projects
 	Folders       project.FolderChecker
 	Configs       SandboxConfigs
@@ -145,7 +152,7 @@ type Options struct {
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		repository: opts.Repository, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, attachments: opts.Attachments, agentSettings: opts.AgentSettings, turns: opts.Turns,
+		repository: opts.Repository, transactions: opts.Transactions, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, attachments: opts.Attachments, agentSettings: opts.AgentSettings, turns: opts.Turns,
 		sandboxes: opts.Sandboxes, agents: opts.Agents, logger: opts.Logger, ctx: ctx, cancel: cancel, deleted: func(string) {},
 	}
 }
@@ -162,10 +169,8 @@ func (s *Service) Close() {
 	s.deletions.Wait()
 }
 
-// Repair goes on with deletions that were cut off, and gives a sandbox to each session
-// that lost its own: a crash can come between the two rows. A session that cannot be
-// repaired does not keep the others from starting. Call it after the sandbox engine
-// has started, and before the agent runner.
+// Repair goes on with deletions that were cut off. Call it after the sandbox engine has
+// started, and before the agent runner.
 func (s *Service) Repair(ctx context.Context) error {
 	sessions, err := s.repository.List(ctx)
 	if err != nil {
@@ -174,8 +179,6 @@ func (s *Service) Repair(ctx context.Context) error {
 	for _, session := range sessions {
 		if session.Deleting {
 			s.finishDeleting(session, func() {})
-		} else if err := s.ensureSandbox(ctx, session.ID); err != nil {
-			s.logger.Error("could not repair a session", "session", session.ID, "error", err)
 		}
 	}
 	return errors.Join(ctx.Err(), s.worktrees.Start(ctx, s.stopSandbox))
@@ -190,21 +193,20 @@ func (s *Service) stopSandbox(ctx context.Context, id string) error {
 	return err
 }
 
-func (s *Service) ensureSandbox(ctx context.Context, id string) error {
-	status, err := s.sandboxes.Status(id)
-	switch {
-	case errors.Is(err, sandbox.ErrNoRecord):
-		return s.sandboxes.Create(ctx, id)
-	case err == nil && status.Phase == sandbox.PhaseDeleting:
-		return sandbox.ErrDeleting // An earlier session's, which has the same ID.
-	}
-	return err
+// NewSession is what a person chooses for one.
+type NewSession struct {
+	ID         string
+	ProjectID  string
+	Name       string
+	BaseBranch string
+	Runtime    sandbox.RuntimeName // Where it works. Empty: where the project's settings say.
 }
 
 // Add registers a session in a project, and begins to create its worktree from a branch
 // of the project. The first message starts the sandbox and the agent, which wait for
 // it. Adding the session again changes nothing.
-func (s *Service) Add(ctx context.Context, id, projectID, name, baseBranch string) (Session, error) {
+func (s *Service) Add(ctx context.Context, wanted NewSession) (Session, error) {
+	id, projectID, name := wanted.ID, wanted.ProjectID, wanted.Name
 	if !validID.MatchString(id) {
 		return Session{}, ErrInvalidID
 	}
@@ -219,7 +221,7 @@ func (s *Service) Add(ctx context.Context, id, projectID, name, baseBranch strin
 	defer s.changing.Unlock()
 	stored, err := s.repository.GetByID(ctx, id)
 	if errors.Is(err, ErrNotFound) {
-		stored, err = s.create(ctx, id, in, name, baseBranch)
+		stored, err = s.create(ctx, in, wanted)
 	}
 	if err != nil {
 		return Session{}, err
@@ -231,7 +233,7 @@ func (s *Service) Add(ctx context.Context, id, projectID, name, baseBranch strin
 		return Session{}, sandbox.ErrDeleting
 	}
 	// Also for a session that is known: the first try may have failed here.
-	if err := s.ensureSandbox(ctx, id); err != nil {
+	if err := s.sandboxes.Supervise(ctx, id); err != nil {
 		return Session{}, err
 	}
 	s.worktrees.StartCreating(id)
@@ -239,28 +241,41 @@ func (s *Service) Add(ctx context.Context, id, projectID, name, baseBranch strin
 	return stored, nil
 }
 
-func (s *Service) create(ctx context.Context, id string, in project.Project, name, baseBranch string) (Session, error) {
+// create stores the session with its sandbox. Neither is ever there alone.
+func (s *Service) create(ctx context.Context, in project.Project, wanted NewSession) (stored Session, err error) {
 	if _, err := s.folders.CheckFolder(in.Folder); err != nil {
 		return Session{}, err // It was there when the project was opened.
 	}
 	// Now, while somebody looks, and not only when the sandbox starts.
-	if _, err := s.configs.ForRuntime(ctx, in, ""); err != nil {
-		return Session{}, err
+	runtime := wanted.Runtime
+	if runtime == "" || runtime.Isolated() { // Without isolation, the settings are not used.
+		config, err := s.configs.ForRuntime(ctx, in, runtime)
+		if err != nil {
+			return Session{}, err
+		}
+		runtime = cmp.Or(runtime, config.Runtime)
 	}
 	// First, because a session with this name has a branch with it too.
-	if err := s.checkNameFree(ctx, in.ID, name); err != nil {
+	if err := s.checkNameFree(ctx, in.ID, wanted.Name); err != nil {
 		return Session{}, err
 	}
-	planned, err := s.worktrees.Plan(ctx, id, in.Folder, name, baseBranch)
+	planned, err := s.worktrees.Plan(ctx, wanted.ID, in.Folder, wanted.Name, wanted.BaseBranch)
 	if errors.Is(err, worktree.ErrBranchName) {
 		return Session{}, &NameError{"Git can't use that name. Try letters, numbers and hyphens."}
 	}
 	if err != nil {
 		return Session{}, err
 	}
-	return s.repository.Create(ctx, Session{
-		ID: id, ProjectID: in.ID, Name: name, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), Worktree: planned,
+	err = s.transactions.WithTransaction(ctx, func(ctx context.Context) error {
+		stored, err = s.repository.Create(ctx, Session{
+			ID: wanted.ID, ProjectID: in.ID, Name: wanted.Name, CreatedAt: time.Now().UTC().Truncate(time.Millisecond), Worktree: planned,
+		})
+		if err != nil {
+			return err
+		}
+		return s.sandboxes.Create(ctx, wanted.ID, runtime)
 	})
+	return stored, err
 }
 
 func (s *Service) checkNameFree(ctx context.Context, projectID, name string) error {
@@ -293,7 +308,7 @@ func (s *Service) Branches(ctx context.Context, projectID string) (names []strin
 type Listed struct {
 	Session
 	Overview worktree.Overview
-	Runtime  sandbox.RuntimeName // Of its sandbox. This never changes. Empty when there is none.
+	Runtime  sandbox.RuntimeName // Of its sandbox. Empty when there is none.
 }
 
 // Sessions returns all sessions, oldest first, without those being deleted.
@@ -483,6 +498,46 @@ func (s *Service) ControlSandbox(ctx context.Context, id string, kind sandbox.Co
 		}
 	}
 	if err := s.sandboxes.Do(ctx, id, kind); err != nil || kind == sandbox.CommandStop {
+		return err
+	}
+	return s.agents.SandboxStarted(ctx, id)
+}
+
+// SwitchError says why the session still has the sandbox that it had.
+type SwitchError struct{ cause error }
+
+func (e *SwitchError) Error() string {
+	var failure *sandbox.Failure
+	if errors.As(e.cause, &failure) {
+		return failure.Message
+	}
+	return e.cause.Error()
+}
+
+func (e *SwitchError) Unwrap() error { return e.cause }
+
+// SwitchSandbox gives the session a sandbox of another runtime, and waits until it runs. The
+// worktree and the conversation stay. It returns a *SwitchError when the session could not
+// be moved. Any other error is of the new sandbox.
+func (s *Service) SwitchSandbox(ctx context.Context, id string, runtime sandbox.RuntimeName) error {
+	session, err := s.get(ctx, id)
+	if err != nil {
+		return err
+	}
+	in, err := s.projects.GetByID(ctx, session.ProjectID)
+	if err != nil {
+		return err
+	}
+	// First, so that what cannot work interrupts nobody.
+	if runtime.Isolated() {
+		if _, err := s.configs.ForRuntime(ctx, in, runtime); err != nil {
+			return err
+		}
+	}
+	if err := s.sandboxes.Switch(ctx, id, runtime); err != nil {
+		if status, statusErr := s.sandboxes.Status(id); statusErr == nil && status.Runtime != runtime {
+			return &SwitchError{cause: err}
+		}
 		return err
 	}
 	return s.agents.SandboxStarted(ctx, id)

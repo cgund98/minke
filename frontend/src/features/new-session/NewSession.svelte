@@ -4,6 +4,7 @@
   import Select from '../../components/ui/Select.svelte'
   import { hasFolderPicker } from '../../infra/shell'
   import type { NewSession } from '../../state/draft.svelte'
+  import { runtimeLabel, RUNTIMES, type RuntimeChoice } from '../../state/runtimes'
   import type { Session } from '../../state/types'
   import type { BranchChoice, SandboxConfig, Workspace } from '../../state/workspace.svelte'
   import Composer from '../composer/Composer.svelte'
@@ -30,7 +31,10 @@
   let { workspace, project, starting, onproject, onopen, onstart }: Props = $props()
 
   const RECENT = 5
-  const SANDBOXES = ['Container', 'VM'] as const
+  /** On sample data, sandboxes always isolate. */
+  const runtimes = $derived(
+    workspace.isSample ? RUNTIMES.filter((one) => one !== 'host') : RUNTIMES
+  )
 
   let field = $state<HTMLInputElement>()
   let composer = $state<Composer>()
@@ -49,8 +53,15 @@
 
   let branches = $state.raw<BranchChoice>({ names: [], byDefault: '' })
   let sandbox = $state.raw<SandboxConfig>()
+  /** What the project's settings say. */
+  let byDefault = $state('')
+  const runtime = $derived(starting.runtime || byDefault || (workspace.isSample ? 'docker' : ''))
   /** Why this computer cannot run VMs, or nothing. */
   let noVMs = $state('')
+  /** Without isolation, nothing of the settings is used. Who chose that here needs no other question. */
+  const asks = $derived(
+    starting.runtime !== 'host' && !!sandbox && (!!sandbox.problem || !sandbox.approved)
+  )
 
   onMount(() => field?.focus())
 
@@ -72,6 +83,7 @@
 
   $effect(() => {
     sandbox = undefined
+    byDefault = ''
     if (project) untrack(() => void readSandbox())
   })
 
@@ -82,9 +94,22 @@
 
   async function readSandbox() {
     const wanted = project
-    const found = await workspace.sandboxConfig(wanted)
-    if (project === wanted) sandbox = found
-    if (found?.effective?.runtime === 'microvm') noVMs = await workspace.whyUnavailable('microvm')
+    const chosen = starting.runtime
+    const [found, forChosen, reason] = await Promise.all([
+      workspace.sandboxConfig(wanted),
+      chosen ? workspace.sandboxConfig(wanted, chosen) : undefined,
+      workspace.whyUnavailable('microvm')
+    ])
+    if (project !== wanted || starting.runtime !== chosen) return
+    byDefault = found?.effective?.runtime ?? ''
+    sandbox = forChosen ?? found
+    noVMs = reason
+  }
+
+  function chooseRuntime(next: RuntimeChoice) {
+    failure = ''
+    starting.runtime = next === byDefault ? '' : next
+    void readSandbox()
   }
 
   async function approve() {
@@ -93,8 +118,8 @@
     if (project !== wanted) return
     if (typeof answer === 'string') {
       failure = answer
-      await readSandbox() // Somebody has edited it since.
-    } else sandbox = answer
+    } // Somebody may have edited it since. The answer is about the project's own choice only.
+    await readSandbox()
   }
 
   async function choose(next: string) {
@@ -182,12 +207,12 @@
       {:else if bad}{problem}
       {:else if project}
         Also names the session and its branch.
-        {#if sandbox?.effective?.runtime === 'host'}Claude works on this computer, without a
-          sandbox.
-        {:else if sandbox?.effective?.runtime === 'microvm'}Claude works in a VM, which does not
-          reach servers on this computer.{#if noVMs}
+        {#if runtime === 'host'}Claude works on this computer, without a sandbox. It can reach all
+          of your files.
+        {:else if runtime === 'microvm'}Claude works in a VM, which does not reach servers on this
+          computer.{#if noVMs}
             <span class="bad">That cannot start now: {noVMs}.</span>{/if}
-        {:else if sandbox?.effective}Claude works in a container.{/if}
+        {:else if runtime}Claude works in a container.{/if}
       {:else}Minke opens Git repositories, because each session gets its own worktree.{/if}
     </p>
     <div class="places">
@@ -213,14 +238,23 @@
           find={findBranches}
           onpick={(branch) => (starting.base = branch)}
         />
-        {#if workspace.isSample}
-          <span>in a</span>
-          <Select label="Sandbox" options={SANDBOXES} width={160} bind:value={starting.sandbox} />
+        {#if runtime}
+          <span>{runtime === 'host' ? 'on' : 'in'}</span>
+          <Select
+            label="Sandbox"
+            options={runtimes.map(runtimeLabel)}
+            width={180}
+            disabled={noVMs ? [runtimeLabel('microvm')] : []}
+            bind:value={
+              () => runtimeLabel(runtime),
+              (next) => chooseRuntime(runtimes.find((one) => runtimeLabel(one) === next)!)
+            }
+          />
         {/if}
       {/if}
     </div>
-    {#if sandbox && (sandbox.problem || !sandbox.approved)}
-      <SandboxApproval config={sandbox} onapprove={approve} onreload={readSandbox} />
+    {#if sandbox && asks}
+      <SandboxApproval config={sandbox} {runtime} onapprove={approve} onreload={readSandbox} />
     {/if}
   </div>
   <div class="composer">

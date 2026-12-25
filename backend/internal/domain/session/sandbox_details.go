@@ -38,14 +38,14 @@ func (s *Service) SandboxDetails(ctx context.Context, id string) (SandboxDetails
 		return SandboxDetails{}, err
 	}
 	details := SandboxDetails{Details: found, Settings: SettingsCurrent}
-	if !found.Spec.Runtime.Isolated() {
+	if !found.Runtime.Isolated() {
 		return details, nil
 	}
 	in, err := s.projects.GetByID(ctx, session.ProjectID)
 	if err != nil {
 		return SandboxDetails{}, err
 	}
-	config, err := s.configs.ForRuntime(ctx, in, found.Spec.Runtime)
+	config, err := s.configs.ForRuntime(ctx, in, found.Runtime)
 	switch {
 	case errors.Is(err, sandboxconfig.ErrInvalid):
 		details.Settings, details.SettingsProblem = SettingsInvalid, err.Error()
@@ -53,7 +53,7 @@ func (s *Service) SandboxDetails(ctx context.Context, id string) (SandboxDetails
 		details.Settings, details.SettingsProblem = SettingsNotApproved, err.Error()
 	case err != nil:
 		return SandboxDetails{}, err
-	case found.Spec.Dir != "" && !config.HasMade(in.ID, found.Spec, found.Setup):
+	case found.Spec.Dir != "" && !config.HasMade(in.ID, found.Runtime, found.Spec, found.Setup):
 		details.Settings = SettingsChanged
 	}
 	return details, nil

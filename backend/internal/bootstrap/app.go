@@ -69,9 +69,10 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
+	agentRepository := repo.NewAgentRepository(database)
 	attachedFiles := folders.NewAttachments(cfg.AppPath)
 	agentFiles := claude.NewSandboxFiles(cfg.AppPath, attachedFiles.SentFolder, userSettings,
-		claude.TokenFile{Path: cfg.ClaudeTokenFile, MayBeMissing: cfg.ClaudeTokenIsDefault}, projectRepository, logger)
+		claude.TokenFile{Path: cfg.ClaudeTokenFile, MayBeMissing: cfg.ClaudeTokenIsDefault}, projectRepository, agentRepository, logger)
 	configFiles := sandboxfile.New(logger)
 	configs := sandboxconfig.NewFactory(
 		configFiles, sandboxfile.NewDefaults(cfg.SandboxDefaultsFile()), repo.NewSandboxConfigRepository(database), sandboxconfig.GlobalDefaults, goruntime.NumCPU(),
@@ -98,7 +99,6 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	if err != nil {
 		return nil, errors.Join(err, database.Close())
 	}
-	agentRepository := repo.NewAgentRepository(database)
 	overview := agent.NewOverviewService(bus)
 	sandboxes := agentprocess.NewSandboxes(engine)
 	supervisors := agent.NewSupervisorService(agent.SupervisorOptions{
@@ -117,7 +117,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	})
 	turns.WhenEnded(supervisors.Look, branches.AgentEnded)
 	sessions := session.NewService(session.Options{
-		Repository: sessionRepository, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
+		Repository: sessionRepository, Transactions: sqlite.TransactionManager{Database: database}, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
 		Worktrees: worktrees, Attachments: attachedFiles, AgentSettings: agentFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Logger: logger,
 	})
 	terminals := terminal.NewService(sessions, terminal.NewSandboxes(engine))

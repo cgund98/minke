@@ -27,7 +27,7 @@ func TestAnIdleVMStops(t *testing.T) {
 		w := newVMWorld()
 		service := w.start(t)
 		defer service.Close(context.Background())
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		assert.True(t, w.isProtected())
 
@@ -46,7 +46,7 @@ func TestAnIdleVMStops(t *testing.T) {
 		// So does a connection.
 		time.Sleep(idleVMTimeout - time.Minute)
 		row := w.repository.row("s")
-		ref := Ref{Owner: "me", ID: "s", Generation: row.Generation}
+		ref := Ref{Owner: "me", ID: row.ID, Generation: row.Generation}
 		w.runtime.setDial(func() (Connection, error) { return nothing{}, nil })
 		connection, err := service.backends[RuntimeMicroVM].processes.dial(t.Context(), ref, 1)
 		require.NoError(t, err)
@@ -87,7 +87,7 @@ func TestShellsAndTheIdleStop(t *testing.T) {
 		w := newVMWorld()
 		service := w.start(t)
 		defer service.Close(context.Background())
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		release := make(chan struct{})
 		defer close(release)
@@ -121,7 +121,7 @@ func TestAnIdleContainerGoesOn(t *testing.T) {
 		w := newWorld()
 		service := w.start(t)
 		defer service.Close(context.Background())
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		time.Sleep(10 * time.Hour)
 		assert.Equal(t, PhaseRunning, phase(t, service))
@@ -134,7 +134,7 @@ func TestAFolderThatCannotBeProtectedKeepsItFromStarting(t *testing.T) {
 		w.protectErr = assert.AnError
 		service := w.start(t)
 		defer service.Close(context.Background())
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.ErrorIs(t, service.Do(t.Context(), "s", CommandStart), assert.AnError)
 		assert.Equal(t, PhaseFailed, phase(t, service))
 		for _, facts := range w.runtime.sandboxes {
@@ -152,13 +152,14 @@ func TestVolumesGoWithTheSession(t *testing.T) {
 		defer service.Close(context.Background())
 		synctest.Wait()
 		assert.Equal(t, []string{"gone"}, w.runtime.volumesRemoved)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		require.NoError(t, service.Do(t.Context(), "s", CommandRebuild))
 		require.NoError(t, service.Do(t.Context(), "s", CommandStop))
 		assert.Equal(t, []string{"gone"}, w.runtime.volumesRemoved)
+		id := w.ref().ID
 		require.NoError(t, service.Do(t.Context(), "s", CommandDelete))
-		assert.Equal(t, []string{"gone", "s"}, w.runtime.volumesRemoved)
+		assert.Equal(t, []string{"gone", id}, w.runtime.volumesRemoved)
 	})
 }
 
@@ -168,7 +169,7 @@ func TestAnUnavailableRuntimeSaysWhy(t *testing.T) {
 		w.runtime.setBefore(func(context.Context, string) error { return assert.AnError })
 		service := w.start(t)
 		defer service.Close(context.Background())
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		assert.Equal(t, PhaseUnavailable, phase(t, service))
 		status, err := service.Status("s")
 		require.NoError(t, err)
@@ -183,7 +184,7 @@ func TestAMessageDuringAnIdleStop(t *testing.T) {
 		w := newVMWorld()
 		service := w.start(t)
 		defer service.Close(context.Background())
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		ref := w.runtime.refs()[0]
 		cutOff := false
@@ -209,7 +210,7 @@ func TestAFolderStaysProtectedWhileSomethingMayRun(t *testing.T) {
 		w := newVMWorld()
 		service := w.start(t)
 		defer service.Close(context.Background())
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		change := func(state State) {
 			require.NoError(t, w.runtime.change(w.runtime.refs()[0], func(facts *Facts) { facts.State = state }))

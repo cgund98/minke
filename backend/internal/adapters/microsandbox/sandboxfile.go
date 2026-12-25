@@ -33,11 +33,11 @@ func nameOf(ref sandbox.Ref) string {
 	return fmt.Sprintf("minke-%s-%s-g%d", ownerPart(ref.Owner), ref.ID, ref.Generation)
 }
 
-// volumePrefix is of the names of all volumes of a session. No session's ID has a dot, so
+// volumePrefix is of the names of all volumes of a sandbox. No sandbox's ID has a dot, so
 // none starts like another's.
 func volumePrefix(owner, id string) string { return "minke-" + ownerPart(owner) + "." + id + "." }
 
-// volumeName makes a volume the session's own, also where the Spec names one for a whole
+// volumeName makes a volume the sandbox's own, also where the Spec names one for a whole
 // project: between two VMs, locks on files do not work, and shared caches break.
 func volumeName(ref sandbox.Ref, source string) string {
 	return volumePrefix(ref.Owner, ref.ID) + fmt.Sprintf("%x", sha256.Sum256([]byte(source)))[:12]

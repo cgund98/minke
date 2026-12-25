@@ -113,6 +113,7 @@ test('a shell opens by itself once the container runs, also after a failed setup
 })
 
 test('in a VM, it says so', async () => {
+  state = { ...state, runtime: 'microvm' }
   Object.assign(workspace.find('s1')!.info, { runtime: 'microvm' })
   await open()
   expect(await screen.findByText('Inside the VM')).toBeTruthy()

@@ -123,6 +123,42 @@ func TestTheSandboxSettingsBelongToTheRepository(t *testing.T) {
 	assert.FileExists(t, filepath.Join(w.Folder, ".minke/sandbox.toml"))
 }
 
+func TestIgnoreRulesOfTheUserStay(t *testing.T) {
+	t.Parallel()
+	for name, rules := range map[string]string{
+		"everything ignored": "*\n",
+		"itself visible":     "worktrees/\nsandbox.toml\n",
+		"empty":              "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repository := newRepository(t)
+			write(t, repository, ".minke/sandbox.toml", "image = \"a\"\n")
+			created(t, repository, "before")
+			write(t, repository, ".minke/.gitignore", rules)
+
+			require.NoError(t, g.KeepIgnored(repository))
+			created(t, repository, "after")
+
+			assert.Equal(t, rules, read(t, repository, ".minke/.gitignore"))
+			if rules != "" {
+				assert.NotContains(t, ask(t, repository, "status", "--porcelain", "-uall"), "sandbox.toml")
+			}
+		})
+	}
+}
+
+func TestIgnoreRulesCanBeCommitted(t *testing.T) {
+	t.Parallel()
+	repository := newRepository(t)
+	write(t, repository, ".minke/.gitignore", "worktrees/\n")
+	write(t, repository, ".minke/sandbox.toml", "image = \"a\"\n")
+	git(t, repository, "add", ".minke")
+	git(t, repository, "commit", "-qm", "settings")
+	created(t, repository, "one")
+	assert.Empty(t, ask(t, repository, "status", "--porcelain"))
+}
+
 func TestCheckNoSecrets(t *testing.T) {
 	t.Parallel()
 	for _, setting := range [][2]string{

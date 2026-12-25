@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import Icon from '../../components/ui/Icon.svelte'
-  import IconButton from '../../components/ui/IconButton.svelte'
   import type { Draft } from '../../state/draft.svelte'
   import type { ContextUsage as Usage, Model, ModelChoice } from '../../state/types'
   import ContextUsage from './ContextUsage.svelte'
@@ -115,7 +114,15 @@
         focus()
       }}
     />
-    <IconButton icon="attach" label="Attach files" onclick={() => picker?.click()} />
+    <button
+      type="button"
+      class="trigger"
+      aria-label="Attach files"
+      title="Attach files"
+      onclick={() => picker?.click()}
+    >
+      <Icon name="attach" />Attach
+    </button>
     <div class="right">
       {#if models.length}<ModelMenu {models} {choice} onchange={onchoice} />{/if}
       {#if usage}<ContextUsage {usage} />{/if}

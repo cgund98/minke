@@ -53,7 +53,7 @@ func (r *Runtime) Name() string { return "claude" }
 
 // NewHistory returns a reader of the conversation's transcript.
 func (r *Runtime) NewHistory(sessionID string, id agent.ConversationID) agent.ConversationHistory {
-	return newHistory(r.installed(sessionID).Transcripts, id)
+	return newHistory(func() string { return r.installed(sessionID).Transcripts }, id)
 }
 
 // StopLeftoverProcesses ends what an earlier Minke left in the session.
@@ -77,8 +77,11 @@ func (r *Runtime) Start(ctx context.Context, options agent.StartOptions) (agent.
 	return r.start(ctx, options, agent.ConversationID(uuid.NewString()), "--session-id")
 }
 
+// in is for a history whose folder stays the same.
+func in(folder string) func() string { return func() string { return folder } }
+
 func hasTranscript(folder string, id agent.ConversationID) bool {
-	file, err := newHistory(folder, id).open()
+	file, err := newHistory(in(folder), id).open()
 	if err != nil {
 		// Also when it cannot be read: then the CLI decides.
 		return !errors.Is(err, errNoTranscript)

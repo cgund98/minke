@@ -20,6 +20,9 @@ type SandboxConfigs interface {
 type AgentFiles interface {
 	// Prepare is told whether sandboxes of a project may share files.
 	Prepare(ctx context.Context, sessionID, projectID string, mayShare bool) (sandboxconfig.AgentNeeds, error)
+	// CopyConversation takes the session's conversation out of a sandbox that isolates, to
+	// where agents on this computer look for it, or into one. The original stays.
+	CopyConversation(ctx context.Context, sessionID string, intoSandbox bool) error
 }
 
 // FileCopier copies files that Git ignores into a new worktree.
@@ -75,19 +78,18 @@ func (w *Workspace) find(ctx context.Context, id string) (Session, project.Proje
 	return session, in, err
 }
 
-// ChooseRuntime decides where a new session works.
-func (w *Workspace) ChooseRuntime(ctx context.Context, id string) (sandbox.RuntimeName, error) {
-	_, in, err := w.find(ctx, id)
-	if err != nil {
-		return "", err
+// MoveConversation has nothing to do between two runtimes that isolate: those sandboxes mount
+// the same folder.
+func (w *Workspace) MoveConversation(ctx context.Context, id string, from, to sandbox.RuntimeName) error {
+	if from.Isolated() == to.Isolated() {
+		return nil
 	}
-	config, err := w.Configs.ForRuntime(ctx, in, "")
-	return config.Runtime, err
+	return w.AgentFiles.CopyConversation(ctx, id, to.Isolated())
 }
 
 // Plan reads the project's settings again, and returns what the session's sandbox has to
-// be like now, with its setup commands. The runtime is the one that was chosen, whatever
-// the settings say by now: a session that was isolated never becomes one that is not.
+// be like now, with its setup commands. The runtime is the one that a person chose, whatever
+// the settings say by now: they alone never take a session's isolation away.
 func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.RuntimeName) (sandbox.Spec, []string, error) {
 	session, in, err := w.find(ctx, id)
 	if err != nil {
@@ -95,7 +97,7 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 	}
 	if !runtime.Isolated() {
 		return sandbox.Spec{
-			Runtime: runtime, Dir: session.Folder(),
+			Dir: session.Folder(),
 			// Without its .git file, the agent's Git would find the project around the worktree.
 			Env: []string{"GIT_CEILING_DIRECTORIES=" + filepath.Dir(session.Folder())},
 		}, nil, nil

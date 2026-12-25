@@ -49,7 +49,7 @@ func TestDetailsOpenThePortsOfServers(t *testing.T) {
 		w.hostPorts = ports
 		service := w.start(t)
 		synctest.Wait() // For the first probe. Nothing is measured before the runtime has answered.
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		look := func() Details {
 			details, err := service.Details(t.Context(), "s")
 			require.NoError(t, err)
@@ -120,7 +120,7 @@ func TestChangesArePublished(t *testing.T) {
 		heard := w.bus.Subscribe()
 		defer heard.Close()
 		service := w.start(t)
-		require.NoError(t, service.Create(t.Context(), "s"))
+		w.add(t, service)
 		require.NoError(t, service.Do(t.Context(), "s", CommandStart))
 		synctest.Wait()
 		var last events.Event

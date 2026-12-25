@@ -2,9 +2,9 @@
 
 What a sandbox is to Minke, and how it is started, stopped, and repaired. [Security](../../concepts/security.md#what-an-agent-can-do) says what each kind protects from.
 
-There are three kinds, behind the interface `sandbox.Runtime`. A session gets one when it is created, and keeps it:
+There are three kinds, behind the interface `sandbox.Runtime`. A session gets one when it is created: the one that the project's [settings](sandbox-config.md) name, unless the user chooses another. It can be [changed](#another-kind-of-sandbox) later.
 
-| `runtime` in the [settings](sandbox-config.md) | Sandbox |
+| `runtime` | Sandbox |
 | --- | --- |
 | `docker`, the default | A Docker container |
 | `microvm` | A [VM](#vms) with a kernel and a Docker of its own |
@@ -14,7 +14,7 @@ There are three kinds, behind the interface `sandbox.Runtime`. A session gets on
 
 `backend/internal/adapters/docker/` talks to the Docker on this computer: `DOCKER_HOST` if it is set, or else the usual sockets of Docker Desktop and OrbStack. Only a Unix socket works, since a Docker elsewhere cannot see the worktrees.
 
-Each session has a container of its own, `minke-<session>-g<n>`. The number grows when the container is made again. Programs run in it with the user's number and group, in the home `/home/minke`. The container has the network, and also reaches servers on this computer.
+Each session has a container of its own, `minke-<sandbox's ID>-g<n>`. The number grows when the container is made again. Programs run in it with the user's number and group, in the home `/home/minke`. The container has the network, and also reaches servers on this computer.
 
 What it sees of this computer is under the same path as outside, so that paths in the chat are true on both sides:
 
@@ -68,7 +68,7 @@ Minke pulls an image that is missing, without credentials. An image from a priva
 
 `backend/internal/adapters/microsandbox/` runs each session in a small VM of its own, with [microsandbox](https://github.com/superradcompany/microsandbox) and its program `msb`. Choose them when an agent needs Docker, for example for dev containers: it gets a daemon of its own, which leads nowhere else. They need a Mac with Apple silicon.
 
-**To set them up,** run `make microvm-runtime`. It fetches `msb` in the one version that Minke accepts, to `~/.minke/microsandbox/`, which all copies of Minke on this computer use. The first VM downloads the [image](#the-image-for-vms) to there too. Then choose "A VM" in [Settings](sandbox-config.md#in-settings), or set `runtime = "microvm"`. The packaged app does not bring `msb` yet.
+**To set them up,** run `make microvm-runtime`. It fetches `msb` in the one version that Minke accepts, to `~/.minke/microsandbox/`, which all copies of Minke on this computer use. The first VM downloads the [image](#the-image-for-vms) to there too. Then choose "MicroVM" in [Settings](sandbox-config.md#in-settings), or set `runtime = "microvm"`. The packaged app does not bring `msb` yet.
 
 When VMs cannot run, `GET /api/v1/sandbox-runtimes` says why, and so do Settings and the session. Minke never takes a container instead.
 
@@ -165,6 +165,16 @@ If several Dockers are on this computer, Minke uses the one that has its contain
 
 The folder is the session's [worktree](../projects/worktrees.md). Commands wait until it is created, and fail when it cannot be used. They never delete it. Deleting a session deletes its sandbox.
 
+### Another kind of sandbox
+
+`PUT /api/v1/sessions/{sessionId}/sandbox/runtime` moves a session into a sandbox of another kind, and waits until it runs. It is a new sandbox with an ID of its own.
+
+- **What stays:** the worktree, the conversation, and the [files attached](../agents/attachments.md) to it. The transcript is copied to where the CLI looks for it in the new place, and the old one is left there.
+- **What is lost:** all else in the old sandbox, as with a `rebuild`. The images and volumes of a VM's own Docker go too. A working agent is stopped, and the [shells](terminal.md) end.
+- **When it is refused:** if the new kind does not answer, or the project's settings cannot be used for it or wait for [approval](sandbox-config.md#approval). The session then keeps its sandbox. This computer needs no settings, so that is always possible.
+- If the old kind does not answer, the session moves all the same. Minke removes what is left there when it answers again.
+- With the kind that the session has already, it is a `start`.
+
 ## What is measured
 
 `GET /api/v1/sessions/{sessionId}/sandbox/details` returns the sandbox's name and ID, its image and limits, the memory it uses, what it sees of this computer, how far its setup is, and its [servers](#servers). `settings` says whether the project's settings have changed since it was made. Each call runs a program in the sandbox, so ask only while somebody looks. The host sandbox has no numbers of its own.
@@ -183,19 +193,20 @@ A program that listens in a container or VM, such as a development server, is re
 
 ## The Environment window
 
-It is in the sidebar, and the button in the top bar that names the sandbox opens it. It shows the state, the [commands](#commands), a failed setup with the end of its output, servers as links, and what is measured. Settings that were edited can be [approved](sandbox-config.md#approval) there too. For a session on this computer, it says that every file of the user is within reach. Stop and Restart ask first while Claude works, and Rebuild always does.
+It is in the sidebar, and the button in the top bar that names the sandbox opens it. It shows the state, the [commands](#commands), a failed setup with the end of its output, servers as links, and what is measured. Settings that were edited can be [approved](sandbox-config.md#approval) there too. **Change** moves the session to [another kind of sandbox](#another-kind-of-sandbox), and says first what is lost. For a session on this computer, it says that every file of the user is within reach. Stop and Restart ask first while Claude works, and Rebuild always does.
 
 The state follows the event [`minke.sandbox.v1.changed`](../api/events.md#event-types). The rest is read every 3 seconds while the window is open. "Open in" [starts an editor or Finder](../projects/worktrees.md#open-in-another-app) with the worktree.
 
 ## How it recovers
 
-Each sandbox has a row in the database, which is written before the runtime is called. So whatever exists, a row explains. One goroutine per sandbox does its work, and a later command can replace the one at work.
+Each sandbox has a [row in the database](../api/storage.md#sandboxes), which is written before the runtime is called. So whatever exists, a row explains. One goroutine per sandbox does its work, and a later command can replace the one at work.
 
 At the start of the API, and after an outage of the runtime, each sandbox is looked at again: programs of an earlier Minke are ended, and what was being torn down is finished. Containers and VMs are found by their labels, `dev.minke.*`, and Minke touches no others. A VM that an earlier Minke left running is stopped first. A damaged file of the host sandbox counts as a missing one, and is logged. Every 30 seconds Minke checks that the runtime still answers.
 
 ## Verification
 
-- `backend/internal/domain/sandbox/` has tests for the commands, their order, crashes, and outages, with a scripted runtime.
+- `backend/internal/domain/sandbox/` has tests for the commands, their order, crashes, and outages, with a scripted runtime. `switch_test.go` has those for another kind of sandbox.
+- `backend/internal/adapters/claude/` has tests for the copy of a conversation. `docker_test.go` moves one out of a real container or VM and back.
 - `backend/internal/adapters/hostsandbox/` has tests with real processes: descendants, leftovers, damaged files, the environment, and shells in a terminal.
 - `backend/internal/adapters/hostports/` has tests with real connections.
 - `LiveEnvironment.test.ts` in `frontend/src/features/sidebar/` covers what the window says in each state, and `frontend/e2e/environment.spec.ts` uses it with a host sandbox.

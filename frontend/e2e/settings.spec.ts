@@ -41,7 +41,7 @@ test('makes the sandbox file, changes it, and says what is wrong', async ({
     expect(text).toContain(line)
 
   await settings.getByRole('combobox', { name: /^New sessions work in/ }).click()
-  await page.getByRole('option', { name: 'This computer' }).click()
+  await page.getByRole('option', { name: 'Host' }).click()
   await expect(image).toBeHidden()
   await settings.getByRole('button', { name: 'Save' }).click()
   await expect(settings.getByText('Saved.')).toBeVisible()
@@ -98,19 +98,19 @@ test('the defaults count for every project that says nothing else', async ({
   const settings = page.getByRole('dialog', { name: 'Settings' })
   await settings.getByRole('tab', { name: 'app' }).click()
   const place = settings.getByRole('combobox', { name: /^New sessions work in/ })
-  await expect(place).toContainText('Default: this computer')
+  await expect(place).toContainText('Default: Host')
 
   await settings.getByRole('tab', { name: 'Sandbox' }).click()
-  await expect(place).toContainText('This computer')
+  await expect(place).toContainText('Host')
   await place.click()
-  await page.getByRole('option', { name: 'A container' }).click()
+  await page.getByRole('option', { name: 'Container' }).click()
   await settings.getByRole('spinbutton', { name: /^Memory/ }).fill('8192')
   await settings.getByRole('button', { name: 'Save' }).click()
   await expect(settings.getByText('Saved.')).toBeVisible()
   expect(await readFile(shell.sandboxDefaults, 'utf8')).toBe('memory_mb = 8192\n')
 
   await settings.getByRole('tab', { name: 'app' }).click()
-  await expect(place).toContainText('Default: a container')
+  await expect(place).toContainText('Default: Container')
   await expect(settings.getByRole('spinbutton', { name: /^Memory/ })).toHaveAttribute(
     'placeholder',
     '8192'
@@ -131,7 +131,10 @@ test('a VM cannot be chosen where none can run, and the reason is there', async 
   await settings.getByRole('tab', { name: 'Sandbox' }).click()
   await expect(settings.getByText(/There can be no VM now: .+/)).toBeVisible()
   await settings.getByRole('combobox', { name: /^New sessions work in/ }).click()
-  await expect(page.getByRole('option', { name: 'A VM' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByRole('option', { name: 'MicroVM' })).toHaveAttribute(
+    'aria-disabled',
+    'true'
+  )
   await page.keyboard.press('Escape')
   await settings.getByRole('button', { name: 'Close' }).click()
   await expect(settings).toBeHidden()

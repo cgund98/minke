@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/cgund98/minke/backend/internal/domain/agent"
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
@@ -38,6 +39,11 @@ type Projects interface {
 	List(ctx context.Context) ([]project.Project, error)
 }
 
+// Sessions knows the conversation of each session.
+type Sessions interface {
+	GetBySessionID(ctx context.Context, sessionID string) (agent.StoredSession, error)
+}
+
 // SandboxFiles keeps on this computer what Claude needs in the sandboxes that isolate.
 // The user's own ~/.claude is no such place: a sandbox that could write there could
 // plant a hook, which runs outside.
@@ -47,6 +53,7 @@ type SandboxFiles struct {
 	userSettings string // The user's ~/.claude.
 	tokenFile    TokenFile
 	projects     Projects
+	sessions     Sessions
 	logger       *slog.Logger
 }
 
@@ -68,8 +75,8 @@ func (t TokenFile) absent() bool {
 
 // NewSandboxFiles returns SandboxFiles. attachments names the folder with what the user
 // attached to messages.
-func NewSandboxFiles(folder string, attachments func(sessionID string) string, userSettings string, tokenFile TokenFile, projects Projects, logger *slog.Logger) *SandboxFiles {
-	return &SandboxFiles{folder: folder, attachments: attachments, userSettings: userSettings, tokenFile: tokenFile, projects: projects, logger: logger}
+func NewSandboxFiles(folder string, attachments func(sessionID string) string, userSettings string, tokenFile TokenFile, projects Projects, sessions Sessions, logger *slog.Logger) *SandboxFiles {
+	return &SandboxFiles{folder: folder, attachments: attachments, userSettings: userSettings, tokenFile: tokenFile, projects: projects, sessions: sessions, logger: logger}
 }
 
 // Transcripts is where the conversations of a session are. They outlive its sandboxes.

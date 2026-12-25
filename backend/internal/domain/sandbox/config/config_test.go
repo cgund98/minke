@@ -226,9 +226,9 @@ func TestBuildSpec(t *testing.T) {
 	needs.Env = []string{"CLAUDE_FOR_AGENT=1"}
 	spec, err = BuildSpec(config, sandbox.RuntimeDocker, paths, needs, sandbox.User{})
 	require.NoError(t, err)
-	assert.True(t, config.HasMade("p1", spec, setup))
+	assert.True(t, config.HasMade("p1", sandbox.RuntimeDocker, spec, setup))
 	config.Runtime = sandbox.RuntimeHost
-	assert.True(t, config.HasMade("p1", spec, setup), "the runtime counts for new sessions only")
+	assert.True(t, config.HasMade("p1", sandbox.RuntimeDocker, spec, setup), "the runtime counts for new sessions only")
 	for name, change := range map[string]func(*Config){
 		"image":    func(c *Config) { c.Image = "app:2" },
 		"memory":   func(c *Config) { c.MemoryMB = 2048 },
@@ -239,7 +239,7 @@ func TestBuildSpec(t *testing.T) {
 	} {
 		changed := config
 		change(&changed)
-		assert.False(t, changed.HasMade("p1", spec, setup), name)
+		assert.False(t, changed.HasMade("p1", sandbox.RuntimeDocker, spec, setup), name)
 	}
 
 	needs.Mounts = append(needs.Mounts, sandbox.Mount{Source: "/x", Target: "/home/minke/.cache/app"})
@@ -255,18 +255,17 @@ func TestVMsHaveADefaultImageAndADiskOfTheirOwn(t *testing.T) {
 	require.NoError(t, err)
 	container, err := BuildSpec(config, sandbox.RuntimeDocker, paths, AgentNeeds{}, sandbox.User{})
 	require.NoError(t, err)
-	assert.Equal(t, sandbox.RuntimeMicroVM, vm.Runtime)
 	assert.Equal(t, GlobalDefaults.VMImage, vm.Image)
 	assert.Equal(t, GlobalDefaults.Image, container.Image)
 	disk := sandbox.Mount{Purpose: "Docker's files", Source: "docker", Target: "/var/lib/docker", Volume: true, DiskGB: 20}
 	assert.Contains(t, vm.Mounts, disk)
 	assert.NotContains(t, container.Mounts, disk)
-	assert.True(t, config.HasMade("p1", vm, nil))
-	assert.True(t, config.HasMade("p1", container, nil))
+	assert.True(t, config.HasMade("p1", sandbox.RuntimeMicroVM, vm, nil))
+	assert.True(t, config.HasMade("p1", sandbox.RuntimeDocker, container, nil))
 
 	config = Settings{Image: new("app:1")}.withDefaults(GlobalDefaults)
 	assert.Equal(t, "app:1", config.ImageFor(sandbox.RuntimeMicroVM), "an image that somebody named is for both")
-	assert.False(t, config.HasMade("p1", vm, nil))
+	assert.False(t, config.HasMade("p1", sandbox.RuntimeMicroVM, vm, nil))
 }
 
 func TestTheUsersDefaults(t *testing.T) {

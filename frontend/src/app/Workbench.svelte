@@ -174,7 +174,7 @@
         {project}
         {starting}
         onproject={(next) => {
-          if (next !== project) starting.base = ''
+          if (next !== project) starting.base = starting.runtime = ''
           route.openNew(next)
         }}
         onopen={open}

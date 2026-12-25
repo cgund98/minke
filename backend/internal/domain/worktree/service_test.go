@@ -238,18 +238,21 @@ func TestCreationThatFailsWaitsForAPerson(t *testing.T) {
 		w := newWorld(Worktree{State: StateCreating})
 		w.fail = &RefusedError{Reason: "no space", Output: "error: no space\nmore"}
 		s := w.start(t)
-		err := s.Ensure(t.Context(), "s1")
-		var condition *ConditionError
-		require.ErrorAs(t, err, &condition)
-		assert.Equal(t, "The worktree could not be created: no space", err.Error())
-		assert.Equal(t, Status{Condition: ConditionCreateFailed, Failure: "no space\nerror: no space\nmore"}, condition.Status)
+		synctest.Wait()
+		assert.Equal(t, ConditionCreateFailed, w.condition(s))
 		s.Close()
 
 		s = w.start(t)
 		synctest.Wait()
 		assert.Len(t, w.made(), 1, "a start does not try again")
+		err := s.Ensure(t.Context(), "s1")
+		var condition *ConditionError
+		require.ErrorAs(t, err, &condition)
+		assert.Equal(t, "The worktree could not be created: no space", err.Error())
+		assert.Equal(t, Status{Condition: ConditionCreateFailed, Failure: "no space\nerror: no space\nmore"}, condition.Status)
+		assert.Len(t, w.made(), 2, "a message does")
 		w.fail = nil
-		require.NoError(t, s.Ensure(t.Context(), "s1"), "a message does")
+		require.NoError(t, s.Ensure(t.Context(), "s1"))
 		assert.Empty(t, w.row().Failure)
 		s.Close()
 	})

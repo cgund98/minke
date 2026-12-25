@@ -4,7 +4,7 @@ How a project says what its [sandboxes](sandbox.md) are made of, when Minke read
 
 ## The file
 
-`<project>/.minke/sandbox.toml`, in the project's main worktree. It can be committed, so that everybody who works on the project gets the same sandbox. The one in a session's own worktree is not read.
+`<project>/.minke/sandbox.toml`, in the project's main worktree. It can be committed, so that everybody who works on the project gets the same sandbox. To keep it to yourself, [change `.minke/.gitignore`](../projects/worktrees.md#where-they-are). The one in a session's own worktree is not read.
 
 No project needs one: without it, sessions work in a container with every default.
 
@@ -23,7 +23,7 @@ SHOP_MODE = "dev"
 | --- | --- | --- |
 | `image` | Minke's own, for [containers](sandbox.md#the-image) or [VMs](sandbox.md#the-image-for-vms) | A Linux image with `/bin/sh`, `git`, and `claude` on its `PATH`. It is pulled when it is missing |
 | `image_archive` | None | A `.tar` file with an [image that you built](../../guides/own-vm-image.md), for VMs, where it wins over `image`. A path that starts at the project, or a full one |
-| `runtime` | `"docker"` | Where new sessions work. `"microvm"` is a [VM](sandbox.md#vms), which can run Docker and does not reach servers on this computer. `"host"` is this computer, in the [host sandbox](sandbox.md#the-host-sandbox), which **restricts nothing** |
+| `runtime` | `"docker"` | Where new sessions work, unless the user chooses otherwise for one. `"microvm"` is a [VM](sandbox.md#vms), which can run Docker and does not reach servers on this computer. `"host"` is this computer, in the [host sandbox](sandbox.md#the-host-sandbox), which **restricts nothing** |
 | `memory_mb` | 4096 | From 512 to 65536. There is no swap on top |
 | `cpus` | 2 | From 1 to as many as this computer has |
 | `setup` | None | Shell commands that run in each new sandbox, in order |
@@ -50,13 +50,13 @@ Minke reads both files each time it starts a sandbox or an agent, and when a ses
 
 When the result differs from what the sandbox was made of, the sandbox is deleted and made again, and `setup` runs again. The worktree, the conversation, and the caches stay. What else was in the sandbox is lost, except for the images and volumes of a VM's [own Docker](sandbox.md#docker-in-a-vm). Its [shells](terminal.md) end.
 
-A session stays where it began, because `runtime` only counts for new ones. One that started in a container or VM never moves to this computer, whatever the files say later. It takes the other settings as they are. One that started on this computer stays there too.
+`runtime` only counts for new sessions. One that exists stays where it is, whatever the files say later, and takes the other settings as they are. Only the user moves it, [in the Environment window](sandbox.md#another-kind-of-sandbox).
 
 ## Approval
 
 The file names an image and commands that run with the user's token of Claude in reach, and it can arrive with a `git pull`. So nothing runs until the user has approved its exact content. The new-session screen, [Settings](#in-settings), and the [Environment window](sandbox.md#the-environment-window) show what is in it, and ask.
 
-- That goes for `runtime = "host"` too, so a `git pull` cannot take the sandbox away unseen.
+- That goes for `runtime = "host"` too, so a `git pull` cannot take the sandbox away unseen. A user who chooses this computer for one session needs no approval, since nothing of the file is used then.
 - An approval counts for one content in one project. Any edit, also to a comment, needs a new one. Going back to an approved content does not.
 - A change through the API, which Settings uses, is approved at once, since the user made it.
 - An approval names the `revision` that the user has seen. If the file is another by then, the answer is [`sandbox-config-changed`](../api/problems.md#sandbox-config-changed).
@@ -87,6 +87,8 @@ An `image_archive` is approved by its path, not by what is in it, so a new build
 | `PUT sandbox-config` | Writes the file, which is created if need be |
 | `POST sandbox-config/approve` | Approves a revision |
 
+`GET` with `?runtime=` says what a session gets that chooses this one instead of the project's, and why it could not start there.
+
 `imageArchive` in the answer is the image that was found in the file, and `imageArchiveCommand` a command that builds one.
 
 `GET` and `PUT /api/v1/sandbox-defaults` do the same for the user's defaults.
@@ -100,7 +102,7 @@ Lines that do not change stay as they are, with their comments. A comment on a l
 Settings edits the files through these routes: the user's defaults under **Sandbox**, and each project's file under its name.
 
 - A file that waits for approval is shown for approval first. One that cannot be used has to be fixed in an editor.
-- "A VM" cannot be chosen while this computer [cannot run any](sandbox.md#vms). The reason is beside it.
+- "MicroVM" cannot be chosen while this computer [cannot run any](sandbox.md#vms). The reason is beside it.
 - An empty field is not in the file, and shows the default that counts.
 - When the file has changed since it was opened, nothing is written. What was typed stays until the user discards it.
 - Closing Settings with changes that are not saved asks first.

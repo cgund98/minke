@@ -3,7 +3,7 @@
   import Button from '../../components/ui/Button.svelte'
   import Select from '../../components/ui/Select.svelte'
   import IconButton from '../../components/ui/IconButton.svelte'
-  import { isolationName, placeName } from '../../state/runtimes'
+  import { isolationName, runtimeLabel } from '../../state/runtimes'
   import SandboxApproval from '../new-session/SandboxApproval.svelte'
   import Copyable from '../sidebar/Copyable.svelte'
   import Lines from './Lines.svelte'
@@ -25,14 +25,14 @@
   })
   /** Where new sessions can work, by the runtime. The defaults need no word for "default". */
   const places = $derived.by(() => {
-    const others = { microvm: 'A VM', host: 'This computer' }
+    const [host, docker, microvm] = [
+      runtimeLabel('host'),
+      runtimeLabel('docker'),
+      runtimeLabel('microvm')
+    ]
     return isProject
-      ? {
-          '': `Default: ${placeName(config?.defaults.runtime)}`,
-          docker: 'A container',
-          ...others
-        }
-      : { '': 'A container', ...others }
+      ? { '': `Default: ${runtimeLabel(config?.defaults.runtime)}`, host, docker, microvm }
+      : { host, '': docker, microvm }
   })
   const place = $derived(places[fields.runtime as keyof typeof places] ?? places[''])
   let variables = $state<HTMLElement>()
@@ -108,7 +108,7 @@
               label="New sessions work in"
               options={Object.values(places)}
               width={200}
-              disabled={noVMs && !inVM ? ['A VM'] : []}
+              disabled={noVMs && !inVM ? [runtimeLabel('microvm')] : []}
               bind:value={
                 () => place,
                 (next) =>

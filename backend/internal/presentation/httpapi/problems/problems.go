@@ -136,7 +136,14 @@ func From(ctx context.Context, err error) error {
 			Status: http.StatusBadGateway, Detail: noAnswer.Message,
 		}
 	}
+	var notSwitched *session.SwitchError
 	var notStarted *sandbox.Failure
+	if errors.As(err, &notSwitched) && errors.As(err, &notStarted) {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeSandboxNotChanged, Title: "Session keeps its sandbox",
+			Status: http.StatusBadGateway, Detail: err.Error(),
+		}
+	}
 	if errors.As(err, &notStarted) {
 		return &huma.ErrorModel{
 			Type: apiv1.TypeAgentGaveNoAnswer, Title: "Agent gave no answer",

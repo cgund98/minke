@@ -68,7 +68,7 @@ func (h *history) openSubagent(ctx context.Context, callID string) (*os.File, er
 	if err != nil || folder == "" {
 		return nil, err
 	}
-	root, err := os.OpenRoot(h.projects)
+	root, err := os.OpenRoot(h.projects())
 	if err != nil {
 		return nil, err
 	}

@@ -6,9 +6,12 @@ import "context"
 // supervisor is the only one that updates it.
 type Repository interface {
 	List(ctx context.Context) ([]Record, error)
-	// Create fails when the ID is taken.
+	// GetBySessionID returns ErrNoRecord when there is none.
+	GetBySessionID(ctx context.Context, sessionID string) (Record, error)
+	// Create fails when the session has one already.
 	Create(ctx context.Context, r Record) error
-	// Update fails when there is no such row.
+	// Update replaces the row of the session, also with that of another sandbox. It fails
+	// when there is none.
 	Update(ctx context.Context, r Record) error
-	Delete(ctx context.Context, id string) error
+	DeleteBySessionID(ctx context.Context, sessionID string) error
 }

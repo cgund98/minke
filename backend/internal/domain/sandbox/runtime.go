@@ -32,8 +32,8 @@ type Runtime interface {
 	// Remove deletes the sandbox, never a mounted folder. Removing what is absent
 	// succeeds.
 	Remove(ctx context.Context, ref Ref) error
-	// RemoveVolumes deletes the volumes that belong to one session alone, once its last
-	// sandbox is gone. Those that belong to the user stay.
+	// RemoveVolumes deletes the volumes that belong to one sandbox alone, once its last
+	// generation is gone. Those that belong to the user stay.
 	RemoveVolumes(ctx context.Context, owner, id string) error
 	Inspect(ctx context.Context, ref Ref) (Facts, error)
 	// List returns every sandbox of this owner, of any generation. Its facts may lack
@@ -68,7 +68,7 @@ var (
 // Ref names one sandbox.
 type Ref struct {
 	Owner      string // This Minke installation: a random ID in its database.
-	ID         string // The session's ID.
+	ID         string // The sandbox's, not the session's.
 	Generation int    // Raised by a rebuild, so old and new can exist together.
 }
 
@@ -78,7 +78,8 @@ type Info struct {
 	Instance string // This daemon or host. Another one's "not found" means nothing.
 }
 
-// RuntimeName names a Runtime. A sandbox keeps the one it was created with.
+// RuntimeName names a Runtime. A sandbox keeps the one it was created with. A session can move
+// to another sandbox.
 type RuntimeName string
 
 // The runtimes.
@@ -94,9 +95,8 @@ func (n RuntimeName) Isolated() bool { return n != RuntimeHost }
 
 // Spec is fixed when a sandbox is created. A change takes a new sandbox.
 type Spec struct {
-	Runtime RuntimeName
-	Dir     string // Where programs start: the session's folder.
-	Env     []string
+	Dir string // Where programs start: the session's folder.
+	Env []string
 
 	// The rest is for runtimes that isolate.
 
@@ -124,7 +124,7 @@ type Mount struct {
 	// the old one. It is not what the file holds.
 	File string
 	// Volume means that the runtime keeps the files, and that they outlive the
-	// sandbox. It belongs to the user, or to the session where a runtime cannot share it.
+	// sandbox. It belongs to the user, or to the sandbox where a runtime cannot share it.
 	Volume bool
 	// DiskGB makes a volume a disk of this size, which only one sandbox at a time can use.
 	DiskGB int

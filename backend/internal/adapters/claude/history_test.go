@@ -87,7 +87,7 @@ func (w *transcript) turn(n int) {
 	w.add(id("done"), assistant(id("b"), "end_turn", text(id("answer "))))
 }
 
-func (w *transcript) history() *history { return newHistory(w.projects, testConversation) }
+func (w *transcript) history() *history { return newHistory(in(w.projects), testConversation) }
 
 func ids(entries []agent.Entry) string {
 	var list []string
@@ -280,7 +280,7 @@ func TestHistoryStaysInItsFolder(t *testing.T) {
 	}
 	t.Run("an ID that is a path", func(t *testing.T) {
 		w := newTranscript(t)
-		page, _, err := newHistory(w.projects, "../../../../etc/passwd").NewestPage(t.Context(), 10, nil)
+		page, _, err := newHistory(in(w.projects), "../../../../etc/passwd").NewestPage(t.Context(), 10, nil)
 		require.NoError(t, err)
 		assert.Empty(t, page.Entries)
 	})

@@ -6,16 +6,18 @@
   interface Props {
     /** One that is not approved, or that cannot be used. */
     config: SandboxConfig
+    /** Where the session works, or will. */
+    runtime?: string
     onapprove: () => void
     onreload: () => void
   }
 
-  let { config, onapprove, onreload }: Props = $props()
+  let { config, runtime, onapprove, onreload }: Props = $props()
 
   const id = $props.id()
   const settings = $derived(config.settings)
-  const inVM = $derived(config.effective?.runtime === 'microvm')
-  const onHost = $derived(config.effective?.runtime === 'host')
+  const inVM = $derived(runtime === 'microvm')
+  const onHost = $derived(runtime === 'host')
   /** What runs, and what it gets to see. On this computer, only what the file names. */
   const facts = $derived(
     [
@@ -51,7 +53,7 @@
         Claude can then reach all of your files, and whatever your programs can use.
       {:else}
         <code>.minke/sandbox.toml</code> is new or has changed. What it names runs in
-        {placeName(config.effective?.runtime)}, with the network and your Claude token in reach.
+        {placeName(runtime)}, with the network and your Claude token in reach.
       {/if}
     </p>
     <dl>

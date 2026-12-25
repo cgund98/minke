@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,7 +19,10 @@ import (
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite"
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite/repo"
 	"github.com/cgund98/minke/backend/internal/domain/agent"
+	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
 type workspace struct {
@@ -28,17 +32,16 @@ type workspace struct {
 
 func (w workspace) EnsureFolder(context.Context, string) error { return nil }
 
-func (w workspace) ChooseRuntime(context.Context, string) (sandbox.RuntimeName, error) {
-	return sandbox.RuntimeHost, nil
-}
-
-func (w workspace) Plan(_ context.Context, _ string, runtime sandbox.RuntimeName) (sandbox.Spec, []string, error) {
+func (w workspace) Plan(context.Context, string, sandbox.RuntimeName) (sandbox.Spec, []string, error) {
 	if w.unusable.Load() {
 		return sandbox.Spec{}, nil, assert.AnError
 	}
-	return sandbox.Spec{Runtime: runtime, Dir: w.dir}, nil, nil
+	return sandbox.Spec{Dir: w.dir}, nil, nil
 }
 
+func (w workspace) MoveConversation(context.Context, string, sandbox.RuntimeName, sandbox.RuntimeName) error {
+	return nil
+}
 func (w workspace) BeforeStart(context.Context, string, sandbox.RuntimeName) error { return nil }
 func (w workspace) AfterStop(context.Context, string, sandbox.RuntimeName) error   { return nil }
 
@@ -67,7 +70,15 @@ func startEngineWithSettings(t *testing.T) (*sandbox.Service, *atomic.Bool) {
 		engine.Close(context.Background())
 		assert.NoError(t, database.Close())
 	})
-	require.NoError(t, engine.Create(t.Context(), "s1"))
+	created := time.Now()
+	_, err = repo.NewProjectRepository(database).CreateOrTouch(t.Context(), project.Project{ID: "p1", Folder: "/p", CreatedAt: created, LastUsedAt: created})
+	require.NoError(t, err)
+	_, err = repo.NewSessionRepository(database).Create(t.Context(), session.Session{
+		ID: "s1", ProjectID: "p1", Name: "one", CreatedAt: created, Worktree: worktree.Worktree{State: worktree.StateCreated},
+	})
+	require.NoError(t, err)
+	require.NoError(t, engine.Create(t.Context(), "s1", sandbox.RuntimeHost))
+	require.NoError(t, engine.Supervise(t.Context(), "s1"))
 	return engine, unusable
 }
 

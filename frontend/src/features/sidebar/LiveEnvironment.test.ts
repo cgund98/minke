@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte'
+import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApiClient } from '../../api/client'
 import type { Schemas } from '../../api/events'
@@ -55,6 +55,7 @@ beforeEach(async () => {
       name: 'one',
       folder: '/work/app/one',
       isolated: true,
+      runtime: 'docker',
       archived: false,
       terminals: [],
       createdAt: AT,
@@ -83,6 +84,17 @@ afterEach(() => stop())
 function asVM() {
   details = { ...details, runtimeName: 'microsandbox' }
   Object.assign(workspace.find('s1')!.info, { runtime: 'microvm' })
+}
+
+async function openChoice() {
+  const trigger = screen.getByRole('button', { name: 'Change sandbox' })
+  trigger.focus()
+  await fireEvent.keyDown(trigger, { key: 'Enter' })
+}
+
+async function choose(name: string) {
+  await openChoice()
+  await fireEvent.click(await screen.findByRole('menuitem', { name }))
 }
 
 async function open() {
@@ -155,6 +167,59 @@ test('a new container takes the place of one in another Docker', async () => {
   await vi.waitFor(() =>
     expect(api.requests).toContainEqual(expect.stringContaining('/s1/sandbox/rebuild'))
   )
+})
+
+test('moves the session to this computer, once the person agrees', async () => {
+  state = { ...state, phase: 'unavailable' }
+  const bodies: unknown[] = []
+  const answer = api.answer
+  api.answer = (request) => {
+    if (request.method !== 'PUT') return answer(request)
+    void request.json().then((body) => bodies.push(body))
+    state = { phase: 'running', since: AT, runtime: 'host', isolated: false }
+    api.send('minke.sandbox.v1.changed', state, 's1')
+    return Response.json(state)
+  }
+  await open()
+  await choose('Host')
+  const question = await screen.findByRole('alertdialog')
+  expect(question.textContent).toContain('it can reach all of your files')
+  expect(api.requests.filter((name) => name.startsWith('PUT'))).toEqual([])
+  await fireEvent.click(within(question).getByRole('button', { name: 'Move' }))
+  await vi.waitFor(() =>
+    expect(screen.getByRole('status').textContent).toContain('Running on this computer')
+  )
+  expect(api.requests).toContain('PUT /sessions/s1/sandbox/runtime')
+  expect(bodies).toEqual([{ runtime: 'host' }])
+  expect(workspace.find('s1')!.info).toMatchObject({ runtime: 'host', isolated: false })
+})
+
+test('says why the session could not move', async () => {
+  const answer = api.answer
+  api.answer = (request) =>
+    request.method === 'PUT'
+      ? Response.json({ status: 502, detail: 'the image is gone' }, { status: 502 })
+      : answer(request)
+  await open()
+  await choose('MicroVM')
+  await fireEvent.click(await screen.findByRole('button', { name: 'Move' }))
+  expect(await screen.findByText('The image is gone.')).toBeTruthy()
+  expect(screen.getByRole('status').textContent).toContain('Running in a container')
+})
+
+test('a kind of sandbox that cannot be had says why', async () => {
+  vi.spyOn(workspace, 'whyUnavailable').mockImplementation((runtime) =>
+    Promise.resolve(
+      runtime === 'microvm' ? 'VMs only work on Macs for now\ndial unix: no such file' : ''
+    )
+  )
+  await open()
+  await openChoice()
+  const vm = await screen.findByRole('menuitem', { name: /MicroVM.*only work on Macs/ })
+  expect(vm.getAttribute('aria-disabled')).toBe('true')
+  expect(vm.textContent).not.toContain('dial unix')
+  const current = screen.getByRole('menuitem', { name: 'Container' })
+  expect(current.getAttribute('aria-disabled')).toBe('true')
 })
 
 test('follows the events, and links to a server while it runs', async () => {

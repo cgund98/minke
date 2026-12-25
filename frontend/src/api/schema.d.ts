@@ -747,6 +747,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/sandbox/runtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a session a sandbox of another kind, and wait until it runs. The worktree and the conversation stay */
+        put: operations["change-sandbox-runtime"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{sessionId}/sandbox/{command}": {
         parameters: {
             query?: never;
@@ -1792,6 +1809,11 @@ export interface components {
             /** @description A name that a Git branch can have. Used once per project. Names the branch and worktree too */
             name: string;
             projectId: string;
+            /**
+             * @description What runs its sandbox. Missing: what the project's settings say. host is this computer itself, where the agent can do all that the user can do
+             * @enum {string}
+             */
+            runtime?: "host" | "docker" | "microvm";
         };
         OpenedTerminal: {
             id: string;
@@ -2096,6 +2118,13 @@ export interface components {
             /** @enum {string} */
             runtime: "docker" | "microvm" | "host";
         };
+        SandboxRuntimeChoice: {
+            /**
+             * @description host is this computer itself, where the agent can do all that the user can do
+             * @enum {string}
+             */
+            runtime: "host" | "docker" | "microvm";
+        };
         SandboxRuntimeList: {
             runtimes: components["schemas"]["SandboxRuntime"][];
         };
@@ -2119,7 +2148,7 @@ export interface components {
              * @description The most memory it can use
              */
             memoryMb?: number;
-            /** @description docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is */
+            /** @description docker, microvm: a small virtual machine for each session, with a Docker of its own, or host: new sessions work on this computer, and nothing restricts them. One that exists stays where it is, until the user changes it */
             runtime?: string;
             /** @description Shell commands that run once in each new sandbox, in order */
             setup?: string[] | null;
@@ -2177,7 +2206,7 @@ export interface components {
             isolated: boolean;
             name: string;
             projectId: string;
-            /** @description What runs its sandbox: host, docker, or microvm. It never changes */
+            /** @description What runs its sandbox: host, docker, or microvm. The user can change it */
             runtime?: string;
             /** @description Those that are open, by number */
             terminals: components["schemas"]["SessionTerminal"][];
@@ -2638,7 +2667,10 @@ export interface operations {
     };
     "get-sandbox-config": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What the session will choose instead of the project's. effective and problem are about that one then */
+                runtime?: "host" | "docker" | "microvm";
+            };
             header?: never;
             path: {
                 projectId: string;
@@ -4185,6 +4217,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SandboxDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "change-sandbox-runtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SandboxRuntimeChoice"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxState"];
                 };
             };
             /** @description Error */

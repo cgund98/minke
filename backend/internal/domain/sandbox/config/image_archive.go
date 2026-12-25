@@ -82,6 +82,15 @@ func (s State) imageProblem(runtime sandbox.RuntimeName) error {
 	return nil
 }
 
+// InRuntime returns the settings as they are for a new session in this runtime, which a
+// person has chosen instead of the project's.
+func (s State) InRuntime(runtime sandbox.RuntimeName) State {
+	if s.Invalid == nil {
+		s.Config.Runtime = runtime
+	}
+	return s
+}
+
 // NewSessionProblem says why new sessions cannot start with these settings, or returns nil.
 func (s State) NewSessionProblem() error {
 	if s.Invalid != nil {

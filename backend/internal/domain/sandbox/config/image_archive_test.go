@@ -68,9 +68,11 @@ func TestAnImageArchiveIsForVMs(t *testing.T) {
 	state, err = service.Approve(t.Context(), "p1", "r9")
 	require.NoError(t, err)
 	require.ErrorContains(t, state.NewSessionProblem(), "there is no image")
-	require.ErrorContains(t, state.InRuntime(sandbox.RuntimeDocker).NewSessionProblem(), "only for VMs")
+	require.NoError(t, state.InRuntime(sandbox.RuntimeDocker).NewSessionProblem(), "Docker has an image of its own")
 	require.NoError(t, state.InRuntime(sandbox.RuntimeHost).NewSessionProblem())
 	assert.Equal(t, "build a.tar", service.BuildCommand(state))
+	state.Settings.Image = nil
+	require.ErrorContains(t, state.InRuntime(sandbox.RuntimeDocker).NewSessionProblem(), "only for VMs")
 }
 
 func TestImageArchivePathsAreChecked(t *testing.T) {

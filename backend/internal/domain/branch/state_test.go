@@ -126,8 +126,9 @@ func TestDrafts(t *testing.T) {
 	assert.Equal(t, Message{"Update 2 files", ""}, draftCommit("retries", append(files, files...)))
 	assert.Zero(t, draftCommit("har-1", nil))
 	assert.Equal(t, Message{"HAR-1: Update retry.ts", ""}, draftSquash("har-1", nil, files))
+	assert.Equal(t, Message{"HAR-1: First", "Why"}, draftSquash("har-1", []Commit{first}, files))
 	assert.Equal(t, Message{"HAR-1: First", "Why"}, draftSquash("har-1", []Commit{first}, nil))
 	assert.Equal(t, Message{"HAR-1: First", "Why\n\nSecond"}, draftSquash("har-1", []Commit{second, first}, nil))
-	assert.Equal(t, Message{"HAR-1: First", "Why\n\n- Second\n- Third\n- Update retry.ts"}, draftSquash("har-1", []Commit{third, second, first}, files))
+	assert.Equal(t, Message{"HAR-1: First", "Why\n\n- Second\n- Third"}, draftSquash("har-1", []Commit{third, second, first}, files))
 	assert.Equal(t, "A\n\nb\n", Message{" A ", "\nb\n"}.Text())
 }

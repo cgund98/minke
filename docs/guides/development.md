@@ -32,3 +32,18 @@ To use a copy from the command line, as a coding agent does, see [App CLI](../re
 ## Change a route or its types
 
 Run `make generate` after the Go change, and commit the files it writes. CI fails when they are out of date.
+
+## Let an agent work on Minke
+
+Minke's own `.minke/sandbox.toml` gives sessions in this repository a [container](../reference/sandboxes/sandbox.md#containers) with all of these tools, and WebKit for the end-to-end tests. Build its image once, on a computer with an arm64 processor, such as a Mac with Apple silicon:
+
+```bash
+docker compose -f resources/dev-container/compose.yml build
+```
+
+Then start a session, and [approve](../reference/sandboxes/sandbox-config.md#approval) the settings.
+
+- After a change to `resources/dev-container/agent.Dockerfile`, raise the tag in `compose.yml` beside it and in `.minke/sandbox.toml`, and build again.
+- When you update `@playwright/test`, change `PLAYWRIGHT_VERSION` in the Dockerfile too.
+- The container has no Docker, so `make test-docker` and `make test-microvm` do not run in it. `make dev` and `make build` are for the Mac: the container has no screen.
+- Three end-to-end tests fail there and pass on a Mac: the two in `deletions.spec.ts` about a change that was written late, and "goes on after the API crashed". Run `make test-e2e` on the Mac before you merge.

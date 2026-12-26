@@ -13,6 +13,7 @@ Where code goes, and what may depend on what. [Architecture](../../concepts/arch
 | `openapi/` | The generated API description |
 | `scripts/` | What the Make targets run |
 | `resources/docker/` | The images for agents, in [containers](../sandboxes/sandbox.md#the-image) and [VMs](../sandboxes/sandbox.md#the-image-for-vms), and the Compose file that builds and pushes them |
+| `resources/dev-container/` | The image for agents that work on Minke itself, and [how to use it](../../guides/development.md#let-an-agent-work-on-minke) |
 | `docs/` | This book |
 
 ## Backend

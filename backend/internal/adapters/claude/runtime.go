@@ -143,8 +143,13 @@ func (r *Runtime) start(ctx context.Context, options agent.StartOptions, id agen
 	}
 	process, err := r.processes.Start(ctx, options.SessionID, options.RunID, agentprocess.Command{
 		Args: append(args, flag, string(id)),
-		// Undocumented: a message is saved at once. Without it, 100 ms later.
-		Env: append(env, "CLAUDE_CODE_EAGER_FLUSH=1"),
+		Env: append(env,
+			// Undocumented: a message is saved at once. Without it, 100 ms later.
+			"CLAUDE_CODE_EAGER_FLUSH=1",
+			// No task runs on after a turn, so no turn begins without a message, and a
+			// notification never comes back to a conversation that is open elsewhere.
+			"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
+		),
 	})
 	if err != nil {
 		return nil, installed.startError(err)

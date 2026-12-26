@@ -26,6 +26,7 @@ import (
 // fakeProcess is a CLI made of pipes. answer handles each line that it gets.
 type fakeProcess struct {
 	args        []string
+	env         []string
 	stdin       *io.PipeWriter
 	stdout      *io.PipeReader
 	output      *io.PipeWriter
@@ -71,7 +72,7 @@ func (s *fakeStarter) StopLeftovers(context.Context, string) error { return nil 
 func (s *fakeStarter) Start(_ context.Context, _, _ string, command agentprocess.Command) (agentprocess.Process, error) {
 	input, stdin := io.Pipe()
 	stdout, output := io.Pipe()
-	p := &fakeProcess{args: command.Args, stdin: stdin, stdout: stdout, output: output, done: make(chan struct{})}
+	p := &fakeProcess{args: command.Args, env: command.Env, stdin: stdin, stdout: stdout, output: output, done: make(chan struct{})}
 	s.processes = append(s.processes, p)
 	go func() {
 		lines := bufio.NewScanner(input)
@@ -369,6 +370,19 @@ func TestOnlyAnIsolatedAgentUsesToolsWithoutAsking(t *testing.T) {
 			assert.Contains(t, strings.Join(starter.processes[0].args, " "), " --add-dir "+attachments+" ")
 			assert.DirExists(t, attachments)
 		}
+		require.NoError(t, a.Stop(t.Context()))
+	}
+}
+
+func TestClaudeRunsNoBackgroundTasks(t *testing.T) {
+	for _, isolated := range []bool{false, true} {
+		starter := answering(nil)
+		installed := func(string) Installation {
+			return Installation{Command: []string{"claude"}, Transcripts: t.TempDir(), Attachments: t.TempDir(), Isolated: isolated}
+		}
+		a, err := New(installed, starter, slog.New(slog.DiscardHandler)).Start(t.Context(), agent.StartOptions{})
+		require.NoError(t, err)
+		assert.Contains(t, starter.processes[0].env, "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1")
 		require.NoError(t, a.Stop(t.Context()))
 	}
 }

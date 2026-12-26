@@ -126,6 +126,7 @@ A row of the chat has the facts of a call that fit on a line, and only the start
 
 - On this computer, the command is the user's [path of Claude Code](../sandboxes/sandbox-config.md#the-path-of-claude-code), or else what `--claude-command` or `MINKE_CLAUDE_COMMAND` names, or else `claude` on the `PATH`. In a container or VM, it is the one in the image.
 - It uses the user's own configuration folder and sign-in.
+- It starts with `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`, so Claude runs nothing on after a turn. A turn that begins without a message, when a background task ends, would reach a conversation that is also open elsewhere.
 - It keeps the transcript of a subagent beside the conversation's, in `<conversation>/subagents/`, with a file that names the call that started it.
 - It was tried with version 2.1.357.
 - `--append-system-prompt` tells Claude that it is not in a terminal, and how to [show a picture](../projects/files.md#pictures). In the [project folder](../projects/projects.md#in-the-project-folder), it says instead that this is the user's own checkout, and to leave no files there unasked. It is the only thing that Minke adds to the CLI's own instructions.

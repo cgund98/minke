@@ -32,7 +32,8 @@ func draftCommit(branch string, files []FileChange) Message {
 	return Message{Subject: prefixOf(branch) + describeFiles(files)}
 }
 
-// draftSquash keeps the first commit's message, and lists the others.
+// draftSquash keeps the first commit's message, and lists the others. Uncommitted
+// files add nothing: a fix usually keeps the message as it is.
 func draftSquash(branch string, commits []Commit, files []FileChange) Message {
 	if len(commits) == 0 {
 		return draftCommit(branch, files)
@@ -41,9 +42,6 @@ func draftSquash(branch string, commits []Commit, files []FileChange) Message {
 	var others []string
 	for i := len(commits) - 2; i >= 0; i-- {
 		others = append(others, strings.TrimPrefix(commits[i].Subject, prefixOf(branch)))
-	}
-	if len(files) > 0 {
-		others = append(others, describeFiles(files))
 	}
 	list := ""
 	switch len(others) {

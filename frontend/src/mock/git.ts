@@ -29,24 +29,21 @@ export interface Script {
   theirs?: Commit
 }
 
-const ROUNDS: { files: FileChange[]; subject: string; body: string; line: string }[] = [
+const ROUNDS: { files: FileChange[]; subject: string; body: string }[] = [
   {
     files: [DELIVER, RETRY, MIGRATION, RETRY_TEST, REPLAY],
     subject: 'Retry failed webhook deliveries',
-    body: 'Failed deliveries were only logged. Retry them up to five times with\nbackoff, and record each attempt in delivery_attempts.\n\nAdd pnpm replay-failed, which is dry-run by default.',
-    line: 'Add pnpm replay-failed, which is dry-run by default.'
+    body: 'Failed deliveries were only logged. Retry them up to five times with\nbackoff, and record each attempt in delivery_attempts.\n\nAdd pnpm replay-failed, which is dry-run by default.'
   },
   {
     files: [DOCS],
     subject: 'Document webhook retries',
-    body: '',
-    line: 'Document the retry schedule.'
+    body: ''
   },
   {
     files: FIXES,
     subject: 'Honor Retry-After and index attempts',
-    body: 'Wait as long as the endpoint asks when that is longer than our delay.\nIndex delivery_attempts by event, and log through the logger.',
-    line: 'Honor Retry-After, and index attempts by event.'
+    body: 'Wait as long as the endpoint asks when that is longer than our delay.\nIndex delivery_attempts by event, and log through the logger.'
   }
 ]
 
@@ -54,7 +51,7 @@ function describe(files: FileChange[]) {
   const round = ROUNDS.find((each) => each.files.some((file) => files.includes(file)))
   if (round) return round
   const subject = `Update ${files.length === 1 ? files[0]!.path : many(files.length, 'file')}`
-  return { subject, body: '', line: `${subject}.` }
+  return { subject, body: '' }
 }
 
 /** The message Claude would write. */
@@ -75,7 +72,7 @@ export function drafted(branch: Branch, writing: Writing): CommitMessage {
       body: `${first.body ? `## Why\n${first.body}\n\n` : ''}## What\n${what}`
     }
   }
-  const more = [...rest.map(short), ...(files.length ? [describe(files).line] : [])]
+  const more = rest.map(short)
   const lines = more.length > 1 ? more.map((line) => `- ${line}`).join('\n') : (more[0] ?? '')
   return { subject: first.subject, body: [first.body, lines].filter(Boolean).join('\n\n') }
 }

@@ -1,0 +1,16 @@
+# Builds the image for agents that work on Minke itself. It runs nothing. From the root of the
+# repository:
+#
+#   docker compose -f resources/dev-container/compose.yml build
+name: minke-dev-container
+
+services:
+  agent:
+    # .minke/sandbox.toml has the same tag. Raise both after a change: Minke compares names, and
+    # does not notice another image under the same one.
+    image: cgundlach13/minke-dev-agent:0.1.0
+    build:
+      context: .
+      dockerfile: agent.Dockerfile
+      platforms:
+        - linux/arm64

@@ -105,6 +105,8 @@
 <style>
   .user {
     display: grid;
+    /* A wide picture is scaled down to the message, and does not widen the column. */
+    grid-template-columns: minmax(0, 1fr);
     justify-items: end;
     gap: 6px;
     max-width: 560px;

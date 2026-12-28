@@ -6,12 +6,18 @@ import { chat, expect, expectIdle, openProject, startedWith, test } from './proj
 // Files that go with a message: attached, copied by the real API, and shown again.
 
 /** The files, as a browser hands them over when they are dropped or pasted. */
-async function hand(page: Page, how: 'drop' | 'paste' | 'dragover', on: string, names: string[]) {
+async function hand(
+  page: Page,
+  how: 'drop' | 'paste' | 'dragover',
+  on: string,
+  names: string[],
+  width = 60
+) {
   await page.evaluate(
-    async ([how, on, names]) => {
+    async ([how, on, names, width]) => {
       const data = new DataTransfer()
       for (const name of names) {
-        const canvas = Object.assign(document.createElement('canvas'), { width: 60, height: 40 })
+        const canvas = Object.assign(document.createElement('canvas'), { width, height: 40 })
         canvas.getContext('2d')!.fillRect(0, 0, 30, 40)
         const isPicture = name.endsWith('.png')
         const picture = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png'))
@@ -26,7 +32,7 @@ async function hand(page: Page, how: 'drop' | 'paste' | 'dragover', on: string, 
           : new DragEvent(how, { ...options, dataTransfer: data })
       document.querySelector(on)!.dispatchEvent(event)
     },
-    [how, on, names] as const
+    [how, on, names, width] as const
   )
 }
 
@@ -263,4 +269,26 @@ test('a picture in the worktree is shown as it is now', async ({ page, shell, re
   await expect(beside.getByRole('img')).toHaveJSProperty('naturalWidth', 60)
   await writeFile(chart, await picture(page, 90))
   await expect(beside.getByRole('img')).toHaveJSProperty('naturalWidth', 90)
+})
+
+test('a picture wider than the chat is scaled to a message', async ({
+  page,
+  shell,
+  repository
+}) => {
+  await startedWith(page, shell, repository, 'say Hello')
+  await expectIdle(page, 'first')
+  await hand(page, 'drop', 'main', ['wide.png'], 3000)
+  await send(page).click()
+  const wide = chat(page).getByRole('img', { name: 'wide.png' })
+  await expect(wide).toHaveJSProperty('naturalWidth', 3000)
+
+  const width = await wide.evaluate((img) => img.getBoundingClientRect().width)
+  expect(width).toBeLessThanOrEqual(560)
+  const scroller = await chat(page).evaluate((el) => {
+    for (let node: Element | null = el; node; node = node.parentElement)
+      if (node.scrollWidth > node.clientWidth) return node.tagName
+    return null
+  })
+  expect(scroller).toBeNull()
 })

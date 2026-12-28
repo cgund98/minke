@@ -9,8 +9,18 @@ body,
   margin: 0;
 }
 
-body {
+/* Nothing scrolls the window. A drag that selects text scrolls anything that can scroll, even
+   when it is hidden, and nothing brings the window back. Clipped boxes cannot be scrolled. */
+html {
   overflow: hidden;
+}
+
+#app {
+  overflow: clip;
+}
+
+body {
+  overflow: clip;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.6 var(--sans);

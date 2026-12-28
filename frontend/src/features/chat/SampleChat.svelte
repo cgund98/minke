@@ -122,6 +122,7 @@
       draft={session.draft}
       models={workspace.models}
       usage={contextUsage(session.tokens)}
+      skills={workspace.skillsOf()}
       onsend={() => workspace.send(session)}
       bind:this={composer}
     >

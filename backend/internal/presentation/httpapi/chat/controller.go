@@ -153,7 +153,7 @@ func (c *Controller) FindCalls(ctx context.Context, in *apiv1.FindCallsInput) (*
 // Send handles PUT /api/v1/sessions/{sessionId}/messages/{messageId}.
 func (c *Controller) Send(ctx context.Context, in *apiv1.SendInput) (*struct{}, error) {
 	m := fromDraft(in.MessageID, in.Body)
-	if strings.TrimSpace(m.Text) == "" && len(m.Attachments) == 0 && len(m.Feedback) == 0 {
+	if strings.TrimSpace(m.Text) == "" && m.Skill == "" && len(m.Attachments) == 0 && len(m.Feedback) == 0 {
 		return nil, huma.Error422UnprocessableEntity("the message is empty")
 	}
 	return nil, problems.From(ctx, c.chats.Send(ctx, in.SessionID, m))

@@ -39,7 +39,7 @@ A message that does not appear within 10 seconds, while no turn runs, may still 
 | Message size | 1 MiB |
 | Waiting messages in a session | 50 |
 
-A message can also have [attachments](attachments.md), whose content does not count.
+A message can also have [attachments](attachments.md), whose content does not count, and one [skill](skills.md), which goes first as `/name` and the words after it. A message may hold nothing but a skill.
 
 ## Models
 

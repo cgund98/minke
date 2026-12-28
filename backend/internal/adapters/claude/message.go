@@ -3,6 +3,7 @@ package claude
 import (
 	"encoding/json"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -37,8 +38,37 @@ func composeText(m agent.Message) string {
 	if m.Continue {
 		return continueText + note
 	}
-	return m.Text + tag(filesOpen, attachedFiles(m.Attachments), filesClose) + tag(feedbackOpen, m.Feedback, feedbackClose) + note
+	return textOf(m) + tag(filesOpen, attachedFiles(m.Attachments), filesClose) + tag(feedbackOpen, m.Feedback, feedbackClose) + note
 }
+
+// textOf is the person's own words. A skill is a command at the start; the words that follow
+// it are what the CLI calls its arguments. Words that only look like a command get a space
+// in front, so the CLI does not run them: that is how it tells text from a command.
+func textOf(m agent.Message) string {
+	if m.Skill != "" {
+		if m.Text == "" {
+			return "/" + m.Skill
+		}
+		return "/" + m.Skill + " " + m.Text
+	}
+	if looksLikeCommand(m.Text) {
+		return " " + m.Text
+	}
+	return m.Text
+}
+
+// looksLikeCommand says whether the CLI would run the text as a command or a skill: it starts
+// with a slash and a name, and no other slash comes in the first word. A path does not.
+func looksLikeCommand(text string) bool {
+	word, _, _ := strings.Cut(text, " ")
+	word, _, _ = strings.Cut(word, "\n")
+	return commandWord.MatchString(word)
+}
+
+var commandWord = regexp.MustCompile(`^/[^\s/]+$`)
+
+// commandLine is how the transcript shows a command that a person typed.
+var commandLine = regexp.MustCompile(`(?s)^<command-message>[^<]*</command-message>\n<command-name>/([^<]+)</command-name>(?:\n<command-args>(.*)</command-args>)?$`)
 
 func tag[T any](open string, values []T, end string) string {
 	if len(values) == 0 {
@@ -59,6 +89,17 @@ func tag[T any](open string, values []T, end string) string {
 // text.
 func parseText(id, text string) *agent.Message {
 	m := &agent.Message{ID: agent.MessageID(id)}
+	if found := commandLine.FindStringSubmatch(text); found != nil {
+		m.Skill = found[1]
+		// What follows the name is trimmed, and so the tags lose the blank lines before them.
+		text = found[2]
+		if strings.HasPrefix(text, "<") {
+			text = "\n\n" + text
+		}
+		defer func() { m.Text = strings.TrimLeft(m.Text, "\n") }()
+	} else if rest, ok := strings.CutPrefix(text, " /"); ok && looksLikeCommand("/"+firstWord(rest)) {
+		text = text[1:] // The space that composeText added.
+	}
 	text, notes := cutTag[string](text, noteOpen, noteClose)
 	if len(notes) == 1 {
 		m.Note = notes[0]
@@ -136,4 +177,10 @@ func cutTag[T any](text, open, end string) (string, []T) {
 		values = append(values, value)
 	}
 	return text[:start], values
+}
+
+func firstWord(text string) string {
+	word, _, _ := strings.Cut(text, " ")
+	word, _, _ = strings.Cut(word, "\n")
+	return word
 }

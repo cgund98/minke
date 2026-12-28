@@ -10,9 +10,13 @@
     one: string
     placeholder: string
     lines: string[]
+    /** Why a line was refused, by its place. */
+    problems?: Record<number, string>
+    /** What a person should know about a line that works. */
+    notes?: (line: string) => string[]
   }
 
-  let { title, hint, one, placeholder, lines = $bindable() }: Props = $props()
+  let { title, hint, one, placeholder, lines = $bindable(), problems = {}, notes }: Props = $props()
 
   const id = $props.id()
   let list = $state<HTMLElement>()
@@ -47,6 +51,13 @@
             spellcheck="false"
             bind:value={lines[index]}></textarea>
           <IconButton icon="close" label="Remove {one} {index + 1}" onclick={() => remove(index)} />
+          {#if problems[index]}
+            <p class="bad" role="alert">{problems[index]}</p>
+          {:else}
+            {#each notes?.(lines[index]!.trim()) ?? [] as note (note)}<p class="note">
+                {note}
+              </p>{/each}
+          {/if}
         </li>
       {/each}
     </ul>
@@ -63,9 +74,25 @@
 
   li {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: 6px;
     margin-bottom: 6px;
+  }
+
+  .bad,
+  .note {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 12.5px;
+  }
+
+  .bad {
+    color: var(--error);
+  }
+
+  .note {
+    color: var(--muted);
   }
 
   textarea {

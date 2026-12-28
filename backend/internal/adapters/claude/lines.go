@@ -150,12 +150,29 @@ func (l *line) entries(full bool) []agent.Entry {
 			switch {
 			case strings.HasPrefix(text, interruptedPrefix):
 				add(0, agent.Entry{Kind: agent.EntryInterrupted})
+			case isSkillCommand(text):
+				add(0, agent.Entry{Kind: agent.EntryUser, Message: parseText(l.UUID, text)})
 			case !hidden(text):
 				add(0, agent.Entry{Kind: agent.EntryUser, Message: parseText(l.UUID, text)})
 			}
 		}
 	}
 	return entries
+}
+
+// builtinCommands are commands of the CLI itself. They are not a message of a person, and so
+// they stay hidden. A command that Minke sent is always a skill: text that only looks like a
+// command goes with a space in front.
+var builtinCommands = []string{
+	"compact", "clear", "help", "init", "model", "config", "cost", "context", "status", "exit", "quit",
+	"resume", "login", "logout", "doctor", "memory", "mcp", "permissions", "agents", "hooks", "ide", "vim",
+	"review", "rewind", "usage", "export", "add-dir", "bug", "terminal-setup", "output-style", "theme", "plugin",
+}
+
+// isSkillCommand says whether the line is the person's use of a skill.
+func isSkillCommand(text string) bool {
+	found := commandLine.FindStringSubmatch(text)
+	return found != nil && !slices.Contains(builtinCommands, found[1])
 }
 
 func hidden(text string) bool {

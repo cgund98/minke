@@ -745,6 +745,10 @@
               "null"
             ]
           },
+          "skill": {
+            "description": "The name of the skill that this message asks for",
+            "type": "string"
+          },
           "text": {
             "type": "string"
           }
@@ -2341,7 +2345,14 @@
               "null"
             ]
           },
+          "skill": {
+            "description": "The name of a skill that the agent follows",
+            "maxLength": 128,
+            "pattern": "^\\S+$",
+            "type": "string"
+          },
           "text": {
+            "description": "The words of the message. With a skill, its arguments, which may be none",
             "type": "string"
           }
         },
@@ -3023,6 +3034,16 @@
           "runtime": {
             "description": "docker, microvm, or host",
             "type": "string"
+          },
+          "skills": {
+            "description": "Folders of skills, for every project, searched as in a project's file. A full path, or one that starts with ~/ or $HOME/. They add up with those of each project",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -3192,6 +3213,10 @@
               "$ref": "#/components/schemas/SetupCommand"
             },
             "type": "array"
+          },
+          "skillsChanged": {
+            "description": "The skills that the settings name are not those that it was made with. They are there after it is made again, which a person asks for",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3199,7 +3224,8 @@
           "ports",
           "mounts",
           "setup",
-          "settings"
+          "settings",
+          "skillsChanged"
         ],
         "type": "object"
       },
@@ -3385,6 +3411,16 @@
           },
           "setup": {
             "description": "Shell commands that run once in each new sandbox, in order",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "skills": {
+            "description": "Folders of skills, which the agent can read in the sandbox. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted read-only. A path inside the project, or one that starts with ~/ or $HOME/. They add up with the user's own",
             "items": {
               "type": "string"
             },
@@ -3797,6 +3833,100 @@
           "shellId",
           "columns",
           "rows"
+        ],
+        "type": "object"
+      },
+      "Skill": {
+        "additionalProperties": false,
+        "properties": {
+          "argumentHint": {
+            "description": "What the skill's file says about the words that go with it, as written",
+            "type": "string"
+          },
+          "available": {
+            "description": "Whether the session's sandbox has it. A skill that was just listed is there after the sandbox is made again",
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "group": {
+            "description": "Where it comes from: this project, or the person's own",
+            "enum": [
+              "project",
+              "yours"
+            ],
+            "type": "string"
+          },
+          "hasFile": {
+            "description": "Whether the file can be shown",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "What the agent calls it. A later skill with the name of an earlier one has its folder's name in front, like in the agent",
+            "type": "string"
+          },
+          "problems": {
+            "description": "What is wrong with the file. The skill may still work",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "The folder that a setting names. Missing for a skill that the agent reads by itself",
+            "type": "string"
+          },
+          "warnings": {
+            "description": "What a person should look at, for example a folder with very many files",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "hasFile",
+          "available",
+          "problems",
+          "warnings"
+        ],
+        "type": "object"
+      },
+      "SkillList": {
+        "additionalProperties": false,
+        "properties": {
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/Skill"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
+        ],
+        "type": "object"
+      },
+      "SkillText": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "text"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "description": "The file. Bytes that are not UTF-8 are replaced",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
         ],
         "type": "object"
       },
@@ -4688,6 +4818,49 @@
           }
         },
         "summary": "Agree to what a project's .minke/sandbox.toml runs",
+        "tags": [
+          "Projects"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/skills": {
+      "get": {
+        "operationId": "list-project-skills",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the skills that sessions of a project can ask for",
         "tags": [
           "Projects"
         ]
@@ -7005,6 +7178,104 @@
           }
         },
         "summary": "Start, stop, or renew a sandbox, and wait for the result",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/skills": {
+      "get": {
+        "operationId": "list-session-skills",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the skills that a message can ask for, and which of them the sandbox has",
+        "tags": [
+          "Sessions"
+        ]
+      }
+    },
+    "/api/v1/sessions/{sessionId}/skills/{name}/file": {
+      "get": {
+        "operationId": "get-skill-file",
+        "parameters": [
+          {
+            "description": "Chosen by whoever adds the session",
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "description": "Chosen by whoever adds the session",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "pattern": "^\\S+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillText"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the SKILL.md of a skill of the session",
         "tags": [
           "Sessions"
         ]

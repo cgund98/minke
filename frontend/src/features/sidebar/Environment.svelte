@@ -51,7 +51,8 @@
     /** Shells would end. */
     hasTerminals?: boolean
     /** What the person has to know or decide first. */
-    notice?: Snippet
+    /** It gets what asks before it rebuilds. */
+    notice?: Snippet<[rebuild: () => void]>
     /** Says what a rebuild costs. */
     rebuilding: Snippet
     /** The facts. It gets what asks before it rebuilds. */
@@ -130,7 +131,7 @@
     </section>
 
     {#if problem}<section><p class="problem" role="alert">{problem}</p></section>{/if}
-    {@render notice?.()}
+    {@render notice?.(() => ask('Rebuild'))}
 
     {#if steps.length || log}
       <section>

@@ -202,7 +202,7 @@ export interface CodeReview {
 
 export type Message =
   /** `note` says why Claude does not have it yet. */
-  | { kind: 'user'; text: string; files: Attachment[]; note?: string }
+  | { kind: 'user'; text: string; files: Attachment[]; skill?: string; note?: string }
   /** Feedback on a code review, under the person's own words. */
   | {
       kind: 'feedback'

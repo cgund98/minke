@@ -5,7 +5,10 @@ export type ToolId =
   'changes' | 'files' | 'branch' | 'activity' | 'terminal' | 'review' | 'environment'
 /** A window in the sidebar. Each open file and each terminal is one of its own. */
 export type WindowId =
-  Exclude<ToolId, 'terminal'> | `file:${string}` | AttachmentWindow | TerminalWindow
+  Exclude<ToolId, 'terminal'> | `file:${string}` | SkillWindow | AttachmentWindow | TerminalWindow
+/** The SKILL.md of a skill, by the skill's name. It need not be in the worktree. */
+type SkillWindow = `skill:${string}`
+
 /** The ID of a file that was sent, and its name, so that its tab has one before it is read. */
 type AttachmentWindow = `attachment:${string}/${string}`
 
@@ -14,6 +17,9 @@ export type TerminalWindow = `terminal:${number}/${string}`
 
 export const isFile = (id: WindowId): id is `file:${string}` => id.startsWith('file:')
 export const pathOf = (id: `file:${string}`): string => id.slice('file:'.length)
+
+export const isSkill = (id: WindowId): id is SkillWindow => id.startsWith('skill:')
+export const skillOf = (id: SkillWindow): string => id.slice('skill:'.length)
 
 export const isAttachment = (id: WindowId): id is AttachmentWindow => id.startsWith('attachment:')
 export const attachmentWindow = ({ id, name }: { id: string; name: string }): AttachmentWindow =>

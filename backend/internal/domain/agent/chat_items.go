@@ -191,12 +191,15 @@ func (l LiveActivity) withoutSaved(history HistoryPage) []Entry {
 
 // describeActivity says what a working agent does, from its newest running tool.
 func describeActivity(items []ChatItem) string {
-	for _, item := range slices.Backward(items) {
+	for i, item := range slices.Backward(items) {
 		switch {
 		case item.Kind == ItemTool && item.Open:
 			return describeTool(*item.Tool)
 		case item.Kind == ItemText && item.Open:
 			return "Writing"
+		case item.Kind == ItemUser && item.Message != nil && item.Message.Skill != "" && i == len(items)-1:
+			// Nothing came after the message yet: the skill is what the agent starts with.
+			return "Following " + item.Message.Skill
 		}
 	}
 	return "Thinking"

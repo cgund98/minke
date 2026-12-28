@@ -12,6 +12,7 @@ const ALL: SandboxSettings = {
   setup: ['make deps', 'if true; then\n  make seed\nfi'],
   copy: ['.env.local'],
   caches: ['~/.cache/app'],
+  skills: ['~/.agents/skills', '.agents/skills'],
   env: { MODE: 'dev', TEXT: 'two\nlines ' }
 }
 
@@ -68,7 +69,8 @@ test('empty fields leave the file, and get the default', async () => {
     cpus: 2,
     setup: ['make'],
     copy: ['.env.local'],
-    caches: ['~/.cache/app']
+    caches: ['~/.cache/app'],
+    skills: ['~/.agents/skills', '.agents/skills']
   })
   expect(form.isChanged).toBe(false)
   expect(form.isSaved).toBe(true)
@@ -161,4 +163,24 @@ test('an edit by somebody else is not overwritten', async () => {
   form.discard()
   expect(form.fields.image).toBe('theirs:1')
   expect(form.newer).toBeUndefined()
+})
+
+test('skills are kept in order, and an empty row is no skill', () => {
+  const fields = fieldsFrom({ skills: ['~/a'] })
+  fields.skills.push('  ', ' ~/b ')
+  expect(settingsFrom(fields).skills).toEqual(['~/a', '~/b'])
+  expect(settingsFrom(fieldsFrom({})).skills).toBeUndefined()
+})
+
+test('a refused path is shown beside its row, and nothing counts as saved', async () => {
+  const workspace = new Files()
+  const form = new SandboxForm(workspace, 'work')
+  await form.load()
+  workspace.changeSandboxConfig = () => ({ skills: { 1: '/ is a folder of Minke.' } }) as never
+  await form.save()
+  expect(form.skillProblems).toEqual({ 1: '/ is a folder of Minke.' })
+  expect(form.isSaved).toBe(false)
+  workspace.changeSandboxConfig = () => workspace.file as never
+  await form.save()
+  expect(form.skillProblems).toEqual({})
 })

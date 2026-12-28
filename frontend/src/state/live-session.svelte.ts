@@ -11,6 +11,7 @@ import { LiveBranch } from './live-branch.svelte'
 import { LiveEnvironment } from './live-environment.svelte'
 import { LiveFile } from './live-file.svelte'
 import { LiveFiles } from './live-files.svelte'
+import { LiveSkills } from './live-skills.svelte'
 import { errorOf, worktreeError } from './session-error'
 import { LiveTerminal } from './live-terminal.svelte'
 import {
@@ -53,6 +54,12 @@ export class LiveSession implements Session {
   readonly sidebar = new Sidebar((id) => {
     if (isTerminal(id)) void this.#closeTerminal(id)
   })
+  /** What a message can ask for. Read when the list is opened. */
+  readonly skills = new LiveSkills(() =>
+    answerOf(
+      this.#host.client.GET('/api/v1/sessions/{sessionId}/skills', { params: this.#params() })
+    )
+  )
   readonly branch: LiveBranch
   readonly environment: LiveEnvironment
   readonly activity: Activity
@@ -78,6 +85,8 @@ export class LiveSession implements Session {
   /** The files that have a window. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each file is reactive itself
   readonly #openFiles = new Map<string, LiveFile>()
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each file is reactive itself
+  readonly #skillFiles = new Map<string, LiveFile>()
   /** The terminals that have a window. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each terminal is reactive itself
   readonly #terminals = new Map<string, LiveTerminal>()
@@ -302,19 +311,21 @@ export class LiveSession implements Session {
 
   /** Sends what is in the message box. When that fails, it is back in the box. */
   async send(): Promise<void> {
-    const { files, blocked } = this.draft
+    const { files, blocked, skill } = this.draft
     const text = this.draft.text.trim()
-    if ((!text && !files.length) || blocked) return
+    if ((!text && !files.length && !skill) || blocked) return
     this.draft.text = ''
     this.draft.files = []
+    this.draft.skill = undefined
     const attachments = files.map((file) => file.id)
-    const content = JSON.stringify([text, attachments])
+    const content = JSON.stringify([text, attachments, skill?.name])
     const id = this.#unsure?.content === content ? this.#unsure.id : crypto.randomUUID()
     this.#unsure = undefined
-    const { problem = '', kind } = await this.#put(id, text, attachments)
+    const { problem = '', kind } = await this.#put(id, text, attachments, skill?.name)
     this.problem = problem
     if (!problem) return
     this.#unsure = { id, content }
+    this.draft.skill ??= skill
     this.draft.text = [text, this.draft.text].filter(Boolean).join('\n')
     this.draft.files = [...files, ...this.draft.files]
     if (kind !== 'attachment-not-found') return
@@ -332,12 +343,12 @@ export class LiveSession implements Session {
     return !problem
   }
 
-  #put(messageId: string, text: string, attachments?: string[]) {
+  #put(messageId: string, text: string, attachments?: string[], skill?: string) {
     this.problem = ''
     return answerOf(
       this.#host.client.PUT('/api/v1/sessions/{sessionId}/messages/{messageId}', {
         params: { path: { sessionId: this.id, messageId } },
-        body: { text, attachments }
+        body: { text, attachments, skill }
       })
     )
   }
@@ -492,6 +503,24 @@ export class LiveSession implements Session {
       )
     )
     this.#openFiles.set(path, file)
+    return file
+  }
+
+  /** The SKILL.md of a skill, as it is now. */
+  skillFile(name: string): LiveFile {
+    const known = this.#skillFiles.get(name)
+    if (known) return known
+    const file = new LiveFile(async () => {
+      const { data, problem } = await answerOf(
+        this.#host.client.GET('/api/v1/sessions/{sessionId}/skills/{name}/file', {
+          params: { path: { sessionId: this.id, name } }
+        })
+      )
+      if (!data) return { problem }
+      // Without a version of its own, the text says whether it changed.
+      return { data: { kind: 'text', text: data.text, version: data.text } }
+    })
+    this.#skillFiles.set(name, file)
     return file
   }
 

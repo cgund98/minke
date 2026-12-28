@@ -38,6 +38,9 @@ type Installation struct {
 	// Attachments is the folder with what the user attached to messages, which the CLI
 	// may read without asking.
 	Attachments string
+	// AddDirs are folders with .claude/skills in them, for the skills that settings name. The
+	// CLI also reads their skills, and the first folder keeps a name that two skills have.
+	AddDirs []string
 	// Isolated means that it runs where it cannot harm the computer. Then it asks nobody
 	// before it uses a tool.
 	Isolated bool
@@ -134,6 +137,9 @@ func (r *Runtime) start(ctx context.Context, options agent.StartOptions, id agen
 		"--permission-prompt-tool", "stdio", "--permission-mode", permissions,
 		"--append-system-prompt", about,
 	)
+	for _, dir := range installed.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
 	if !installed.Isolated {
 		// It has to be there when the CLI starts. In a sandbox, it is.
 		if err := os.MkdirAll(installed.Attachments, 0o700); err != nil {

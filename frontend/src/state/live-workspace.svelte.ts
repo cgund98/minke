@@ -5,6 +5,7 @@ import { answerOf, sentence } from '../api/request'
 import type { NewSession } from './draft.svelte'
 import { deletionStatus } from './deletion'
 import { applyChange, type LiveList } from './live-list'
+import { LiveSkills } from './live-skills.svelte'
 import { LiveSession } from './live-session.svelte'
 import { projectNames } from './project-names'
 import type { RuntimeChoice } from './runtimes'
@@ -16,7 +17,7 @@ import {
   type BranchChoice,
   type FolderAnswer,
   type Found,
-  type PathProblem,
+  type SettingProblems,
   type SandboxConfig,
   type SandboxSettings
 } from './workspace.svelte'
@@ -29,6 +30,18 @@ const SEARCH_MS = 150
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The projects and sessions of the API, kept up to date by its events. */
+/** The paths of skills that a request refused, each with its reason. */
+function refusedSkills(
+  errors: Schemas['ErrorDetail'][] | null | undefined
+): SettingProblems | undefined {
+  const skills: Record<number, string> = {}
+  for (const { location, message } of errors ?? []) {
+    const found = /^body\.settings\.skills\[(\d+)\]$/.exec(location ?? '')
+    if (found && message) skills[Number(found[1])] = sentence(message)
+  }
+  return Object.keys(skills).length ? { skills } : undefined
+}
+
 export class LiveWorkspace extends Workspace<LiveSession> {
   ready = $state(false)
   /** Why the projects and sessions could not be loaded. It is tried again by itself. */
@@ -255,6 +268,24 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     return [...this.#names].find(([, label]) => label === project)?.[0]
   }
 
+  /** The lists are kept, so that the screen shows the last one while it asks again. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- each list is reactive itself
+  readonly #skills = new Map<string, LiveSkills>()
+
+  skillsOf(project: string): LiveSkills {
+    const known = this.#skills.get(project)
+    if (known) return known
+    const skills = new LiveSkills(async () => {
+      const projectId = this.#idOf(project)
+      if (!projectId) return {}
+      return answerOf(
+        this.client.GET('/api/v1/projects/{projectId}/skills', { params: { path: { projectId } } })
+      )
+    })
+    this.#skills.set(project, skills)
+    return skills
+  }
+
   async branches(project: string): Promise<BranchChoice> {
     const projectId = this.#idOf(project)
     if (!projectId) return { names: [], byDefault: '' }
@@ -302,15 +333,15 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     project: string,
     { revision }: SandboxConfig,
     settings: SandboxSettings
-  ): Promise<SandboxConfig | string> {
-    const { data, problem } = await answerOf(
+  ): Promise<SandboxConfig | SettingProblems | string> {
+    const { data, problem, errors } = await answerOf(
       this.client.PUT('/api/v1/projects/{projectId}/sandbox-config', {
         params: { path: { projectId: this.#idOf(project) ?? '' } },
         body: { expectedRevision: revision, settings }
       })
     )
     if (data) this.sandboxChanges++
-    return data ?? problem ?? ''
+    return data ?? refusedSkills(errors) ?? problem ?? ''
   }
 
   async sandboxDefaults(): Promise<SandboxConfig | undefined> {
@@ -320,19 +351,21 @@ export class LiveWorkspace extends Workspace<LiveSession> {
 
   async changeSandboxDefaults(
     { revision }: SandboxConfig,
-    { image, runtime, memoryMb, cpus, hostClaudePath }: SandboxSettings
-  ): Promise<SandboxConfig | PathProblem | string> {
+    { image, runtime, memoryMb, cpus, hostClaudePath, skills }: SandboxSettings
+  ): Promise<SandboxConfig | SettingProblems | string> {
     const { data, problem, errors } = await answerOf(
       this.client.PUT('/api/v1/sandbox-defaults', {
         body: {
           expectedRevision: revision,
-          settings: { image, runtime, memoryMb, cpus, hostClaudePath }
+          settings: { image, runtime, memoryMb, cpus, hostClaudePath, skills }
         }
       })
     )
     if (data) this.sandboxChanges++
     const path = errors?.find(({ location }) => location === 'body.settings.hostClaudePath')
     if (path?.message) return { hostClaudePath: sentence(path.message) }
+    const refused = refusedSkills(errors)
+    if (refused) return refused
     return data ? { ...data, approved: true } : (problem ?? '')
   }
 
@@ -364,6 +397,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
     ]
     // From here on there is a session. What fails is shown in it.
     session.draft.text = draft.text
+    session.draft.skill = draft.skill
     session.draft.adopt(draft.files)
     void this.#sendFirst(session, draft.choice)
     return session // Copying can take long, and the message can be changed there.

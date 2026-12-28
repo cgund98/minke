@@ -38,6 +38,7 @@ const (
 	TypeMessageNotWaiting       = documentation + "message-not-waiting"
 	TypeMessageTooLarge         = documentation + "message-too-large"
 	TypeAttachmentNotFound      = documentation + "attachment-not-found"
+	TypeSkillNotFound           = documentation + "skill-not-found"
 	TypePictureNotFound         = documentation + "picture-not-found"
 	TypeAttachmentTooLarge      = documentation + "attachment-too-large"
 	TypeOutboxFull              = documentation + "outbox-full"

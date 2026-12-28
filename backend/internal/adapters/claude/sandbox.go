@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,12 +20,16 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 )
 
 const (
 	// Where things are in a sandbox. minke-guest looks for the token there too.
 	settingsInSandbox = "/minke/claude"
 	tokenInSandbox    = "/minke/claude-token"
+	// listedInSandbox has a folder for each place that listed skills come from. The CLI is
+	// given each as an extra folder (--add-dir), and reads its .claude/skills.
+	listedInSandbox = "/minke/listed"
 
 	transcriptsFolder = "projects"
 	instructionsFile  = "CLAUDE.md"
@@ -33,6 +38,32 @@ const (
 // sharedFolders are the user's own additions to Claude, which sandboxes can read. Not
 // settings.json: its hooks and paths belong to this computer.
 var sharedFolders = []string{"skills", "agents", "commands", "rules", "output-styles"}
+
+// SkillMounts returns where each listed skill is in the sandbox, and the mount for it. The
+// folder is read-only, with all that is beside its SKILL.md.
+func SkillMounts(listed []skill.Listed) ([]sandbox.Mount, []sandbox.ListedSkill) {
+	mounts := make([]sandbox.Mount, 0, len(listed))
+	skills := make([]sandbox.ListedSkill, 0, len(listed))
+	for _, l := range listed {
+		target := path.Join(listedInSandbox, l.Slug, ".claude", "skills", l.MountName)
+		mounts = append(mounts, sandbox.Mount{Purpose: "Skill " + l.Name, Source: l.Folder, Target: target, ReadOnly: true, Skill: true})
+		skills = append(skills, sandbox.ListedSkill{Name: l.Name, Slug: l.Slug, Source: l.Folder, Target: target})
+	}
+	return mounts, skills
+}
+
+// SkillDirs are the folders that the CLI is told about, one for each place that skills come
+// from, in the order in which the skills were named. The order decides which skill keeps a
+// name that two have.
+func SkillDirs(skills []sandbox.ListedSkill) []string {
+	var dirs []string
+	for _, s := range skills {
+		if dir := path.Join(listedInSandbox, s.Slug); !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	return dirs
+}
 
 // Projects lists the projects, into which the token must not leak.
 type Projects interface {
@@ -107,7 +138,7 @@ func (f *SandboxFiles) DeleteSettings(sessionID string) (err error) {
 // Prepare makes the folders, and returns what a sandbox needs so that Claude works. The
 // sandboxes of a project share Claude's settings if they may, and otherwise each session has
 // its own.
-func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string, mayShare bool) (sandboxconfig.AgentNeeds, error) {
+func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string, mayShare bool, listed []skill.Listed) (sandboxconfig.AgentNeeds, error) {
 	settings := filepath.Join(f.folder, "projects", projectID, "claude")
 	if !mayShare {
 		settings = f.ownSettings(sessionID)
@@ -142,6 +173,8 @@ func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string,
 			Purpose: "Your " + strings.ReplaceAll(name, "-", " "), Source: filepath.Join(f.userSettings, name), Target: path.Join(settingsInSandbox, name), ReadOnly: true,
 		})
 	}
+	skillMounts, skills := SkillMounts(listed)
+	needs.Mounts, needs.Skills = append(needs.Mounts, skillMounts...), skills
 	if !f.tokenFile.absent() {
 		token, which, err := f.checkTokenFile(ctx)
 		if err != nil {

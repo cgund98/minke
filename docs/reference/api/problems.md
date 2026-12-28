@@ -147,6 +147,10 @@ A type is an identifier. It does not change, also when this page moves.
 
 404. A message names an attachment that was never copied, or was removed. `detail` holds its ID. Copy the file again.
 
+### skill-not-found
+
+404. The session offers no [skill](../agents/skills.md) with this name, for its file or for a message. A skill that people cannot start, or whose folder was removed, is not offered.
+
 ### picture-not-found
 
 404. A path in the worktree has no picture that Minke can [show](../projects/files.md#pictures).
@@ -213,7 +217,7 @@ A type is an identifier. It does not change, also when this page moves.
 
 ### sandbox-config-invalid
 
-422. The project's [sandbox settings](../sandboxes/sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value. When the [path of Claude Code](../sandboxes/sandbox-config.md#the-path-of-claude-code) in a request is refused, `errors[0]` says why, with the `location` `body.settings.hostClaudePath`.
+422. The project's [sandbox settings](../sandboxes/sandbox-config.md), or the user's defaults, cannot be used. `detail` names the file, and the line or the value. When the [path of Claude Code](../sandboxes/sandbox-config.md#the-path-of-claude-code) in a request is refused, `errors[0]` says why, with the `location` `body.settings.hostClaudePath`. The same goes for a [skill path](../sandboxes/sandbox-config.md#skills) that is refused, with the `location` `body.settings.skills[<index>]`.
 
 ### sandbox-config-not-approved
 

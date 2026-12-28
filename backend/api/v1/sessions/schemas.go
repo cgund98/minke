@@ -165,6 +165,8 @@ type SandboxDetails struct {
 	// SettingsProblem goes with the last two.
 	SettingsProblem string `json:"settingsProblem,omitempty" doc:"Why the settings cannot be used"`
 	DockerProblem   string `json:"dockerProblem,omitempty" doc:"Why a VM that runs has no Docker of its own"`
+	// SkillsChanged is apart from Settings: it never interrupts the agent.
+	SkillsChanged bool `json:"skillsChanged" doc:"The skills that the settings name are not those that it was made with. They are there after it is made again, which a person asks for"`
 }
 
 // SandboxPort is a server in a sandbox. It is reached on this computer only.

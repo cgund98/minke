@@ -100,7 +100,7 @@ func toItem(item *agent.ChatItem) *apiv1.ChatItem {
 		FailureReason: item.Reason, Open: item.Open, Decision: string(item.Decision), Problem: toProblem(item.Problem),
 	}
 	if m := item.Message; m != nil {
-		public.Message = &apiv1.ChatMessage{Text: m.Text}
+		public.Message = &apiv1.ChatMessage{Text: m.Text, Skill: m.Skill}
 		for _, a := range m.Attachments {
 			public.Message.Attachments = append(public.Message.Attachments, attachments.ToAttachment(a))
 		}
@@ -173,7 +173,7 @@ func toHead(h *agent.Head) *apiv1.ChatHead {
 }
 
 func fromDraft(id string, d apiv1.MessageDraft) agent.Message {
-	m := agent.Message{ID: agent.MessageID(strings.ToLower(id)), Text: d.Text}
+	m := agent.Message{ID: agent.MessageID(strings.ToLower(id)), Text: d.Text, Skill: d.Skill}
 	for _, id := range d.Attachments {
 		m.Attachments = append(m.Attachments, attachment.Attachment{ID: id})
 	}

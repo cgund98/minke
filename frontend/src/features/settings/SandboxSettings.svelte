@@ -9,7 +9,8 @@
   import Lines from './Lines.svelte'
   import type { SandboxForm } from './sandbox-form.svelte'
 
-  let { form }: { form: SandboxForm } = $props()
+  /** `skills`: only the user's list of skills, which has its place under General. */
+  let { form, only }: { form: SandboxForm; only?: 'skills' } = $props()
 
   const id = $props.id()
   const config = $derived(form.config)
@@ -58,8 +59,39 @@
   }
 </script>
 
+{#snippet skills()}
+  <Lines
+    title="Skills folders"
+    hint={isProject
+      ? 'Folders of skills for every session of this project, as paths inside the project or starting with ~/. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted read-only, with what is beside the file. They add to your own list. Sessions that run need a rebuild to get a new list.'
+      : 'Folders of skills for every project, such as ~/.agents/skills. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted read-only, with what is beside the file. They add to the project’s own list. Sessions that run need a rebuild to get a new list.'}
+    one="folder"
+    placeholder={isProject ? '.agents/skills' : '~/.agents/skills'}
+    bind:lines={fields.skills}
+    problems={form.skillProblems}
+    notes={(entry) => form.notesOn(entry)}
+  />
+{/snippet}
+
+{#snippet bar()}
+  {#if form.newer}
+    <div class="bar" role="alert">
+      <span class="bad">The file has changed since you opened it.</span>
+      <Button size="compact" kind="second" onclick={() => form.discard()}>
+        Discard mine and show it
+      </Button>
+    </div>
+  {:else if form.isChanged || form.problem}
+    <div class="bar">
+      <span class="bad" role="alert">{form.problem}</span>
+      <Button size="compact" kind="plain" onclick={() => form.discard()}>Discard</Button>
+      <Button size="compact" type="submit" disabled={form.busy}>Save</Button>
+    </div>
+  {/if}
+{/snippet}
+
 <section aria-labelledby="{id}-title">
-  <h3 id="{id}-title" class={{ sr: !isProject }}>Sandbox</h3>
+  <h3 id="{id}-title" class={{ sr: !isProject }}>{only === 'skills' ? 'Skills' : 'Sandbox'}</h3>
   {#if !config}
     {#if form.problem}
       <p class="bad" role="alert">{form.problem}</p>
@@ -69,6 +101,16 @@
     <p>The settings can be changed here once the file is approved.</p>
     {#if form.problem}<p class="bad" role="alert">{form.problem}</p>{/if}
     <SandboxApproval {config} onapprove={() => form.approve()} onreload={() => form.load()} />
+  {:else if only === 'skills'}
+    <form
+      onsubmit={(event) => {
+        event.preventDefault()
+        void form.save()
+      }}
+    >
+      <fieldset disabled={form.busy}>{@render skills()}</fieldset>
+      {@render bar()}
+    </form>
   {:else}
     {#if isProject}
       <p>
@@ -217,6 +259,7 @@
               placeholder=".env.local"
               bind:lines={fields.copy}
             />
+            {@render skills()}
             <Lines
               title="Kept folders"
               hint={inVM
@@ -295,20 +338,7 @@
           {/if}
         {/if}
       </fieldset>
-      {#if form.newer}
-        <div class="bar" role="alert">
-          <span class="bad">The file has changed since you opened it.</span>
-          <Button size="compact" kind="second" onclick={() => form.discard()}>
-            Discard mine and show it
-          </Button>
-        </div>
-      {:else if form.isChanged || form.problem}
-        <div class="bar">
-          <span class="bad" role="alert">{form.problem}</span>
-          <Button size="compact" kind="plain" onclick={() => form.discard()}>Discard</Button>
-          <Button size="compact" type="submit" disabled={form.busy}>Save</Button>
-        </div>
-      {/if}
+      {@render bar()}
     </form>
   {/if}
   <p class="saved" role="status">{form.isSaved && !form.isChanged ? 'Saved.' : ''}</p>

@@ -71,6 +71,8 @@ func (b *Bench) StartMinke() {
 
 type sessions struct{ *Bench }
 
+func (sessions) CheckSkill(context.Context, string, string) error { return nil }
+
 func (s sessions) CheckExists(context.Context, string) error {
 	if s.Deleting {
 		return worktree.ErrDeleting

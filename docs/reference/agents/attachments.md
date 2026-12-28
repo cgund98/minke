@@ -83,6 +83,8 @@ The user attached these files to this message. Read all of them before you answe
 
 The sentence is needed. With a picture, a table, and a question about both, Claude Sonnet 5.5 never opened the table without it in 8 tries, and always with it.
 
+A message with a [skill](skills.md) begins with `/name` and a space, and the tags come after the words in the same way. The CLI hands them over inside the skill's arguments.
+
 The chat reads the files back from there. So it can name a file, and leave room for a picture, without looking for either.
 
 ## Verification

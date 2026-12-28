@@ -32,6 +32,8 @@
       { label: 'Setup', lines: settings.setup ?? [] },
       { label: 'Copied files', lines: settings.copy ?? [] },
       { label: 'Kept folders', lines: settings.caches ?? [] },
+      // The agent can read the whole folder around each one.
+      { label: 'Skills', lines: onHost ? [] : (settings.skills ?? []) },
       {
         label: 'Variables',
         lines: Object.entries(settings.env ?? {}).map(([name, value]) => `${name}=${value}`)

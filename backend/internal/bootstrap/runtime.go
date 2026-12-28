@@ -26,7 +26,10 @@ func newAgentRuntime(_ config.Config, hostClaude *claude.HostCommand, sessions s
 	installed := func(sessionID string) claude.Installation {
 		// A session without a sandbox has no agent either, and no transcript.
 		if status, err := engine.Status(sessionID); err == nil && status.Runtime.Isolated() {
-			return claude.Installation{Command: []string{guest.Command, "claude"}, Transcripts: files.Transcripts(sessionID), Isolated: true}
+			return claude.Installation{
+				Command: []string{guest.Command, "claude"}, Transcripts: files.Transcripts(sessionID), Isolated: true,
+				AddDirs: claude.SkillDirs(engine.Skills(sessionID)),
+			}
 		}
 		installation := onHost
 		installation.Command = []string{hostClaude.Program()}

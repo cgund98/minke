@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"time"
 )
 
@@ -108,8 +109,62 @@ type Spec struct {
 	MemoryMB     int
 	CPUs         int
 	Mounts       []Mount
-	Checks       []Check // Run once in new files, before setup.
+	// Skills are the skills that settings name, which Mounts also hold. A start does not make
+	// a sandbox again for a change of them: the user is asked to rebuild instead.
+	Skills []ListedSkill
+	Checks []Check // Run once in new files, before setup.
 }
+
+// ListedSkill is a skill that a setting names, as it is mounted.
+type ListedSkill struct {
+	Name string // What the CLI calls it.
+	// Slug names the folder that holds the skill's own folder, for people. It is the add-dir's
+	// name, and the CLI shows it when two skills have one name.
+	Slug   string
+	Source string // The skill's real folder on this computer.
+	Target string // Where it is in the sandbox.
+}
+
+// withoutSkills is the Spec without what is only about skills.
+func (s Spec) withoutSkills() Spec {
+	s.Skills = nil
+	s.Mounts = slices.DeleteFunc(slices.Clone(s.Mounts), func(m Mount) bool { return m.Skill })
+	if len(s.Mounts) == 0 {
+		s.Mounts = nil // So that no mounts is one thing, to reflect.DeepEqual.
+	}
+	return s
+}
+
+// keepingSkillsOf is the Spec with the skills of a sandbox that exists, which cannot change
+// its mounts.
+func (s Spec) keepingSkillsOf(made Spec) Spec {
+	var mounts []Mount
+	put := false
+	place := func() {
+		if !put {
+			put = true
+			for _, m := range made.Mounts {
+				if m.Skill {
+					mounts = append(mounts, m)
+				}
+			}
+		}
+	}
+	for _, m := range s.Mounts {
+		if m.Skill {
+			place() // Where the new ones were.
+			continue
+		}
+		mounts = append(mounts, m)
+	}
+	place()
+	s.Mounts, s.Skills = mounts, slices.Clone(made.Skills)
+	return s
+}
+
+// SkillsDiffer says whether two Specs have other skills, or the same in another order,
+// which decides which one wins a name.
+func SkillsDiffer(a, b Spec) bool { return !slices.Equal(a.Skills, b.Skills) }
 
 // User is a user of the host, by number.
 type User struct{ UID, GID int }
@@ -126,6 +181,8 @@ type Mount struct {
 	// Volume means that the runtime keeps the files, and that they outlive the
 	// sandbox. It belongs to the user, or to the sandbox where a runtime cannot share it.
 	Volume bool
+	// Skill says that the mount is for a skill that a setting names.
+	Skill bool
 	// DiskGB makes a volume a disk of this size, which only one sandbox at a time can use.
 	DiskGB int
 }

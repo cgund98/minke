@@ -3,7 +3,9 @@ package session
 import (
 	"context"
 	"errors"
+	"slices"
 
+	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 )
@@ -25,6 +27,10 @@ type SandboxDetails struct {
 	Settings SettingsState
 	// SettingsProblem says why they cannot be used, for people.
 	SettingsProblem string
+	// SkillsChanged says that the skills which the settings name are not those that the
+	// sandbox was made with. Unlike other settings, they wait for a rebuild that the user asks
+	// for.
+	SkillsChanged bool
 }
 
 // SandboxDetails measures the session's sandbox, and reads the project's settings.
@@ -56,5 +62,29 @@ func (s *Service) SandboxDetails(ctx context.Context, id string) (SandboxDetails
 	case found.Spec.Dir != "" && !config.HasMade(in.ID, found.Runtime, found.Spec, found.Setup):
 		details.Settings = SettingsChanged
 	}
+	if err == nil && found.Spec.Dir != "" {
+		details.SkillsChanged = s.skillsChanged(ctx, in, config, found.Spec)
+	}
 	return details, nil
+}
+
+// skillsChanged compares the skills that the settings name now with those that the sandbox has.
+// A path that cannot be used now is for the settings to say.
+func (s *Service) skillsChanged(ctx context.Context, in project.Project, config sandboxconfig.Config, spec sandbox.Spec) bool {
+	if s.skills == nil {
+		return false
+	}
+	found, err := s.skills.Resolve(ctx, in.Folder, config.Skills)
+	if err != nil {
+		return false
+	}
+	now := make([]sandbox.ListedSkill, len(found.Listed))
+	for i, l := range found.Listed {
+		now[i] = sandbox.ListedSkill{Name: l.Name, Slug: l.Slug, Source: l.Folder}
+	}
+	has := make([]sandbox.ListedSkill, len(spec.Skills))
+	for i, l := range spec.Skills {
+		has[i] = sandbox.ListedSkill{Name: l.Name, Slug: l.Slug, Source: l.Source} // Not where it is in the sandbox.
+	}
+	return !slices.Equal(now, has)
 }

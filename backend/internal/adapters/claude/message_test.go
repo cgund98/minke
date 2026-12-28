@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -106,4 +107,52 @@ func TestLines(t *testing.T) {
 			"toolUseResult":"Error","message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"no","is_error":true}]}}`)
 		assert.Equal(t, &agent.ToolResult{CallID: "t", Output: "no", Failed: true, Decision: agent.DecisionDeny}, got[0].Result)
 	})
+}
+
+// transcribed is how the CLI writes down a message that starts with a command.
+func transcribed(text string) string {
+	line, args, _ := strings.Cut(strings.TrimPrefix(text, "/"), " ")
+	if name, rest, ok := strings.Cut(line, "\n"); ok {
+		line, args = name, strings.TrimSpace(rest+" "+args)
+	}
+	out := "<command-message>" + line + "</command-message>\n<command-name>/" + line + "</command-name>"
+	if args != "" {
+		out += "\n<command-args>" + args + "</command-args>"
+	}
+	return out
+}
+
+func TestASkillIsACommandAtTheStart(t *testing.T) {
+	const id = "0f8b6c1e-5a2d-4c3b-9e7f-1a2b3c4d5e6f"
+	file := attachment.Attachment{ID: id, Name: "a.csv", Kind: "file", Path: "/a/" + id + "/a.csv"}
+	for name, m := range map[string]agent.Message{
+		"alone":         {Skill: "write-pr"},
+		"with words":    {Skill: "write-pr", Text: "for the login fix\nand the docs"},
+		"with a file":   {Skill: "write-pr", Text: "see", Attachments: []attachment.Attachment{file}},
+		"only a file":   {Skill: "write-pr", Attachments: []attachment.Attachment{file}},
+		"namespaced":    {Skill: "team:write-pr", Text: "x"},
+		"looks like":    {Text: "/write-pr now"},
+		"a path":        {Text: "/etc/hosts is odd"},
+		"looks alone":   {Text: "/compact"},
+		"looks wrapped": {Text: "/compact\nplease"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m.ID = "id"
+			composed := composeText(m)
+			if m.Skill != "" {
+				assert.True(t, strings.HasPrefix(composed, "/"+m.Skill), composed)
+				composed = transcribed(composed)
+			} else if looksLikeCommand(m.Text) {
+				assert.True(t, strings.HasPrefix(composed, " /"), "text gets a space so it is no command")
+			} else {
+				assert.Equal(t, m.Text, composed, "a path stays as it is")
+			}
+			assert.Equal(t, &m, parseText("id", composed))
+		})
+	}
+}
+
+func TestTheCLIsOwnCommandsAreNoMessages(t *testing.T) {
+	assert.False(t, isSkillCommand("<command-message>compact</command-message>\n<command-name>/compact</command-name>"))
+	assert.True(t, isSkillCommand("<command-message>write-pr</command-message>\n<command-name>/write-pr</command-name>"))
 }

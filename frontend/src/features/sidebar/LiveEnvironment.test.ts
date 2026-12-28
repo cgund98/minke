@@ -35,7 +35,8 @@ beforeEach(async () => {
       { command: 'pnpm install', done: true },
       { command: 'make seed', done: false }
     ],
-    settings: 'current'
+    settings: 'current',
+    skillsChanged: false
   }
   config = {
     exists: true,
@@ -266,7 +267,14 @@ test('an image without Claude fails before the setup', async () => {
 
 test('before the first start, no limit is claimed', async () => {
   state = { ...state, phase: 'stopped', since: undefined }
-  details = { runtimeName: 'Docker', ports: [], mounts: [], setup: [], settings: 'current' }
+  details = {
+    runtimeName: 'Docker',
+    ports: [],
+    mounts: [],
+    setup: [],
+    settings: 'current',
+    skillsChanged: false
+  }
   await open()
   expect(screen.getByRole('button', { name: /^Resources/ }).textContent).toContain('Set when it')
 })
@@ -312,4 +320,14 @@ test('in the project folder there is no branch, and no other sandbox to choose',
   expect(screen.queryByRole('button', { name: /^Branch/ })).toBeNull()
   await fireEvent.click(screen.getByRole('button', { name: /What it can reach/ }))
   expect(container.textContent).toContain('Only a session with a worktree')
+})
+
+test('a changed list of skills asks for a rebuild, and does not stop anything', async () => {
+  details = { ...details, skillsChanged: true }
+  await open()
+  await screen.findByText(/Your skills have changed/)
+  const notice = screen.getByText(/Your skills have changed/).closest('p')!
+  await fireEvent.click(within(notice).getByRole('button', { name: 'Rebuild…' }))
+  expect(await screen.findByText(/This makes a new/)).toBeTruthy()
+  expect(api.count('POST /api/v1/sessions/s1/sandbox/rebuild')).toBe(0)
 })

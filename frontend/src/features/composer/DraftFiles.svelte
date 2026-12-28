@@ -20,6 +20,24 @@
 </script>
 
 <ul aria-label="Files to send">
+  {#if draft.skill}
+    <!-- First, because the skill is what Claude starts with. -->
+    <li class="skill">
+      <Icon name="skill" size={14} />
+      <span class="name" title={draft.skill.description}>{draft.skill.name}</span>
+      <button
+        type="button"
+        class="remove"
+        aria-label="Remove skill {draft.skill.name}"
+        onclick={() => {
+          draft.skill = undefined
+          onfocus()
+        }}
+      >
+        <Icon name="close" size={12} />
+      </button>
+    </li>
+  {/if}
   {#each draft.files as file (file.id)}
     <li>
       {#if file.state === 'copying'}<span class="dot"></span><span class="sr">Copying</span>
@@ -83,6 +101,10 @@
     border: 1px solid var(--line);
     border-radius: 7px;
     color: var(--soft);
+  }
+
+  .skill {
+    color: var(--accent);
   }
 
   .name {

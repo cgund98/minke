@@ -7,7 +7,7 @@
   import Select from '../../components/ui/Select.svelte'
   import { PALETTES, theme } from '../../state/theme.svelte'
   import type { Workspace } from '../../state/workspace.svelte'
-  import { GIT, PROJECT_SECTIONS, SECTIONS, type Section } from './placeholders'
+  import { PROJECT_SECTIONS, SECTIONS, type Section } from './placeholders'
   import OpenInSettings from './OpenInSettings.svelte'
   import { SandboxForm } from './sandbox-form.svelte'
   import SandboxSettings from './SandboxSettings.svelte'
@@ -35,9 +35,12 @@
   function go(next: string) {
     place = next
     const project = next.startsWith('project:') ? next.slice('project:'.length) : undefined
-    if (workspace.isSample || (project === undefined && next !== 'Sandbox')) return
-    const form = forms.get(next) ?? new SandboxForm(workspace, project)
-    forms.set(next, form)
+    if (workspace.isSample || (project === undefined && next !== 'Sandbox' && next !== 'General'))
+      return
+    // General and Sandbox are two views of the user's defaults: one form, so that nothing is lost.
+    const key = next === 'General' ? 'Sandbox' : next
+    const form = forms.get(key) ?? new SandboxForm(workspace, project)
+    forms.set(key, form)
     // Again, too: the defaults may be others by now.
     if (!form.isChanged) void form.load()
   }
@@ -129,8 +132,13 @@
             <div class="content">
               {#each SECTIONS as each (each.title)}
                 <Tabs.Content value={each.title}>
-                  {const form = $derived(forms.get(each.title))}
-                  {#if form}<SandboxSettings {form} />{:else}{@render section(each, false)}{/if}
+                  {const form = $derived(forms.get('Sandbox'))}
+                  {#if each.title === 'General'}
+                    {@render section(each, false)}
+                    {#if form}<SandboxSettings {form} only="skills" />{/if}
+                  {:else if form && each.title === 'Sandbox'}
+                    <SandboxSettings {form} />
+                  {:else}{@render section(each, false)}{/if}
                   {#if each.title === 'General'}
                     <p class="version">Connected to the local API, version {version}</p>
                   {/if}
@@ -141,7 +149,6 @@
                   {const form = $derived(forms.get(`project:${project}`))}
                   {#if form}
                     <SandboxSettings {form} />
-                    {@render section(GIT, true)}
                   {:else}
                     {#each PROJECT_SECTIONS as each (each.title)}{@render section(
                         each,

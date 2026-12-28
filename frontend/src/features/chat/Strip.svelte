@@ -126,5 +126,13 @@
     onhost={() => void openInBrowser(branch.codeReview.url)}
     {onarchive}
   />
+{:else if session.info.isolated && session.skills.list.some(({ available }) => !available)}
+  <!-- Never in the way of Claude's work: it waits until Claude rests. -->
+  <StripFrame>
+    <p>Your skills have changed. A rebuild gives Claude the new list.</p>
+    <Button size="small" kind="second" onclick={() => onwindow('environment')}>
+      Open environment
+    </Button>
+  </StripFrame>
 {/if}
 <!-- When Claude is idle and the branch needs nothing, there is no strip. -->

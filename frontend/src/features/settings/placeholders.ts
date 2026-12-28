@@ -18,34 +18,12 @@ const SANDBOX: Section = {
   ]
 }
 
-/** What a project has besides its sandbox. */
-export const GIT: Section = {
-  title: 'Git',
-  rows: [
-    { label: 'Commits', value: 'Keep each one' },
-    {
-      label: 'Merge with',
-      value: 'Rebase',
-      hint: 'You can pick another for each code review.'
-    },
-    { label: 'Open code reviews as drafts', value: 'Off' }
-  ]
-}
-
 export const SECTIONS: Section[] = [
   {
     title: 'General',
-    rows: [
-      { label: 'Text size', value: 'Medium' },
-      {
-        label: 'Notify me when a session needs me',
-        value: 'On',
-        hint: 'Only while Minke is in the background.'
-      }
-    ]
+    rows: []
   },
-  SANDBOX,
-  GIT
+  SANDBOX
 ]
 
 export const PROJECT_SECTIONS: Section[] = [
@@ -60,6 +38,5 @@ export const PROJECT_SECTIONS: Section[] = [
       }
     ]
   },
-  SANDBOX,
-  GIT
+  SANDBOX
 ]

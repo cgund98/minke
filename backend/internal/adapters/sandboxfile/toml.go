@@ -26,6 +26,7 @@ type document struct {
 	Copy         []string          `toml:"copy"`
 	Caches       []string          `toml:"caches"`
 	Env          map[string]string `toml:"env"`
+	Skills       []string          `toml:"skills"`
 
 	HostClaudePath *string `toml:"host_claude_path"`
 }
@@ -74,7 +75,7 @@ func decodeAll(content []byte) (sandboxconfig.Settings, error) {
 	}
 	return sandboxconfig.Settings{
 		Image: d.Image, Runtime: (*sandbox.RuntimeName)(d.Runtime), MemoryMB: d.MemoryMB, CPUs: d.CPUs,
-		ImageArchive: d.ImageArchive, Setup: d.Setup, Copy: d.Copy, Caches: d.Caches, Env: d.Env, HostClaudePath: d.HostClaudePath,
+		ImageArchive: d.ImageArchive, Setup: d.Setup, Copy: d.Copy, Caches: d.Caches, Env: d.Env, Skills: d.Skills, HostClaudePath: d.HostClaudePath,
 	}, nil
 }
 
@@ -101,6 +102,7 @@ func edit(content []byte, before, after sandboxconfig.Settings) ([]byte, error) 
 		{"setup", before.Setup, after.Setup},
 		{"copy", before.Copy, after.Copy},
 		{"caches", before.Caches, after.Caches},
+		{"skills", before.Skills, after.Skills},
 		{sandboxconfig.SettingHostClaudePath, before.HostClaudePath, after.HostClaudePath},
 	} {
 		if sameValue(value.before, value.after) {
@@ -264,5 +266,5 @@ func sameValue(a, b any) bool {
 func sameSettings(a, b sandboxconfig.Settings) bool {
 	return sameValue(a.Image, b.Image) && sameValue(a.ImageArchive, b.ImageArchive) && sameValue(a.Runtime, b.Runtime) && sameValue(a.MemoryMB, b.MemoryMB) &&
 		sameValue(a.CPUs, b.CPUs) && slices.Equal(a.Setup, b.Setup) && slices.Equal(a.Copy, b.Copy) &&
-		slices.Equal(a.Caches, b.Caches) && maps.Equal(a.Env, b.Env) && sameValue(a.HostClaudePath, b.HostClaudePath)
+		slices.Equal(a.Caches, b.Caches) && slices.Equal(a.Skills, b.Skills) && maps.Equal(a.Env, b.Env) && sameValue(a.HostClaudePath, b.HostClaudePath)
 }

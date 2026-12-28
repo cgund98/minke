@@ -8,6 +8,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
@@ -16,10 +17,21 @@ type SandboxConfigs interface {
 	ForRuntime(ctx context.Context, in project.Project, runtime sandbox.RuntimeName) (sandboxconfig.Config, error)
 }
 
+// SkillResolver finds the skills that a project's and the user's settings name.
+type SkillResolver interface {
+	// Resolve returns a *skill.RefusedError for an entry that may not be used.
+	Resolve(ctx context.Context, projectFolder string, entries []skill.Entry) (skill.Result, error)
+	// Discover lists the skills that the CLI reads by itself.
+	Discover(projectFolder string) []skill.Found
+	// Text reads a SKILL.md.
+	Text(file string) (string, error)
+}
+
 // AgentFiles prepares what the agent's CLI needs in a sandbox that isolates.
 type AgentFiles interface {
-	// Prepare is told whether sandboxes of a project may share files.
-	Prepare(ctx context.Context, sessionID, projectID string, mayShare bool) (sandboxconfig.AgentNeeds, error)
+	// Prepare is told whether sandboxes of a project may share files, and which skills the
+	// settings name.
+	Prepare(ctx context.Context, sessionID, projectID string, mayShare bool, skills []skill.Listed) (sandboxconfig.AgentNeeds, error)
 	// CopyConversation takes the session's conversation out of a sandbox that isolates, to
 	// where agents on this computer look for it, or into one. The original stays.
 	CopyConversation(ctx context.Context, sessionID string, intoSandbox bool) error
@@ -50,6 +62,7 @@ type WorkspaceOptions struct {
 	Worktrees  Worktrees
 	Configs    SandboxConfigs
 	AgentFiles AgentFiles
+	Skills     SkillResolver // May be nil: then no skill is listed.
 	Files      FileCopier
 	Git        RepositoryChecker
 	GitFiles   GitFileLocker
@@ -137,8 +150,12 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 	if err := w.Files.CopyMissing(in.Folder, session.Folder(), config.Copy); err != nil {
 		return sandbox.Spec{}, nil, err
 	}
+	listed, err := w.listedSkills(ctx, in, config)
+	if err != nil {
+		return sandbox.Spec{}, nil, err
+	}
 	// Locks on files do not work between VMs.
-	needs, err := w.AgentFiles.Prepare(ctx, id, in.ID, runtime != sandbox.RuntimeMicroVM)
+	needs, err := w.AgentFiles.Prepare(ctx, id, in.ID, runtime != sandbox.RuntimeMicroVM, listed)
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
@@ -146,6 +163,20 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 		ProjectID: in.ID, Worktree: session.Folder(), GitFolder: gitFolder,
 	}, needs, w.User)
 	return spec, config.Setup, err
+}
+
+// listedSkills finds the skills that the settings name. A path that is refused is a problem
+// of the settings.
+func (w *Workspace) listedSkills(ctx context.Context, in project.Project, config sandboxconfig.Config) ([]skill.Listed, error) {
+	if w.Skills == nil || len(config.Skills) == 0 {
+		return nil, nil
+	}
+	found, err := w.Skills.Resolve(ctx, in.Folder, config.Skills)
+	var refused *skill.RefusedError
+	if errors.As(err, &refused) {
+		return nil, &sandboxconfig.InvalidError{Message: refused.Message}
+	}
+	return found.Listed, err
 }
 
 // BeforeStart locks the worktree's .git file for a VM. An agent that is root in there can take

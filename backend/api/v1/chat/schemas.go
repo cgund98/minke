@@ -12,7 +12,8 @@ import (
 
 // MessageDraft is what a person sends.
 type MessageDraft struct {
-	Text        string          `json:"text,omitempty"`
+	Text        string          `json:"text,omitempty" doc:"The words of the message. With a skill, its arguments, which may be none"`
+	Skill       string          `json:"skill,omitempty" pattern:"^\\S+$" maxLength:"128" doc:"The name of a skill that the agent follows"`
 	Attachments []string        `json:"attachments,omitempty" maxItems:"100" uniqueItems:"true" doc:"The IDs of files that were copied before"`
 	Feedback    []FeedbackDraft `json:"feedback,omitempty" maxItems:"200" doc:"Remarks and failed checks of a code review"`
 }
@@ -20,6 +21,7 @@ type MessageDraft struct {
 // ChatMessage is a message as the chat shows it.
 type ChatMessage struct {
 	Text        string                   `json:"text,omitempty"`
+	Skill       string                   `json:"skill,omitempty" doc:"The name of the skill that this message asks for"`
 	Attachments []attachments.Attachment `json:"attachments,omitempty"`
 	Feedback    []FeedbackDraft          `json:"feedback,omitempty" doc:"Remarks and failed checks of a code review"`
 }

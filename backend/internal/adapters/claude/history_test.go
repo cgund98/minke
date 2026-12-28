@@ -211,6 +211,17 @@ func TestHistoryBranches(t *testing.T) {
 		assert.Equal(t, "user0 text0 call0 result0 done0 cut user1 text1 call1 result1 done1", ids(page.Entries))
 		assert.Equal(t, agent.DeliveredAnswered, deliveries["name"], "a hidden message was still delivered")
 	})
+	t.Run("a skill", func(t *testing.T) {
+		w := newTranscript(t)
+		w.add("skill", user("<command-message>write-pr</command-message>\n<command-name>/write-pr</command-name>\n<command-args>for the fix</command-args>"))
+		body := user("Base directory for this skill: /minke/listed/me-skills/.claude/skills/write-pr")
+		body["isMeta"] = true
+		w.add("body", body)
+		w.add("name", user("<command-message>compact</command-message>\n<command-name>/compact</command-name>"))
+		page, _ := w.newest(w.history(), 100)
+		assert.Equal(t, "skill", ids(page.Entries), "the skill's text and the CLI's own commands are no messages")
+		assert.Equal(t, &agent.Message{ID: "skill", Skill: "write-pr", Text: "for the fix"}, page.Entries[0].Message)
+	})
 	t.Run("a circle ends", func(t *testing.T) {
 		w := newTranscript(t)
 		a := user("a")

@@ -4,8 +4,10 @@ import {
   attachmentOf,
   isAttachment,
   isFile,
+  isSkill,
   isTerminal,
   pathOf,
+  skillOf,
   terminalOf,
   type ToolId,
   type WindowId
@@ -43,11 +45,12 @@ export function titleOf(id: WindowId | ToolId): string {
   if (id === 'terminal') return TOOLS.terminal.title
   if (isTerminal(id)) return `${TOOLS.terminal.title} ${terminalOf(id).number}`
   if (isAttachment(id)) return attachmentOf(id).name
+  if (isSkill(id)) return skillOf(id)
   return isFile(id) ? base(pathOf(id)) : TOOLS[id].title
 }
 export function iconOf(id: WindowId | ToolId): IconName {
   if (id === 'terminal' || isTerminal(id)) return TOOLS.terminal.icon
-  return isFile(id) || isAttachment(id) ? 'file' : TOOLS[id].icon
+  return isFile(id) || isSkill(id) || isAttachment(id) ? 'file' : TOOLS[id].icon
 }
 
 /** The lines of a text, or nothing when it is something else. */

@@ -261,6 +261,16 @@ func (s *Service) Status(sessionID string) (Status, error) {
 	return DeriveStatus(row, s.backends[row.Runtime].Health()), nil
 }
 
+// Skills returns the skills that the session's sandbox was made with, in the order in which
+// the settings named them. Reading it never waits.
+func (s *Service) Skills(sessionID string) []ListedSkill {
+	supervisor := s.find(sessionID)
+	if supervisor == nil {
+		return nil
+	}
+	return slices.Clone(supervisor.shown.Load().Spec.Skills)
+}
+
 // Starting returns the IDs of the sessions whose sandboxes are being brought up, which can take long:
 // they may pull an image, and run the project's setup.
 func (s *Service) Starting() []string {

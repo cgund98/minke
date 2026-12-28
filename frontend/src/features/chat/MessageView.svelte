@@ -19,6 +19,8 @@
     /** Returns a picture that the person has sent. */
     picture?: (id: string) => Promise<PictureAnswer>
     onattachment?: (file: Attachment) => void
+    /** Opens the SKILL.md of a skill that the message asked for. */
+    onskill?: (name: string) => void
     /** Returns a picture of the worktree. Without it, they are links. */
     worktreePicture?: (path: string) => Promise<PictureAnswer>
     /** Nothing follows it in the conversation. */
@@ -41,6 +43,7 @@
     oncall,
     picture = () => Promise.resolve('No longer there'),
     onattachment,
+    onskill,
     worktreePicture,
     isLast = false,
     working = false,
@@ -54,6 +57,19 @@
 {#if message.kind === 'user'}
   <div class="user">
     <span class="sr">You:</span>
+    {#if message.skill}
+      <!-- Before the files, because the skill is what Claude starts with. -->
+      {#if onskill}
+        <button
+          type="button"
+          class="skill"
+          title="Open SKILL.md"
+          onclick={() => onskill(message.skill!)}
+        >
+          {message.skill}
+        </button>
+      {:else}<span class="skill">{message.skill}</span>{/if}
+    {/if}
     {#if message.files.length}<SentFiles
         files={message.files}
         load={picture}
@@ -124,6 +140,17 @@
     background: var(--bubble);
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+
+  .skill {
+    color: var(--accent);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  button.skill:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 
   .user small {

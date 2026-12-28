@@ -56,6 +56,7 @@ var known = []struct {
 	{agent.ErrMessageNotWaiting, http.StatusConflict, apiv1.TypeMessageNotWaiting, "Message is not waiting"},
 	{chat.ErrMessageTooLarge, http.StatusRequestEntityTooLarge, apiv1.TypeMessageTooLarge, "Message is too large"},
 	{attachment.ErrNotFound, http.StatusNotFound, apiv1.TypeAttachmentNotFound, "Attachment not found"},
+	{session.ErrNoSuchSkill, http.StatusNotFound, apiv1.TypeSkillNotFound, "Skill not found"},
 	{worktreefiles.ErrNoPicture, http.StatusNotFound, apiv1.TypePictureNotFound, "Picture not found"},
 	{attachment.ErrTooLarge, http.StatusRequestEntityTooLarge, apiv1.TypeAttachmentTooLarge, "Attachment is too large"},
 	{agent.ErrOutboxFull, http.StatusTooManyRequests, apiv1.TypeOutboxFull, "Too many messages wait"},
@@ -176,6 +177,13 @@ func From(ctx context.Context, err error) error {
 		}
 	}
 	var badSetting *sandboxconfig.InvalidError
+	if errors.As(err, &badSetting) && badSetting.Location != "" {
+		return &huma.ErrorModel{
+			Type: apiv1.TypeSandboxConfigInvalid, Title: "Sandbox settings are not valid",
+			Status: http.StatusUnprocessableEntity, Detail: err.Error(),
+			Errors: []*huma.ErrorDetail{{Message: badSetting.Message, Location: "body.settings." + badSetting.Location}},
+		}
+	}
 	if errors.As(err, &badSetting) && badSetting.Setting == sandboxconfig.SettingHostClaudePath {
 		return &huma.ErrorModel{
 			Type: apiv1.TypeSandboxConfigInvalid, Title: "Sandbox settings are not valid",

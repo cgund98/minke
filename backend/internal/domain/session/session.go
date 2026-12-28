@@ -132,6 +132,7 @@ type Service struct {
 	projects      Projects
 	folders       project.FolderChecker
 	configs       SandboxConfigs
+	skills        SkillResolver
 	worktrees     Worktrees
 	attachments   Attachments
 	agentSettings AgentSettings
@@ -161,6 +162,7 @@ type Options struct {
 	Projects      Projects
 	Folders       project.FolderChecker
 	Configs       SandboxConfigs
+	Skills        SkillResolver // May be nil.
 	Worktrees     Worktrees
 	Attachments   Attachments
 	AgentSettings AgentSettings
@@ -175,7 +177,7 @@ type Options struct {
 func NewService(opts Options) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		repository: opts.Repository, transactions: opts.Transactions, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, worktrees: opts.Worktrees, attachments: opts.Attachments, agentSettings: opts.AgentSettings, turns: opts.Turns,
+		repository: opts.Repository, transactions: opts.Transactions, projects: opts.Projects, folders: opts.Folders, configs: opts.Configs, skills: opts.Skills, worktrees: opts.Worktrees, attachments: opts.Attachments, agentSettings: opts.AgentSettings, turns: opts.Turns,
 		sandboxes: opts.Sandboxes, agents: opts.Agents, events: opts.Events, logger: opts.Logger, ctx: ctx, cancel: cancel, deleted: func(string) {}, deletions: map[string]*deletion{},
 	}
 }

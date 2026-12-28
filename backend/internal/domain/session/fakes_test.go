@@ -13,6 +13,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/project"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 )
 
@@ -331,7 +332,7 @@ func (w *world) CopyMissing(from, to string, names []string) error {
 
 func (w *world) CheckNoSecrets(context.Context, string) error { return w.failing["secrets"] }
 
-func (w *world) Prepare(_ context.Context, sessionID, projectID string, mayShare bool) (sandboxconfig.AgentNeeds, error) {
+func (w *world) Prepare(_ context.Context, sessionID, projectID string, mayShare bool, _ []skill.Listed) (sandboxconfig.AgentNeeds, error) {
 	return sandboxconfig.AgentNeeds{Env: []string{"FOR=" + sessionID + "/" + projectID, fmt.Sprint("SHARED=", mayShare)}}, w.failing["prepare agent"]
 }
 

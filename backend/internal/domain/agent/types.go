@@ -21,6 +21,9 @@ type (
 type Message struct {
 	ID   MessageID `json:"-"`
 	Text string    `json:"text,omitempty"`
+	// Skill is the name of a skill that the message asks the agent to follow. Text then
+	// holds the words that go with it, which may be none.
+	Skill string `json:"skill,omitempty"`
 	// Attachments are files that the agent can read.
 	Attachments []attachment.Attachment `json:"attachments,omitempty"`
 	Feedback    []Feedback              `json:"feedback,omitempty"`

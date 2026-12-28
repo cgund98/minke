@@ -23,6 +23,8 @@ type Attachments interface {
 type Sessions interface {
 	// CheckExists also returns an error for a session that is being deleted.
 	CheckExists(ctx context.Context, id string) error
+	// CheckSkill returns an error for a name that is no skill of the session.
+	CheckSkill(ctx context.Context, id, name string) error
 }
 
 // Service is what a person can do in a session's chat: read it, write to the
@@ -145,6 +147,11 @@ func (s *Service) Send(ctx context.Context, id string, m agent.Message) error {
 	}
 	if err := s.sessions.CheckExists(ctx, id); err != nil {
 		return err
+	}
+	if m.Skill != "" {
+		if err := s.sessions.CheckSkill(ctx, id, m.Skill); err != nil {
+			return err
+		}
 	}
 	defer s.sending.Lock(id)()
 	known := false

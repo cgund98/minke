@@ -1,4 +1,5 @@
 import type { RuntimeChoice } from './runtimes'
+import type { Skill } from './skills'
 import type { ModelChoice } from './types'
 
 /** The API has the same limit. Checked here too, so that nobody waits for a copy in vain. */
@@ -37,11 +38,15 @@ export class DraftFile {
 export class Draft {
   text = $state('')
   files = $state.raw<DraftFile[]>([])
+  /** The skill that the next message asks for. Only one. */
+  skill = $state.raw<Skill>()
   choice = $state.raw<ModelChoice>({ model: '', effort: '' })
   /** Nothing can be sent until every file is copied, or taken out. */
   readonly blocked = $derived(
     this.files.some(({ state }) => ['copying', 'failed', 'refused'].includes(state))
   )
+  /** There is something to send. A skill alone is a message. */
+  readonly empty = $derived(!this.text.trim() && !this.files.length && !this.skill)
   readonly #copier?: Copier
   /** One after another, so that they leave connections for everything else. */
   #copying: Promise<void> = Promise.resolve()

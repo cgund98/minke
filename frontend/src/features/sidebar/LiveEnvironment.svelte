@@ -227,7 +227,7 @@
     hasTerminals={!!sidebar.terminals.length}
     onport={canOpenApps() ? (port) => void open(openServer(port)) : undefined}
   >
-    {#snippet notice()}
+    {#snippet notice(rebuild)}
       {#if phase === 'running' && sandbox.failure}
         <p class="notice">The last try to make a new {place} failed: {sandbox.failure.message}</p>
       {/if}
@@ -242,6 +242,13 @@
         <p class="notice">
           The sandbox settings have changed. They apply the next time Claude starts, or now with a
           rebuild. {#if sidebar.terminals.length}Both end the shells in this session’s terminals.{/if}
+        </p>
+      {/if}
+      {#if details?.skillsChanged}
+        <p class="notice">
+          Your skills have changed. A rebuild gives Claude the new list. Until then it keeps the old
+          one, and nothing it does is interrupted.
+          <Button size="compact" kind="second" onclick={rebuild}>Rebuild…</Button>
         </p>
       {/if}
     {/snippet}

@@ -6,6 +6,8 @@
   import {
     attachmentOf,
     isAttachment,
+    isSkill,
+    skillOf,
     isFile,
     isTerminal,
     pathOf,
@@ -19,6 +21,7 @@
   import CodeReview from './CodeReview.svelte'
   import { openInBrowser } from '../../infra/shell'
   import LiveAttachmentWindow from './LiveAttachmentWindow.svelte'
+  import LiveSkillWindow from './LiveSkillWindow.svelte'
   import LiveChanges from './LiveChanges.svelte'
   import LiveEnvironment from './LiveEnvironment.svelte'
   import LiveFiles from './LiveFiles.svelte'
@@ -85,6 +88,7 @@
         folder={session.info.folder}
         onfile={(place) => session.sidebar.showFile(place)}
       />
+    {:else if isSkill(id)}<LiveSkillWindow {session} name={skillOf(id)} />
     {:else if isAttachment(id)}<LiveAttachmentWindow {session} {...attachmentOf(id)} />
     {:else if session.worktree.condition === 'creating'}<Blank>Creating the worktree…</Blank>
     {:else if isGone}<Blank>

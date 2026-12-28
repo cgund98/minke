@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	apiv1 "github.com/cgund98/minke/backend/api/v1/sessions"
+	skillsv1 "github.com/cgund98/minke/backend/api/v1/skills"
 	"github.com/cgund98/minke/backend/internal/domain/codereview"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	"github.com/cgund98/minke/backend/internal/domain/session"
@@ -48,6 +50,14 @@ func (c *Controller) RegisterRoutes(api huma.API) {
 	huma.Register(api, operation("get-sandbox", http.MethodGet, "/{sessionId}/sandbox", "Get the state of a sandbox"), c.Sandbox)
 	huma.Register(api, operation("get-sandbox-details", http.MethodGet, "/{sessionId}/sandbox/details",
 		"Measure a sandbox, and open its servers on this computer"), c.SandboxDetails)
+	huma.Register(api, operation("list-session-skills", http.MethodGet, "/{sessionId}/skills",
+		"List the skills that a message can ask for, and which of them the sandbox has"), c.Skills)
+	huma.Register(api, operation("get-skill-file", http.MethodGet, "/{sessionId}/skills/{name}/file",
+		"Read the SKILL.md of a skill of the session"), c.SkillFile)
+	huma.Register(api, huma.Operation{
+		OperationID: "list-project-skills", Method: http.MethodGet, Path: "/api/v1/projects/{projectId}/skills", Tags: []string{"Projects"},
+		Summary: "List the skills that sessions of a project can ask for",
+	}, c.ProjectSkills)
 	huma.Register(api, operation("control-sandbox", http.MethodPost, "/{sessionId}/sandbox/{command}",
 		"Start, stop, or renew a sandbox, and wait for the result"), c.Control)
 	huma.Register(api, operation("change-sandbox-runtime", http.MethodPut, "/{sessionId}/sandbox/runtime",
@@ -213,7 +223,7 @@ func toSandboxDetails(d session.SandboxDetails) apiv1.SandboxDetails {
 		RuntimeName: d.RuntimeName, Name: d.Name, Image: d.Spec.Image,
 		MemoryLimitMB: d.Spec.MemoryMB, CPUs: d.Spec.CPUs,
 		Ports: []apiv1.SandboxPort{}, Mounts: []apiv1.SandboxMount{}, Setup: []apiv1.SetupCommand{},
-		Settings: string(d.Settings), SettingsProblem: d.SettingsProblem, DockerProblem: d.DockerProblem,
+		Settings: string(d.Settings), SettingsProblem: d.SettingsProblem, DockerProblem: d.DockerProblem, SkillsChanged: d.SkillsChanged,
 	}
 	if d.Name != "" { // Otherwise it is Minke's own, and nobody can look for it.
 		details.ID = d.ID
@@ -254,4 +264,50 @@ func ToSandboxState(s sandbox.Status) apiv1.SandboxState {
 		state.Failure = &apiv1.SandboxFailure{Stage: string(f.Stage), Message: f.Message, Log: f.Log, At: f.At}
 	}
 	return state
+}
+
+// ProjectSkills handles GET /api/v1/projects/{projectId}/skills.
+func (c *Controller) ProjectSkills(ctx context.Context, in *skillsv1.ProjectInput) (*skillsv1.ListOutput, error) {
+	items, err := c.sessions.ProjectSkills(ctx, in.ProjectID)
+	if err != nil {
+		return nil, problems.From(ctx, err)
+	}
+	return &skillsv1.ListOutput{Body: toSkillList(items)}, nil
+}
+
+// Skills handles GET /api/v1/sessions/{sessionId}/skills.
+func (c *Controller) Skills(ctx context.Context, in *apiv1.SessionInput) (*skillsv1.ListOutput, error) {
+	items, err := c.sessions.SessionSkills(ctx, in.SessionID)
+	if err != nil {
+		return nil, problems.From(ctx, err)
+	}
+	return &skillsv1.ListOutput{Body: toSkillList(items)}, nil
+}
+
+// SkillFile handles GET /api/v1/sessions/{sessionId}/skills/{name}/file.
+func (c *Controller) SkillFile(ctx context.Context, in *skillsv1.FileInput) (*skillsv1.FileOutput, error) {
+	text, err := c.sessions.SkillFile(ctx, in.SessionID, in.Name)
+	if err != nil {
+		return nil, problems.From(ctx, err)
+	}
+	return &skillsv1.FileOutput{Body: skillsv1.SkillText{Kind: "text", Text: strings.ToValidUTF8(text, "\uFFFD")}}, nil
+}
+
+func toSkillList(items []session.SkillItem) skillsv1.SkillList {
+	list := skillsv1.SkillList{Skills: make([]skillsv1.Skill, len(items))}
+	for i, item := range items {
+		list.Skills[i] = skillsv1.Skill{
+			Name: item.Name, Description: item.Description, ArgumentHint: item.ArgumentHint, Group: string(item.Group),
+			Source: item.Source, HasFile: item.File != "", Available: item.Available,
+			Problems: nonNil(item.Problems), Warnings: nonNil(item.Warnings),
+		}
+	}
+	return list
+}
+
+func nonNil(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
 }

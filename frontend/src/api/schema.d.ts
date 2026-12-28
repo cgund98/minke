@@ -162,6 +162,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the skills that sessions of a project can ask for */
+        get: operations["list-project-skills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/running": {
         parameters: {
             query?: never;
@@ -798,6 +815,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sessions/{sessionId}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the skills that a message can ask for, and which of them the sandbox has */
+        get: operations["list-session-skills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sessions/{sessionId}/skills/{name}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the SKILL.md of a skill of the session */
+        get: operations["get-skill-file"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions/{sessionId}/terminals/{terminalId}": {
         parameters: {
             query?: never;
@@ -1214,6 +1265,8 @@ export interface components {
             attachments?: components["schemas"]["Attachment"][] | null;
             /** @description Remarks and failed checks of a code review */
             feedback?: components["schemas"]["FeedbackDraft"][] | null;
+            /** @description The name of the skill that this message asks for */
+            skill?: string;
             text?: string;
         };
         ChatModel: {
@@ -1857,6 +1910,9 @@ export interface components {
             attachments?: string[] | null;
             /** @description Remarks and failed checks of a code review */
             feedback?: components["schemas"]["FeedbackDraft"][] | null;
+            /** @description The name of a skill that the agent follows */
+            skill?: string;
+            /** @description The words of the message. With a skill, its arguments, which may be none */
             text?: string;
         };
         MessageRequest: {
@@ -2093,6 +2149,8 @@ export interface components {
             memoryMb?: number;
             /** @description docker, microvm, or host */
             runtime?: string;
+            /** @description Folders of skills, for every project, searched as in a project's file. A full path, or one that starts with ~/ or $HOME/. They add up with those of each project */
+            skills?: string[] | null;
         };
         SandboxDefaults: {
             /** Format: int64 */
@@ -2164,6 +2222,8 @@ export interface components {
             settingsProblem?: string;
             /** @description The project's commands, in order */
             setup: components["schemas"]["SetupCommand"][];
+            /** @description The skills that the settings name are not those that it was made with. They are there after it is made again, which a person asks for */
+            skillsChanged: boolean;
         };
         SandboxFailure: {
             /** Format: date-time */
@@ -2234,6 +2294,8 @@ export interface components {
             runtime?: string;
             /** @description Shell commands that run once in each new sandbox, in order */
             setup?: string[] | null;
+            /** @description Folders of skills, which the agent can read in the sandbox. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted read-only. A path inside the project, or one that starts with ~/ or $HOME/. They add up with the user's own */
+            skills?: string[] | null;
         };
         SandboxState: {
             /** @description It is unavailable because another Docker answers than the one that has it. A rebuild makes a new one there */
@@ -2374,6 +2436,37 @@ export interface components {
             /** Format: int32 */
             rows: number;
             shellId: string;
+        };
+        Skill: {
+            /** @description What the skill's file says about the words that go with it, as written */
+            argumentHint?: string;
+            /** @description Whether the session's sandbox has it. A skill that was just listed is there after the sandbox is made again */
+            available: boolean;
+            description?: string;
+            /**
+             * @description Where it comes from: this project, or the person's own
+             * @enum {string}
+             */
+            group: "project" | "yours";
+            /** @description Whether the file can be shown */
+            hasFile: boolean;
+            /** @description What the agent calls it. A later skill with the name of an earlier one has its folder's name in front, like in the agent */
+            name: string;
+            /** @description What is wrong with the file. The skill may still work */
+            problems: string[];
+            /** @description The folder that a setting names. Missing for a skill that the agent reads by itself */
+            source?: string;
+            /** @description What a person should look at, for example a folder with very many files */
+            warnings: string[];
+        };
+        SkillList: {
+            skills: components["schemas"]["Skill"][];
+        };
+        SkillText: {
+            /** @enum {string} */
+            kind: "text";
+            /** @description The file. Bytes that are not UTF-8 are replaced */
+            text: string;
         };
         SubagentCalls: {
             rows: components["schemas"]["ChatRow"][];
@@ -2857,6 +2950,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SandboxConfig"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-project-skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillList"];
                 };
             };
             /** @description Error */
@@ -4417,6 +4541,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SandboxState"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-session-skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-skill-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Chosen by whoever adds the session */
+                sessionId: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillText"];
                 };
             };
             /** @description Error */

@@ -29,13 +29,14 @@ SHOP_MODE = "dev"
 | `setup` | None | Shell commands that run in each new sandbox, in order |
 | `copy` | None | Files that Git ignores, copied from the project into the worktree when they are missing there. Each by its name: patterns do not work |
 | `caches` | None | Folders in the sandbox's home, as `~/path`. They outlive the sandbox. The project's containers share them, and each session in a VM has its own |
+| `skills` | None | Folders of skills that every session gets, [see below](#skills). At most 50 |
 | `env` | None | Variables. **Not for secrets:** the file is often committed |
 
 The defaults are `GlobalDefaults` in `backend/internal/domain/sandbox/config/settings.go`, unless the user has [others](#the-users-defaults). A setting that is unknown or out of range is an error, never ignored. `env` cannot set what Minke relies on, or anything that starts with `CLAUDE_`, `ANTHROPIC_`, or `MINKE_`: a repository could send the token elsewhere with it.
 
 ## The user's defaults
 
-`sandbox.toml` in the [app path](../api/storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, `cpus`, and [`host_claude_path`](#the-path-of-claude-code). The other settings belong to one project, and are an error here.
+`sandbox.toml` in the [app path](../api/storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, `cpus`, [`skills`](#skills), and [`host_claude_path`](#the-path-of-claude-code). The other settings belong to one project, and are an error here. `skills` do not replace those of the project: both lists count.
 
 Each setting is looked up on its own: first in the project's file, then in the user's, and then in Minke's own defaults. So a project that only names an `image` still gets the user's `memory_mb`.
 
@@ -56,6 +57,40 @@ Each setting is looked up on its own: first in the project's file, then in the u
 - The program's folder comes first in its `PATH`. A CLI that npm installed is a script, and usually finds `node` there.
 - **It is an error in a project's file,** or a `git pull` could choose a program that runs on this computer.
 - It is no part of what a container or VM is made of, so changing it rebuilds none.
+
+## Skills
+
+`skills = ["~/.agents/skills", ".agents/skills"]` lists folders of [skills for Claude](../agents/skills.md). Each line is a folder, which is searched two levels down for `SKILL.md` files. The folder of each skill found is mounted read-only, with what is beside the file. A line that names a file is refused.
+
+| In | Allowed | Refused |
+| --- | --- | --- |
+| The project's file | `~/…`, `$HOME/…`, and paths relative to the project that stay inside it (links are followed) | Full paths, other variables, `~user` |
+| The user's file | `~/…`, `$HOME/…`, and full paths | Relative paths |
+
+Each file has at most 50 lines. The lists of both files are used, the project's first. A line whose folder is not there is skipped, and does not fail the start.
+
+A change to `skills` is **not** applied to sandboxes that exist: the [Environment window](../sandboxes/sandbox.md#the-environment-window) says "Your skills have changed", with a rebuild that asks first. A new sandbox has the list as it is then. The [approval](#approval) screen lists the `skills` lines, since the agent reads the whole folder around each.
+
+### Refused paths
+
+The check is made on the real folder, after links, when a line is written and each time a sandbox starts. A line that is refused is a [`sandbox-config-invalid`](../api/problems.md#sandbox-config-invalid) with the `location` `body.settings.skills[<index>]` for a request, and an error of the file when it was edited by hand: no sandbox starts until it is fixed. `{entry}` is the line as written, and `{real}` the folder after links.
+
+| Code | Refused | Message |
+| --- | --- | --- |
+| `root` | `/` | `skills: {entry} is in the top folder of this computer. Put the skill in a folder of its own.` |
+| `home` | The home folder itself, or a link to it | `skills: {entry} is directly in your home folder, so every file in it would be visible to the agent. Put the skill in a folder of its own.` |
+| `minke` | Minke's own files, or a folder that holds them | `skills: {entry} is in Minke's own files, which hold your Claude token. Skills cannot come from there.` |
+| `worktree` | A session's worktree, or anything in it | `skills: {entry} is in a session's worktree, which an agent can change. Use the project's own folder.` |
+| `parent` | A folder that holds a project or its worktrees | `skills: {entry} is in a folder that holds your projects, so all of them would be visible to the agent. Put the skill in a folder of its own.` |
+| `credentials` | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, `~/.config`, `~/.netrc` | `skills: {entry} is in ~/{name}, where credentials are kept. Skills cannot come from there.` (`{name}` is the folder, such as `.ssh`) |
+| `link` | A link, to the listed folder or to a skill inside it, whose real folder is refused for one of these | The reason's message, ending `({entry} is a link to {real}.)` |
+| `outside` | In the project's file: a path that leaves the project. Also `..` in a path that starts with `~/` | `skills: {entry} leaves the project. Use a path inside the project, or one that starts with ~/.` For `..` after `~/`: `skills: {entry} uses .. to leave your home folder. Write the full path instead.` |
+| `absolute` | In the project's file: a full path | `skills: {entry} is a full path. In a project's file, use a path inside the project, or one that starts with ~/ or $HOME/.` |
+| `not-a-skill` | A file | `skills: {entry} has to be a folder of skills.` |
+| `relative` | In the user's file: a relative path | `skills: {entry} needs a full path or one that starts with ~/ or $HOME/. The user's defaults belong to no project.` |
+| `variable` | A variable other than `$HOME`, or `~user` | `skills: {entry} uses a variable or a user name that does not work. Only ~/ and $HOME/ at the start are understood.` |
+
+More than 50 lines is refused (`too-many`) with `skills: there are {n} skills, and a file may name 50 at most.` A skill folder with more than 500 files is only a warning.
 
 ## When it is read
 
@@ -118,11 +153,12 @@ Settings edits the files through these routes: the user's defaults under **Sandb
 - "MicroVM" cannot be chosen while this computer [cannot run any](sandbox.md#vms). The reason is beside it.
 - An empty field is not in the file, and shows the default that counts.
 - When the file has changed since it was opened, nothing is written. What was typed stays until the user discards it.
-- A path of Claude Code that cannot be used is refused, with the reason beside its field.
+- A path of Claude Code that cannot be used is refused, with the reason beside its field. So is a path of skills, beside its row, and a folder with very many files has its warning there.
 - Closing Settings with changes that are not saved asks first.
 
 ## Verification
 
+- `backend/internal/domain/sandbox/config/skills_test.go` has tests for both lists and the refusal before anything is written. `backend/internal/domain/skill/` has those for each refused path.
 - `backend/internal/domain/sandbox/config/` has tests for the rules, defaults, approvals, and what a sandbox is made of.
 - `backend/internal/adapters/sandboxfile/` has tests with real files: links that lead out of the project, comments, and copies.
 - `backend/internal/adapters/imagearchive/` has tests for each way in which Docker writes an image, and for files that cannot be used. An import into a real VM is among the [tests with VMs](../../guides/testing.md#tests-with-vms).

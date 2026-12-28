@@ -45,14 +45,15 @@ type Factory struct {
 	maxCPUs      int
 	archives     ImageArchives
 	hostClaude   HostClaude
+	skills       SkillChecker // May be nil: then only the number of skills is checked.
 	// readingDefaults makes the newest path be the one that counts.
 	readingDefaults sync.Mutex
 }
 
 // NewFactory returns a Factory. maxCPUs is how many this computer has.
-func NewFactory(files Files, defaultsFile DefaultsFile, repository Repository, builtIn Defaults, maxCPUs int, archives ImageArchives, hostClaude HostClaude) *Factory {
+func NewFactory(files Files, defaultsFile DefaultsFile, repository Repository, builtIn Defaults, maxCPUs int, archives ImageArchives, hostClaude HostClaude, skills SkillChecker) *Factory {
 	builtIn.CPUs = min(builtIn.CPUs, maxCPUs)
-	return &Factory{files: files, defaultsFile: defaultsFile, repository: repository, builtIn: builtIn, maxCPUs: maxCPUs, archives: archives, hostClaude: hostClaude}
+	return &Factory{files: files, defaultsFile: defaultsFile, repository: repository, builtIn: builtIn, maxCPUs: maxCPUs, archives: archives, hostClaude: hostClaude, skills: skills}
 }
 
 // usable returns the settings, or an *InvalidError or ErrNotApproved.
@@ -79,7 +80,7 @@ type State struct {
 }
 
 func (f *Factory) look(ctx context.Context, in project.Project) (State, error) {
-	defaults, err := f.lookAtDefaults()
+	defaults, err := f.lookAtDefaults(ctx)
 	if err != nil {
 		return State{}, err
 	}
@@ -103,6 +104,14 @@ func (f *Factory) look(ctx context.Context, in project.Project) (State, error) {
 	}
 	if state.Approved, err = f.repository.IsApproved(ctx, in.ID, file.Revision); err != nil {
 		return State{}, err
+	}
+	if state.Invalid == nil {
+		switch err := f.checkSkills(ctx, in.Folder, file.Settings.Skills, true); {
+		case errors.Is(err, ErrInvalid):
+			state.Invalid = err
+		case err != nil:
+			return State{}, err
+		}
 	}
 	if state.Invalid == nil {
 		config := file.Settings.withDefaults(state.Defaults)
@@ -170,6 +179,9 @@ func (s *Service) Change(ctx context.Context, projectID, expectedRevision string
 		return State{}, ErrNotApproved
 	}
 	if err := settings.withDefaults(before.Defaults).check(s.factory.maxCPUs); err != nil {
+		return State{}, err
+	}
+	if err := s.factory.checkSkills(ctx, in.Folder, settings.Skills, true); err != nil {
 		return State{}, err
 	}
 	written, err := s.factory.files.Write(in.Folder, expectedRevision, settings)

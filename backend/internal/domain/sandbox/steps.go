@@ -214,7 +214,8 @@ func (s *supervisor) hasCurrentSettings(ctx context.Context) bool {
 
 func (s *supervisor) madeWith(spec Spec, setup []string) bool {
 	spec.ImageArchive = s.row.Spec.ImageArchive // The same image can come from another file.
-	return reflect.DeepEqual(spec, s.row.Spec) && slices.Equal(setup, s.row.Setup)
+	// Skills are left out: a change of them waits for a rebuild that the user asks for.
+	return reflect.DeepEqual(spec.withoutSkills(), s.row.Spec.withoutSkills()) && slices.Equal(setup, s.row.Setup)
 }
 
 // withoutFiles leaves out which files are mounted.
@@ -243,12 +244,12 @@ func (s *supervisor) applySettings(ctx context.Context) error {
 	case s.row.Spec.Dir == "": // The first start.
 		s.row.Spec, s.row.Setup = spec, setup
 		return s.save(ctx)
-	case reflect.DeepEqual(withoutFiles(spec), withoutFiles(s.row.Spec)) && slices.Equal(setup, s.row.Setup):
-		// A start mounts the new file. The sandbox itself can stay.
+	case reflect.DeepEqual(withoutFiles(spec.withoutSkills()), withoutFiles(s.row.Spec.withoutSkills())) && slices.Equal(setup, s.row.Setup):
+		// A start mounts the new file. The sandbox itself can stay, and so do its skills.
 		if err := s.halt(ctx); err != nil {
 			return err
 		}
-		s.row.Spec = spec
+		s.row.Spec = spec.keepingSkillsOf(s.row.Spec)
 		return s.save(ctx)
 	}
 	s.logger.Info("the settings of a sandbox have changed; making a new one", "session", s.sessionID)

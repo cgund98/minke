@@ -141,3 +141,12 @@ func TestRevisionedListChanges(t *testing.T) {
 	_, changed := list.ReplaceRows([]Row[int]{{Key: "new", Order: 2}})
 	assert.False(t, changed, "readers keep the old rows that they have")
 }
+
+func TestAnAgentThatStartsASkillFollowsIt(t *testing.T) {
+	skill := Entry{ID: "a", Kind: EntryUser, Message: &Message{ID: "a", Skill: "write-pr"}}
+	assert.Equal(t, "Following write-pr", describeActivity(BuildChatItems(HistoryPage{Entries: []Entry{skill}}, LiveActivity{TurnRunning: true}, nil)))
+	plain := Entry{ID: "b", Kind: EntryUser, Message: &Message{ID: "b", Text: "hi"}}
+	assert.Equal(t, "Thinking", describeActivity(BuildChatItems(HistoryPage{Entries: []Entry{plain}}, LiveActivity{TurnRunning: true}, nil)))
+	text := Entry{ID: "c", Kind: EntryText, Text: "Reading it"}
+	assert.Equal(t, "Thinking", describeActivity(BuildChatItems(HistoryPage{Entries: []Entry{skill, text}}, LiveActivity{TurnRunning: true}, nil)), "once something followed, the skill is no longer the news")
+}

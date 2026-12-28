@@ -33,7 +33,7 @@ func attachedIn(folder string) func(string) string {
 func TestSessionsThatCannotShareHaveTheirOwnSettings(t *testing.T) {
 	data := t.TempDir()
 	files := NewSandboxFiles(data, attachedIn(data), t.TempDir(), TokenFile{}, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
-	needs, err := files.Prepare(t.Context(), "s1", "p1", false)
+	needs, err := files.Prepare(t.Context(), "s1", "p1", false, nil)
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(data, "sessions/s1/claude"), needs.Mounts[0].Source)
 	assert.Equal(t, files.Transcripts("s1"), needs.Mounts[1].Source)
@@ -46,7 +46,7 @@ func TestSandboxFiles(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(user, "settings.json"), []byte("{}"), 0o600))
 	files := NewSandboxFiles(data, attachedIn(data), user, TokenFile{}, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
 
-	needs, err := files.Prepare(t.Context(), "s1", "p1", true)
+	needs, err := files.Prepare(t.Context(), "s1", "p1", true, nil)
 	require.NoError(t, err)
 	settings := filepath.Join(data, "projects/p1/claude")
 	assert.Equal(t, []sandbox.Mount{
@@ -67,7 +67,7 @@ func TestSandboxFiles(t *testing.T) {
 	require.NoError(t, os.Symlink(victim, filepath.Join(settings, "CLAUDE.md")))
 	require.NoError(t, os.Remove(filepath.Join(settings, "skills")))
 	require.NoError(t, os.Symlink(filepath.Dir(victim), filepath.Join(settings, "skills")))
-	again, err := files.Prepare(t.Context(), "s1", "p1", true)
+	again, err := files.Prepare(t.Context(), "s1", "p1", true, nil)
 	require.NoError(t, err)
 	assert.Equal(t, needs, again)
 	kept, err := os.ReadFile(victim) //nolint:gosec // The test's own.
@@ -90,7 +90,7 @@ func TestADamagedFolderIsRepaired(t *testing.T) {
 	require.NoError(t, os.Chmod(filepath.Join(instructions, "inside"), 0))
 	require.NoError(t, os.Chmod(settings, 0o500)) //nolint:gosec // As a sandbox may.
 
-	_, err := files.Prepare(t.Context(), "s1", "p1", true)
+	_, err := files.Prepare(t.Context(), "s1", "p1", true, nil)
 	require.NoError(t, err)
 	copied, err := os.ReadFile(instructions) //nolint:gosec // The test's own.
 	require.NoError(t, err)
@@ -100,7 +100,7 @@ func TestADamagedFolderIsRepaired(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(user, "CLAUDE.md")))
 	require.NoError(t, os.Remove(instructions))
 	require.NoError(t, os.MkdirAll(filepath.Join(instructions, "inside"), 0o700))
-	_, err = files.Prepare(t.Context(), "s1", "p1", true)
+	_, err = files.Prepare(t.Context(), "s1", "p1", true, nil)
 	require.NoError(t, err)
 	assert.NoFileExists(t, instructions)
 	assert.NoDirExists(t, instructions)
@@ -111,7 +111,7 @@ func TestAReplacedTokenFileIsNoticed(t *testing.T) {
 	token := filepath.Join(folder, "token")
 	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: token}, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
 	prepare := func() []sandbox.Mount {
-		needs, err := files.Prepare(t.Context(), "s1", "p1", true)
+		needs, err := files.Prepare(t.Context(), "s1", "p1", true, nil)
 		require.NoError(t, err)
 		return needs.Mounts
 	}
@@ -127,11 +127,11 @@ func TestAReplacedTokenFileIsNoticed(t *testing.T) {
 func TestTheUsualTokenFileMayComeLater(t *testing.T) {
 	usual := TokenFile{Path: filepath.Join(t.TempDir(), "secrets", "claude-token"), MayBeMissing: true}
 	files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), usual, someProjects{}, talking(""), slog.New(slog.DiscardHandler))
-	without, err := files.Prepare(t.Context(), "s1", "p1", true)
+	without, err := files.Prepare(t.Context(), "s1", "p1", true, nil)
 	require.NoError(t, err)
 	require.NoError(t, os.Mkdir(filepath.Dir(usual.Path), 0o700))
 	require.NoError(t, os.WriteFile(usual.Path, []byte("secret"), 0o600))
-	with, err := files.Prepare(t.Context(), "s1", "p1", true)
+	with, err := files.Prepare(t.Context(), "s1", "p1", true, nil)
 	require.NoError(t, err)
 	assert.Len(t, with.Mounts, len(without.Mounts)+1)
 	assert.Equal(t, "/minke/claude-token", with.Mounts[len(with.Mounts)-1].Target)
@@ -154,7 +154,7 @@ func TestTokenFile(t *testing.T) {
 		token: false, link: false, committed: true, hidden: true, outside: true, filepath.Join(outside, "none"): true,
 	} {
 		files := NewSandboxFiles(t.TempDir(), attachedIn(t.TempDir()), t.TempDir(), TokenFile{Path: path}, someProjects{{ID: "p", Folder: inside}}, talking(""), slog.New(slog.DiscardHandler))
-		needs, err := files.Prepare(t.Context(), "s1", "p1", true)
+		needs, err := files.Prepare(t.Context(), "s1", "p1", true, nil)
 		if refused {
 			require.Error(t, err, path)
 			assert.NotContains(t, err.Error(), "secret")

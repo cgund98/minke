@@ -23,6 +23,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/adapters/imagearchive"
 	"github.com/cgund98/minke/backend/internal/adapters/microsandbox"
 	"github.com/cgund98/minke/backend/internal/adapters/sandboxfile"
+	"github.com/cgund98/minke/backend/internal/adapters/skillfiles"
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite"
 	"github.com/cgund98/minke/backend/internal/adapters/sqlite/repo"
 	"github.com/cgund98/minke/backend/internal/config"
@@ -36,6 +37,7 @@ import (
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
 	"github.com/cgund98/minke/backend/internal/domain/session"
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 	"github.com/cgund98/minke/backend/internal/domain/terminal"
 	"github.com/cgund98/minke/backend/internal/domain/worktree"
 	"github.com/cgund98/minke/backend/internal/domain/worktreefiles"
@@ -79,9 +81,20 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		return nil, errors.Join(err, database.Close())
 	}
 	hostClaude := claude.NewHostCommand(home, cfg.ClaudeCommand)
+	skills := skill.NewResolver(skillfiles.Disk{}, skill.Environment{
+		Home: home, AppPath: cfg.AppPath,
+		ProjectFolders: func(ctx context.Context) ([]string, error) {
+			all, err := projectRepository.List(ctx)
+			folders := make([]string, len(all))
+			for i, p := range all {
+				folders[i] = p.Folder
+			}
+			return folders, err
+		},
+	})
 	configs := sandboxconfig.NewFactory(
 		configFiles, sandboxfile.NewDefaults(cfg.SandboxDefaultsFile()), repo.NewSandboxConfigRepository(database), sandboxconfig.GlobalDefaults, goruntime.NumCPU(),
-		imagearchive.NewFinder(goruntime.GOARCH, git.IsTracked), hostClaude)
+		imagearchive.NewFinder(goruntime.GOARCH, git.IsTracked), hostClaude, skills)
 	sessionRepository := repo.NewSessionRepository(database)
 	worktreeRepository := repo.NewWorktreeRepository(database)
 	bus := events.NewBus()
@@ -92,7 +105,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 		Repository: repo.NewSandboxRepository(database),
 		Workspace: session.NewWorkspace(session.WorkspaceOptions{
 			Repository: sessionRepository, Projects: projectRepository, Worktrees: worktrees,
-			Configs: configs, AgentFiles: agentFiles, Files: configFiles, Git: git.Worktrees{}, GitFiles: git.Worktrees{},
+			Configs: configs, AgentFiles: agentFiles, Skills: skills, Files: configFiles, Git: git.Worktrees{}, GitFiles: git.Worktrees{},
 			User: sandbox.User{UID: os.Getuid(), GID: os.Getgid()},
 		}),
 		Runtimes:  runtimes,
@@ -123,7 +136,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	})
 	turns.WhenEnded(supervisors.Look, branches.AgentEnded)
 	sessions := session.NewService(session.Options{
-		Repository: sessionRepository, Transactions: sqlite.TransactionManager{Database: database}, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs,
+		Repository: sessionRepository, Transactions: sqlite.TransactionManager{Database: database}, Projects: projectRepository, Folders: folders.Checker{}, Configs: configs, Skills: skills,
 		Worktrees: worktrees, Attachments: attachedFiles, AgentSettings: agentFiles, Turns: turns, Sandboxes: engine, Agents: supervisors, Events: bus, Logger: logger,
 	})
 	terminals := terminal.NewService(sessions, terminal.NewSandboxes(engine))
@@ -147,7 +160,7 @@ func NewApp(ctx context.Context, cfg config.Config, logger *slog.Logger) (_ *App
 	chats.WhenWithdrawn(reviews.Withdrawn)
 	sandboxConfigs := sandboxconfig.NewService(configs, projectRepository)
 	// Also tells hostClaude where the CLI is.
-	if _, err := sandboxConfigs.Defaults(); err != nil {
+	if _, err := sandboxConfigs.Defaults(ctx); err != nil {
 		logger.Error("could not read the user's defaults for sandboxes", "error", err)
 	}
 	app := &App{

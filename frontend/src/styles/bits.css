@@ -129,6 +129,25 @@
   margin-top: 18px;
 }
 
+/* A skill in the list: its name, what it does, and a check when it is chosen */
+.item.skill {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr) auto;
+}
+
+.item.skill .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item.skill small {
+  margin-left: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A field at the top of a list, without a box of its own */
 .search-field {
   width: 100%;

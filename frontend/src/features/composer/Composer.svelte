@@ -2,11 +2,13 @@
   import type { Snippet } from 'svelte'
   import Icon from '../../components/ui/Icon.svelte'
   import type { Draft } from '../../state/draft.svelte'
+  import { hintOf, slashed, type SkillSource } from '../../state/skills'
   import type { ContextUsage as Usage, Model, ModelChoice } from '../../state/types'
   import ContextUsage from './ContextUsage.svelte'
   import { handedFiles } from './handed-files'
   import DraftFiles from './DraftFiles.svelte'
   import ModelMenu from './ModelMenu.svelte'
+  import SkillMenu from './SkillMenu.svelte'
 
   interface Props {
     /** Changed in place. */
@@ -20,6 +22,8 @@
     action?: string
     /** Starts with room for several lines. */
     tall?: boolean
+    /** What a message can ask for. Without it there is no button for skills. */
+    skills?: SkillSource
     /** What fills the context. Without it there is no ring. */
     usage?: Usage
     onsend: () => void
@@ -37,6 +41,7 @@
     action = 'Send message',
     tall = false,
     usage,
+    skills,
     onsend,
     strip,
     covered = $bindable(0)
@@ -44,7 +49,66 @@
 
   let box = $state<HTMLTextAreaElement>()
   let picker = $state<HTMLInputElement>()
-  const empty = $derived(!draft.text.trim() && !draft.files.length)
+  const empty = $derived(draft.empty)
+
+  let picking = $state(false)
+  let search = $state('')
+  /** A slash that was typed opened the list, so that the words go back to the box when it is given up. */
+  let typed = false
+  /** Escape gave back a slash. The box does not open the list again until it no longer begins with one. */
+  let givenUp = false
+
+  /** While the list is open, it is read again and again. */
+  $effect(() => {
+    if (!picking || !skills) return
+    skills.refresh()
+    const timer = setInterval(() => skills.refresh(), 3_000)
+    return () => clearInterval(timer)
+  })
+
+  function choose(skill: NonNullable<Draft['skill']>) {
+    draft.skill = skill
+    typed = false
+    search = ''
+    focus()
+  }
+
+  function closed(how: 'escape' | 'backspace' | 'away') {
+    if (typed && how === 'escape' && !draft.text) {
+      draft.text = `/${search}`
+      givenUp = true
+    }
+    typed = false
+    search = ''
+    focus()
+  }
+
+  /** A message that begins with a slash goes to the list, typed or pasted. With a whole name and more, it takes the skill. */
+  function looked(event: Event) {
+    if (!skills || draft.skill) return
+    if (picking && typed && draft.text) {
+      // Typed before the focus reached the search field.
+      search += draft.text
+      draft.text = ''
+      return
+    }
+    const input = event as InputEvent
+    const words = slashed(draft.text)
+    if (!draft.text.startsWith('/')) givenUp = false
+    if (!words || givenUp || input.inputType?.startsWith('delete')) return
+    if (words.rest === undefined) {
+      draft.text = ''
+      search = words.name
+      typed = true
+      picking = true
+      return
+    }
+    const known = skills.list.find(({ name }) => name === words.name)
+    if (known?.available) {
+      draft.text = words.rest
+      choose(known)
+    }
+  }
 
   export function focus() {
     box?.focus()
@@ -70,11 +134,17 @@
     <textarea
       class={{ tall }}
       rows="1"
-      placeholder="Message Claude…"
+      placeholder={hintOf(draft.skill)}
       aria-label="Message Claude"
       bind:this={box}
       bind:value={draft.text}
+      oninput={looked}
       onkeydown={(event) => {
+        if (event.key === 'Backspace' && draft.skill && !draft.text) {
+          event.preventDefault()
+          draft.skill = undefined
+          return
+        }
         if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
         event.preventDefault()
         event.currentTarget.form?.requestSubmit()
@@ -100,7 +170,7 @@
     </button>
   </form>
 
-  {#if draft.files.length}<DraftFiles {draft} onfocus={focus} />{/if}
+  {#if draft.files.length || draft.skill}<DraftFiles {draft} onfocus={focus} />{/if}
 
   <div class="row">
     <input
@@ -123,6 +193,17 @@
     >
       <Icon name="attach" />Attach
     </button>
+    {#if skills}
+      <SkillMenu
+        skills={skills.list}
+        chosen={draft.skill?.name}
+        bind:open={picking}
+        bind:search
+        onpick={choose}
+        onclose={closed}
+        onfocus={focus}
+      />
+    {/if}
     <div class="right">
       {#if models.length}<ModelMenu {models} {choice} onchange={onchoice} />{/if}
       {#if usage}<ContextUsage {usage} />{/if}

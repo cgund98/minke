@@ -3,6 +3,7 @@ import type { NewSession } from './draft.svelte'
 import type { RuntimeChoice } from './runtimes'
 import type { Status } from './status'
 import type { Model, ModelChoice, Session } from './types'
+import type { SkillSource } from './skills'
 
 /** Sessions a project shows in the navbar. Search finds the others. */
 export const NAVBAR_LIMIT = 8
@@ -33,9 +34,12 @@ export type SandboxConfig = Omit<Schemas['SandboxConfig'], 'imageArchiveCommand'
 export type SandboxSettings = Schemas['SandboxSettings'] &
   Pick<Schemas['SandboxDefaultSettings'], 'hostClaudePath'>
 
-/** Why the path of Claude's CLI cannot be used, to show beside it. */
-export interface PathProblem {
-  hostClaudePath: string
+/** What a request refused in the settings, to show beside what was refused. */
+export interface SettingProblems {
+  /** Why the path of Claude's CLI cannot be used. */
+  hostClaudePath?: string
+  /** Why a path of skills cannot be used, by its place in the list. */
+  skills?: Record<number, string>
 }
 
 export interface Found<S extends Session = Session> {
@@ -66,6 +70,8 @@ export abstract class Workspace<S extends Session = Session> {
   /** Counts the changes of any project's sandbox settings. What was read before is out of date. */
   sandboxChanges = $state(0)
 
+  /** What a message in a new session of the project can ask for. */
+  abstract skillsOf(project: string): SkillSource
   abstract status(session: S): Status
   abstract openFolder(path: string): Now<FolderAnswer>
   /** Starts a session with its first message, or says what is wrong. */
@@ -89,14 +95,14 @@ export abstract class Workspace<S extends Session = Session> {
     project: string,
     seen: SandboxConfig,
     settings: SandboxSettings
-  ): Now<SandboxConfig | string>
+  ): Now<SandboxConfig | SettingProblems | string>
   /** The person's own defaults, for what the projects do not say. They need no approval. */
   abstract sandboxDefaults(): Now<SandboxConfig | undefined>
   /** Writes them, as `changeSandboxConfig` does. */
   abstract changeSandboxDefaults(
     seen: SandboxConfig,
     settings: SandboxSettings
-  ): Now<SandboxConfig | PathProblem | string>
+  ): Now<SandboxConfig | SettingProblems | string>
   /** Why a new session cannot have this name, or nothing. */
   abstract nameProblem(name: string, inProject?: boolean): string
   /** Renames, or says what is wrong. */

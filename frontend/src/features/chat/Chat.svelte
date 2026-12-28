@@ -1,7 +1,7 @@
 <script lang="ts">
   import { capitalized, isolationName } from '../../state/runtimes'
   import { DropdownMenu } from 'bits-ui'
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import type { Call } from '../../state/calls'
   import type { FilePlace } from '../../state/file-links'
   import { installedApps } from '../../state/installed-apps.svelte'
@@ -37,6 +37,20 @@
   let { workspace, session, onarchive, ondelete, onwindow, onsidebar, onsettings }: Props = $props()
 
   let composer = $state<Composer>()
+
+  // A skill that a setting names, and the sandbox lacks, shows a notice once Claude rests. The list is
+  // cheap to read, unlike the details of the sandbox. Found again when the window is used.
+  $effect(() => {
+    if (!session.info.isolated) return
+    const look = () => !document.hidden && session.skills.refresh()
+    untrack(look)
+    const timer = setInterval(look, 30_000)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', look)
+    }
+  })
   let covered = $state(0)
   let conversation = $state<Conversation>()
 
@@ -187,6 +201,7 @@
       {oncall}
       {picture}
       onattachment={(file) => onwindow(attachmentWindow(file))}
+      onskill={(name) => onwindow(`skill:${name}`)}
       {worktreePicture}
       {isLast}
       working={session.working && isLast}
@@ -204,6 +219,7 @@
       {oncall}
       {picture}
       onattachment={(file) => onwindow(attachmentWindow(file))}
+      onskill={(name) => onwindow(`skill:${name}`)}
       {linkTo}
       folder={session.info.folder}
       onfile={openFile}
@@ -218,6 +234,7 @@
       models={workspace.models}
       choice={session.choice}
       usage={session.usage}
+      skills={session.skills}
       onchoice={(choice) => void session.choose(choice)}
       onsend={() => {
         conversation?.toEnd()

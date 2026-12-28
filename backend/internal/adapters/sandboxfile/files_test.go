@@ -237,3 +237,31 @@ func TestAMistakeElsewhereKeepsThePathOfClaude(t *testing.T) {
 	require.ErrorIs(t, err, sandboxconfig.ErrInvalid)
 	assert.Nil(t, got.HostClaudePath, "a variable")
 }
+
+func TestSkillsAreReadAndWrittenWithTheComments(t *testing.T) {
+	folder := t.TempDir()
+	write(t, folder, sandboxconfig.FilePath, "# Mine\nimage = \"a:1\" # Pinned\nskills = [\".agents/a\"]\n")
+	found, err := files.Read(folder)
+	require.NoError(t, err)
+	assert.Equal(t, []string{".agents/a"}, found.Settings.Skills)
+
+	_, err = files.Write(folder, found.Revision, sandboxconfig.Settings{
+		Image: new("a:1"), Skills: []string{".agents/a", "~/team/b"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "# Mine\nimage = \"a:1\" # Pinned\nskills = ['.agents/a', '~/team/b']\n", read(t, folder, sandboxconfig.FilePath))
+
+	again, err := files.Read(folder)
+	require.NoError(t, err)
+	_, err = files.Write(folder, again.Revision, sandboxconfig.Settings{Image: new("a:1")})
+	require.NoError(t, err)
+	assert.Equal(t, "# Mine\nimage = \"a:1\" # Pinned\n", read(t, folder, sandboxconfig.FilePath), "a missing list is taken out")
+}
+
+func TestTheUsersDefaultsHaveSkillsToo(t *testing.T) {
+	folder := t.TempDir()
+	defaults := NewDefaults(filepath.Join(folder, "sandbox.toml"))
+	made, err := defaults.Write("", sandboxconfig.Settings{Skills: []string{"~/.agents/skills", "$HOME/x"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"~/.agents/skills", "$HOME/x"}, made.Settings.Skills)
+}

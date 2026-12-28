@@ -1,9 +1,10 @@
 import type {
-  PathProblem,
+  SettingProblems,
   SandboxConfig,
   SandboxSettings,
   Workspace
 } from '../../state/workspace.svelte'
+import type { SkillSource } from '../../state/skills'
 
 /** The settings as fields. An empty one is not in the file, and has the default. */
 export interface Fields {
@@ -17,6 +18,8 @@ export interface Fields {
   setup: string[]
   copy: string[]
   caches: string[]
+  /** The folders of skills that every session can use. */
+  skills: string[]
   env: { name: string; value: string }[]
   /** Only of the person: where Claude's CLI is, for sessions on this computer. */
   hostClaudePath: string
@@ -31,6 +34,7 @@ export const fieldsFrom = (settings: SandboxSettings): Fields => ({
   setup: [...(settings.setup ?? [])],
   copy: [...(settings.copy ?? [])],
   caches: [...(settings.caches ?? [])],
+  skills: [...(settings.skills ?? [])],
   env: Object.entries(settings.env ?? {}).map(([name, value]) => ({ name, value })),
   hostClaudePath: settings.hostClaudePath ?? ''
 })
@@ -53,6 +57,7 @@ export function settingsFrom(fields: Fields): SandboxSettings {
     setup: list(fields.setup),
     copy: list(fields.copy.map((name) => name.trim())),
     caches: list(fields.caches.map((name) => name.trim())),
+    skills: list(fields.skills.map((name) => name.trim())),
     env: env.length ? Object.fromEntries(env) : undefined,
     hostClaudePath: fields.hostClaudePath.trim() || undefined
   }
@@ -70,6 +75,8 @@ export class SandboxForm {
   problem = $state('')
   /** What is wrong with the path of Claude's CLI. */
   pathProblem = $state('')
+  /** Why a path of skills was refused, by its place in the list. */
+  skillProblems = $state<Record<number, string>>({})
   /** The file as somebody else has changed it since. */
   newer = $state.raw<SandboxConfig>()
   isSaved = $state(false)
@@ -78,6 +85,17 @@ export class SandboxForm {
   constructor(workspace: Workspace, project?: string) {
     this.#workspace = workspace
     this.project = project
+    this.#skills = project === undefined ? undefined : workspace.skillsOf(project)
+  }
+
+  readonly #skills?: SkillSource
+
+  /** What a person should know about a path of skills that works, such as a folder with very many files. */
+  notesOn(entry: string): string[] {
+    if (!entry) return []
+    return (this.#skills?.list ?? [])
+      .filter(({ source }) => source === entry)
+      .flatMap(({ warnings }) => warnings)
   }
 
   readonly isChanged = $derived.by(() => {
@@ -92,6 +110,7 @@ export class SandboxForm {
     this.busy = true
     const config = await this.#read()
     this.busy = false
+    this.#skills?.refresh()
     if (config) this.#show(config)
     else this.problem = 'The settings could not be read.'
   }
@@ -129,19 +148,24 @@ export class SandboxForm {
     if (!this.config || this.busy) return
     this.busy = true
     this.problem = this.pathProblem = ''
+    this.skillProblems = {}
     await this.#take(
       this.project === undefined
         ? await this.#workspace.changeSandboxDefaults(this.config, settings)
         : await this.#workspace.changeSandboxConfig(this.project, this.config, settings)
     )
-    this.isSaved = !this.problem && !this.pathProblem && !this.newer
+    this.isSaved =
+      !this.problem && !this.pathProblem && !Object.keys(this.skillProblems).length && !this.newer
     this.busy = false
   }
 
-  async #take(answer: SandboxConfig | PathProblem | string): Promise<void> {
+  async #take(answer: SandboxConfig | SettingProblems | string): Promise<void> {
     if (typeof answer !== 'string') {
-      if ('hostClaudePath' in answer) this.pathProblem = answer.hostClaudePath
-      else this.#show(answer)
+      if ('revision' in answer) this.#show(answer)
+      else {
+        this.pathProblem = answer.hostClaudePath ?? ''
+        this.skillProblems = answer.skills ?? {}
+      }
       return
     }
     const now = await this.#read()
@@ -159,6 +183,7 @@ export class SandboxForm {
     this.config = config
     this.fields = fieldsFrom(config.settings)
     this.problem = this.pathProblem = ''
+    this.skillProblems = {}
     this.newer = undefined
     this.isSaved = false
   }

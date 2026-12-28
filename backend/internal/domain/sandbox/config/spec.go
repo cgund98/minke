@@ -33,6 +33,8 @@ type AgentNeeds struct {
 	// the settings cannot set, or HasMade would take them for old settings.
 	Env    []string
 	Checks []sandbox.Check
+	// Skills are the listed skills of which Mounts has the mounts. A Spec keeps both.
+	Skills []sandbox.ListedSkill
 }
 
 // dockerDiskGB is what the Docker of a VM can use. The file takes only what is used.
@@ -90,7 +92,7 @@ func BuildSpec(config Config, runtime sandbox.RuntimeName, session SessionPaths,
 	return sandbox.Spec{
 		Dir: session.Worktree, Env: env, ImageArchive: archive,
 		Image: config.ImageFor(runtime), User: user, Home: home, MemoryMB: config.MemoryMB, CPUs: config.CPUs,
-		Mounts: mounts, Checks: append(checks, needs.Checks...),
+		Mounts: mounts, Skills: needs.Skills, Checks: append(checks, needs.Checks...),
 	}, nil
 }
 

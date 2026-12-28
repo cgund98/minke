@@ -267,6 +267,33 @@ test('a message that could not be sent is back in the box, and keeps its ID', as
   expect(sent[0]).toBe(sent[1])
 })
 
+test('a skill is sent with the message, alone too, and is back in the box when it failed', async () => {
+  const known = workspace.find('s1')!
+  const skill = {
+    name: 'write-pr',
+    group: 'project' as const,
+    hasFile: true,
+    available: true,
+    problems: [],
+    warnings: []
+  }
+  const bodies: unknown[] = []
+  api.answer = (request) => {
+    if (!request.url.includes('/messages/')) return undefined
+    void request
+      .clone()
+      .json()
+      .then((body) => bodies.push(body))
+    return undefined // The fake API refuses it.
+  }
+  known.draft.skill = skill
+  await workspace.send(known)
+  expect(known.draft.skill).toBe(skill)
+  expect(known.draft.text).toBe('')
+  await vi.waitUntil(() => bodies.length)
+  expect(bodies[0]).toMatchObject({ skill: 'write-pr', text: '' })
+})
+
 test('a subagent in the background goes on while Claude waits for an answer', async () => {
   const tool = { kind: 'command' as const, name: 'Bash', title: 'make' }
   const requests = [{ id: 'r', toolKey: 'other', tool }]

@@ -296,6 +296,7 @@
       draft={starting.draft}
       models={workspace.models}
       action="Start session"
+      skills={workspace.skillsOf(project)}
       tall
       onsend={start}
       bind:this={composer}

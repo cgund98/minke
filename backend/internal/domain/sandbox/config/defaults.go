@@ -1,10 +1,43 @@
 package config
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 )
+
+// SkillChecker says whether a line of the skills setting may be used.
+type SkillChecker interface {
+	// Check returns a *skill.RefusedError for an entry that is refused. A file that is not
+	// there is fine.
+	Check(ctx context.Context, projectFolder string, e skill.Entry) error
+}
+
+// checkSkills checks the lines of one file. The location of a problem is the line's place in
+// that file's list.
+func (f *Factory) checkSkills(ctx context.Context, projectFolder string, lines []string, fromProject bool) error {
+	if len(lines) > skill.MaxEntries {
+		return &InvalidError{Message: skill.TooMany(len(lines)).Error(), Location: "skills"}
+	}
+	if f.skills == nil {
+		return nil
+	}
+	for i, line := range lines {
+		err := f.skills.Check(ctx, projectFolder, skill.Entry{Path: line, FromProject: fromProject})
+		var refused *skill.RefusedError
+		switch {
+		case errors.As(err, &refused):
+			return &InvalidError{Message: refused.Message, Location: fmt.Sprintf("skills[%d]", i)}
+		case err != nil:
+			return err
+		}
+	}
+	return nil
+}
 
 // DefaultsFile is the user's own file with defaults, which every project shares.
 type DefaultsFile interface {
@@ -39,7 +72,7 @@ type DefaultsState struct {
 
 // lookAtDefaults reads the user's file. It needs no approval: it is not from a
 // repository, and only the user can write it.
-func (f *Factory) lookAtDefaults() (DefaultsState, error) {
+func (f *Factory) lookAtDefaults(ctx context.Context) (DefaultsState, error) {
 	f.readingDefaults.Lock()
 	defer f.readingDefaults.Unlock()
 	file, err := f.defaultsFile.Read()
@@ -48,7 +81,10 @@ func (f *Factory) lookAtDefaults() (DefaultsState, error) {
 		return DefaultsState{}, err
 	}
 	if err == nil {
-		state.Effective, err = f.checkDefaults(file.Settings)
+		state.Effective, err = f.checkDefaults(ctx, file.Settings)
+		if err != nil && !errors.Is(err, ErrInvalid) {
+			return DefaultsState{}, err // The disk, and not the settings.
+		}
 	}
 	state.Invalid = f.inDefaultsFile(err)
 	// Also when something is wrong, in this line or another one. Sessions on this computer do not
@@ -59,7 +95,7 @@ func (f *Factory) lookAtDefaults() (DefaultsState, error) {
 
 // checkDefaults fills in what the user does not say. With an error, it returns the
 // built-in defaults.
-func (f *Factory) checkDefaults(settings Settings) (Defaults, error) {
+func (f *Factory) checkDefaults(ctx context.Context, settings Settings) (Defaults, error) {
 	for name, isSet := range map[string]bool{
 		"setup": settings.Setup != nil, "copy": settings.Copy != nil, "caches": settings.Caches != nil, "env": settings.Env != nil,
 		"image_archive": settings.ImageArchive != nil,
@@ -75,7 +111,13 @@ func (f *Factory) checkDefaults(settings Settings) (Defaults, error) {
 	if err := config.check(f.maxCPUs); err != nil {
 		return f.builtIn, err
 	}
-	return Defaults{Image: config.Image, VMImage: config.VMImage, Runtime: config.Runtime, MemoryMB: config.MemoryMB, CPUs: config.CPUs}, nil
+	if err := f.checkSkills(ctx, "", settings.Skills, false); err != nil {
+		return f.builtIn, err
+	}
+	return Defaults{
+		Image: config.Image, VMImage: config.VMImage, Runtime: config.Runtime, MemoryMB: config.MemoryMB, CPUs: config.CPUs,
+		Skills: settings.Skills,
+	}, nil
 }
 
 func invalidPath(reason string) error {
@@ -86,20 +128,22 @@ func invalidPath(reason string) error {
 func (f *Factory) inDefaultsFile(err error) error {
 	var wrong *InvalidError
 	if errors.As(err, &wrong) {
-		return &InvalidError{Message: wrong.Message, File: f.defaultsFile.Path(), Setting: wrong.Setting}
+		return &InvalidError{Message: wrong.Message, File: f.defaultsFile.Path(), Setting: wrong.Setting, Location: wrong.Location}
 	}
 	return err
 }
 
 // Defaults reads the user's defaults.
-func (s *Service) Defaults() (DefaultsState, error) { return s.factory.lookAtDefaults() }
+func (s *Service) Defaults(ctx context.Context) (DefaultsState, error) {
+	return s.factory.lookAtDefaults(ctx)
+}
 
 // ChangeDefaults writes the user's defaults into their file, which it creates if need
 // be. What is nil in settings is taken out of the file.
-func (s *Service) ChangeDefaults(expectedRevision string, settings Settings) (DefaultsState, error) {
+func (s *Service) ChangeDefaults(ctx context.Context, expectedRevision string, settings Settings) (DefaultsState, error) {
 	s.changingDefaults.Lock()
 	defer s.changingDefaults.Unlock()
-	if _, err := s.factory.checkDefaults(settings); err != nil {
+	if _, err := s.factory.checkDefaults(ctx, settings); err != nil {
 		return DefaultsState{}, s.factory.inDefaultsFile(err)
 	}
 	// Only now, while somebody looks. Written by hand, or when the program goes away later, it
@@ -116,5 +160,5 @@ func (s *Service) ChangeDefaults(expectedRevision string, settings Settings) (De
 	if _, err := s.factory.defaultsFile.Write(expectedRevision, settings); err != nil {
 		return DefaultsState{}, s.factory.inDefaultsFile(err)
 	}
-	return s.factory.lookAtDefaults()
+	return s.factory.lookAtDefaults(ctx)
 }

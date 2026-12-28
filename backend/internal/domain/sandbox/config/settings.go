@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 )
 
 // FilePath is the file, inside a project.
@@ -31,6 +32,9 @@ type Settings struct {
 	Copy         []string
 	Caches       []string
 	Env          map[string]string
+	// Skills name folders of skills. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted. A project's file and the
+	// user's both have them, and they add up.
+	Skills []string
 	// HostClaudePath is where Claude's CLI is, for sessions that run directly on this computer.
 	// Only the user's own file can have it: a repository must not choose a program that runs
 	// here. No sandbox is made of it.
@@ -44,6 +48,8 @@ type Defaults struct {
 	Runtime  sandbox.RuntimeName
 	MemoryMB int
 	CPUs     int
+	// Skills are the user's own, from their file.
+	Skills []string
 }
 
 // GlobalDefaults count for what the user's own file does not say either.
@@ -73,6 +79,8 @@ type Config struct {
 	Copy     []string          // Files that Git ignores, relative to the project.
 	Caches   []string          // Folders in the sandbox, as ~/path, that outlive it.
 	Env      map[string]string // Not for secrets.
+	// Skills are the project's, then the user's, each in the order of its file.
+	Skills []skill.Entry
 }
 
 // Errors of the Service.
@@ -93,6 +101,9 @@ type InvalidError struct {
 	File string
 	// Setting is the key of the one that is wrong, if a client can show the problem beside it.
 	Setting string
+	// Location is where in the request the problem is, such as "skills[2]", when the Message
+	// is for people as it is.
+	Location string
 }
 
 // SettingHostClaudePath is the key of Settings.HostClaudePath.
@@ -116,7 +127,20 @@ func (s Settings) withDefaults(d Defaults) Config {
 		Image: valueOr(s.Image, d.Image), VMImage: valueOr(s.Image, d.VMImage), Runtime: valueOr(s.Runtime, d.Runtime),
 		MemoryMB: valueOr(s.MemoryMB, d.MemoryMB), CPUs: valueOr(s.CPUs, d.CPUs),
 		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, ImageArchive: valueOr(s.ImageArchive, ""),
+		Skills: entries(s.Skills, d.Skills),
 	}
+}
+
+// entries puts the project's skills before the user's.
+func entries(project, user []string) []skill.Entry {
+	var all []skill.Entry
+	for _, path := range project {
+		all = append(all, skill.Entry{Path: path, FromProject: true})
+	}
+	for _, path := range user {
+		all = append(all, skill.Entry{Path: path})
+	}
+	return all
 }
 
 // ImageFor returns the image for a sandbox of this runtime.

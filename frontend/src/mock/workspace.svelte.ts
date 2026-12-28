@@ -1,3 +1,5 @@
+import { SAMPLE_SKILLS } from './skills'
+import type { SkillSource } from '../state/skills'
 import { Activity } from '../state/activity.svelte'
 import type { BranchGit } from '../state/branch-steps'
 import { Draft, type NewSession } from '../state/draft.svelte'
@@ -86,6 +88,10 @@ export class SampleWorkspace extends Workspace<SampleSession> {
     this.projects = [name, ...this.projects.filter((project) => project !== name)]
   }
 
+  skillsOf(): SkillSource {
+    return { list: SAMPLE_SKILLS, refresh: () => {} }
+  }
+
   start(project: string, { name, runtime, draft }: NewSession): SampleSession {
     const sandbox = runtime === 'microvm' ? 'VM' : 'Container'
     const id = `${project}/${name}`
@@ -101,7 +107,9 @@ export class SampleWorkspace extends Workspace<SampleSession> {
       state: { kind: 'setup', since: Date.now() },
       archived: false,
       updatedAt: Date.now(),
-      messages: [{ kind: 'user', text: draft.text.trim(), files: sent(draft) }],
+      messages: [
+        { kind: 'user', text: draft.text.trim(), files: sent(draft), skill: draft.skill?.name }
+      ],
       tokens: 0,
       draft: next,
       branch: new SampleBranch(name.toLowerCase()),
@@ -116,11 +124,17 @@ export class SampleWorkspace extends Workspace<SampleSession> {
 
   /** Sends what is in the session's message box. */
   send(session: SampleSession): void {
-    const { text, files } = session.draft
-    if (!text.trim() && !files.length) return
-    this.#say(session, { kind: 'user', text: text.trim(), files: sent(session.draft) })
+    const { text, files, skill } = session.draft
+    if (!text.trim() && !files.length && !skill) return
+    this.#say(session, {
+      kind: 'user',
+      text: text.trim(),
+      files: sent(session.draft),
+      skill: skill?.name
+    })
     session.draft.text = ''
     session.draft.files = []
+    session.draft.skill = undefined
     session.archived = false
     const { state } = session
     // While Claude works or waits for an answer, the message is only added to the chat.

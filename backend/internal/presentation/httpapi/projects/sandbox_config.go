@@ -60,7 +60,7 @@ func (c *Controller) ChangeSandboxConfig(ctx context.Context, in *apiv1.ChangeSa
 	s := in.Body.Settings
 	return c.toSandboxConfig(ctx)(c.configs.Change(ctx, in.ProjectID, in.Body.ExpectedRevision, sandboxconfig.Settings{
 		Image: s.Image, ImageArchive: s.ImageArchive, Runtime: (*sandbox.RuntimeName)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
-		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env,
+		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, Skills: s.Skills,
 	}))
 }
 
@@ -79,7 +79,7 @@ func (c *Controller) toSandboxConfig(ctx context.Context) func(sandboxconfig.Sta
 			Path: state.Path, Exists: state.Exists, Revision: state.Revision, Approved: state.Approved,
 			Settings: apiv1.SandboxSettings{
 				Image: s.Image, ImageArchive: s.ImageArchive, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
-				Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env,
+				Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, Skills: s.Skills,
 			},
 			Defaults:            toDefaults(state.Defaults),
 			ImageArchiveCommand: c.configs.BuildCommand(state),
@@ -106,15 +106,15 @@ func (c *Controller) toSandboxConfig(ctx context.Context) func(sandboxconfig.Sta
 
 // SandboxDefaults handles GET /api/v1/sandbox-defaults.
 func (c *Controller) SandboxDefaults(ctx context.Context, _ *struct{}) (*apiv1.SandboxDefaultsOutput, error) {
-	return toDefaultsFile(ctx)(c.configs.Defaults())
+	return toDefaultsFile(ctx)(c.configs.Defaults(ctx))
 }
 
 // ChangeSandboxDefaults handles PUT /api/v1/sandbox-defaults.
 func (c *Controller) ChangeSandboxDefaults(ctx context.Context, in *apiv1.ChangeSandboxDefaultsInput) (*apiv1.SandboxDefaultsOutput, error) {
 	s := in.Body.Settings
-	return toDefaultsFile(ctx)(c.configs.ChangeDefaults(in.Body.ExpectedRevision, sandboxconfig.Settings{
+	return toDefaultsFile(ctx)(c.configs.ChangeDefaults(ctx, in.Body.ExpectedRevision, sandboxconfig.Settings{
 		Image: s.Image, Runtime: (*sandbox.RuntimeName)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
-		HostClaudePath: s.HostClaudePath,
+		Skills: s.Skills, HostClaudePath: s.HostClaudePath,
 	}))
 }
 
@@ -126,7 +126,7 @@ func toDefaultsFile(ctx context.Context) func(sandboxconfig.DefaultsState, error
 		s := state.Settings
 		body := apiv1.SandboxDefaultsFile{
 			Path: state.Path, Exists: state.Exists, Revision: state.Revision,
-			Settings: apiv1.SandboxDefaultSettings{Image: s.Image, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs, HostClaudePath: s.HostClaudePath},
+			Settings: apiv1.SandboxDefaultSettings{Image: s.Image, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs, Skills: s.Skills, HostClaudePath: s.HostClaudePath},
 			Defaults: toDefaults(state.BuiltIn), FoundClaudePath: state.FoundClaude,
 		}
 		if state.Invalid != nil {

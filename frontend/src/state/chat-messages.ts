@@ -59,6 +59,7 @@ function messageOf(item: Item): Message {
         kind: 'user',
         text: item.message?.text ?? '',
         files: filesOf(item),
+        skill: item.message?.skill,
         note: noteOf(item)
       }
     case 'error':

@@ -47,6 +47,7 @@ type SandboxSettings struct {
 	Copy         []string          `json:"copy,omitempty" doc:"Files that Git ignores, copied from the project into each new worktree"`
 	Caches       []string          `json:"caches,omitempty" doc:"Folders such as ~/.cache/app that outlive a sandbox. The containers of a project share them, and each VM has its own"`
 	Env          map[string]string `json:"env,omitempty" doc:"Variables. Not for secrets: the file is often committed"`
+	Skills       []string          `json:"skills,omitempty" doc:"Folders of skills, which the agent can read in the sandbox. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted read-only. A path inside the project, or one that starts with ~/ or $HOME/. They add up with the user's own"`
 }
 
 // EffectiveSandboxSettings are the settings with the defaults filled in.
@@ -75,10 +76,11 @@ type SandboxDefaultsFile struct {
 
 // SandboxDefaultSettings are the settings that make sense for every project.
 type SandboxDefaultSettings struct {
-	Image    *string `json:"image,omitempty"`
-	Runtime  *string `json:"runtime,omitempty" doc:"docker, microvm, or host"`
-	MemoryMB *int    `json:"memoryMb,omitempty"`
-	CPUs     *int    `json:"cpus,omitempty"`
+	Image    *string  `json:"image,omitempty"`
+	Runtime  *string  `json:"runtime,omitempty" doc:"docker, microvm, or host"`
+	MemoryMB *int     `json:"memoryMb,omitempty"`
+	CPUs     *int     `json:"cpus,omitempty"`
+	Skills   []string `json:"skills,omitempty" doc:"Folders of skills, for every project, searched as in a project's file. A full path, or one that starts with ~/ or $HOME/. They add up with those of each project"`
 
 	HostClaudePath *string `json:"hostClaudePath,omitempty" doc:"Where Claude's CLI is, for sessions that run directly on this computer. A full path, or one that starts with ~/. Counts from its next start on"`
 }

@@ -66,6 +66,12 @@ A picture in what Claude writes is drawn only if it is in the worktree. One on t
 
 Text of a file never becomes markup. The Markdown parser returns data, and the page that shows it also holds the API's token.
 
+## What a skill can show
+
+A skill goes to a sandbox with the **whole folder around its `SKILL.md`**, so one placed in a big folder shows all of it. A setting names a folder of skills, and only the folders of the skills found in it are mounted, not the listed folder itself. The user or a repository names it, so Minke checks the real folder, after links, also for each skill found, and refuses the places that would show too much: the top folder, the home folder itself, Minke's own files, a session's worktree, a folder that holds projects, and the folders where credentials are kept. The project's own file also cannot name a path that leaves the project. The folders are mounted read-only. A folder with very many files is only a warning, since a skill may hold many references. The [list of refused paths](../reference/sandboxes/sandbox-config.md#refused-paths) is checked when a line is written and at each start, so a link that was moved later is found.
+
+A project's `skills` are part of what [approval](../reference/sandboxes/sandbox-config.md#approval) shows: a pull request could add a line, and a skill is text that Claude follows.
+
 ## What a person attaches
 
 An [attached file](../reference/agents/attachments.md) can come from anywhere, and hold instructions. An agent may follow them, as it may those in any file it reads.

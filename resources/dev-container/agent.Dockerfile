@@ -29,6 +29,8 @@ ARG RUSTUP_VERSION=1.29.4
 ARG RUSTUP_SHA256=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125
 ARG UV_VERSION=0.14.0
 ARG UV_SHA256=8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
+ARG FIZZBEE_VERSION=0.6.2
+ARG FIZZBEE_SHA256=a8ade2483675625e19fe50b408e4000aa015c826ce7cff51c6c029aeae6bca03
 
 # The store's path is set because pnpm otherwise makes one in the worktree, which is another
 # file system than the home folder.
@@ -66,6 +68,10 @@ RUN set -eu; \
     chmod +x rustup-init; \
     CARGO_HOME=/usr/local/cargo ./rustup-init -y --no-modify-path --profile minimal \
         --default-toolchain "${RUST_VERSION}" --component rustfmt,clippy; \
+    fetch fizzbee.tar.gz "https://github.com/fizzbee-io/fizzbee/releases/download/v${FIZZBEE_VERSION}/fizzbee-v${FIZZBEE_VERSION}-linux_arm.tar.gz" "${FIZZBEE_SHA256}"; \
+    mkdir /opt/fizzbee; \
+    tar -xzf fizzbee.tar.gz -C /opt/fizzbee --strip-components=1 --no-same-owner; \
+    ln -s /opt/fizzbee/fizz /usr/local/bin/fizz; \
     rm -rf /tmp/* /root/.npm; \
     go version; \
     golangci-lint version; \
@@ -73,7 +79,8 @@ RUN set -eu; \
     node --version; \
     pnpm --version; \
     uv --version; \
-    cargo --version
+    cargo --version; \
+    test -x /opt/fizzbee/fizzbee
 
 # Everybody may write to the folder of browsers, so that an agent, which is not root, can
 # install another one after an update of Playwright.

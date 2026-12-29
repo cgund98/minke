@@ -1,7 +1,7 @@
 # What agents that work on Minke get. Build the image first:
 #   docker compose -f resources/dev-container/compose.yml build
 # resources/dev-container/compose.yml has the same tag.
-image = "cgundlach13/minke-dev-agent:0.1.0"
+image = "cgundlach13/minke-dev-agent:0.2.0"
 
 # The Rust build and the end-to-end tests need more than the defaults.
 memory_mb = 6144

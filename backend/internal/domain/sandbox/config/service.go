@@ -8,6 +8,7 @@ import (
 
 	"github.com/cgund98/minke/backend/internal/domain/keyedlocks"
 	"github.com/cgund98/minke/backend/internal/domain/project"
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 )
 
 // File is one look at a project's file.
@@ -77,6 +78,9 @@ type State struct {
 	Defaults Defaults // Of the user, and the built-in ones for the rest.
 	// ArchiveProblem is why the ImageArchive cannot be used. An *InvalidError, or nil.
 	ArchiveProblem error
+	// AgentNotes are about the agent folders that the settings name, for people to see beside
+	// the lines. Only for settings that were approved and can be used.
+	AgentNotes []skill.Note
 }
 
 func (f *Factory) look(ctx context.Context, in project.Project) (State, error) {
@@ -107,6 +111,14 @@ func (f *Factory) look(ctx context.Context, in project.Project) (State, error) {
 	}
 	if state.Invalid == nil {
 		switch err := f.checkSkills(ctx, in.Folder, file.Settings.Skills, true); {
+		case errors.Is(err, ErrInvalid):
+			state.Invalid = err
+		case err != nil:
+			return State{}, err
+		}
+	}
+	if state.Invalid == nil {
+		switch err := f.checkAgents(ctx, in.Folder, file.Settings.Agents, true); {
 		case errors.Is(err, ErrInvalid):
 			state.Invalid = err
 		case err != nil:
@@ -156,7 +168,26 @@ func (s *Service) Get(ctx context.Context, projectID string) (State, error) {
 	if err != nil {
 		return State{}, err
 	}
-	return s.factory.look(ctx, in)
+	return s.factory.noted(ctx, in)
+}
+
+// noted is look, with the notes on agent folders that a person looks at in Settings. Sessions
+// do not need them, and so look leaves them out.
+func (f *Factory) noted(ctx context.Context, in project.Project) (State, error) {
+	state, err := f.look(ctx, in)
+	if err != nil {
+		return State{}, err
+	}
+	return f.withNotes(ctx, in, state)
+}
+
+func (f *Factory) withNotes(ctx context.Context, in project.Project, state State) (State, error) {
+	if state.Invalid != nil || !state.Approved {
+		return state, nil
+	}
+	var err error
+	state.AgentNotes, err = f.agentNotes(ctx, in.Folder, state.Config.Agents)
+	return state, err
 }
 
 // Change writes the settings into the project's file, which it creates if need be. What
@@ -184,6 +215,9 @@ func (s *Service) Change(ctx context.Context, projectID, expectedRevision string
 	if err := s.factory.checkSkills(ctx, in.Folder, settings.Skills, true); err != nil {
 		return State{}, err
 	}
+	if err := s.factory.checkAgents(ctx, in.Folder, settings.Agents, true); err != nil {
+		return State{}, err
+	}
 	written, err := s.factory.files.Write(in.Folder, expectedRevision, settings)
 	if err != nil {
 		return State{}, err
@@ -192,7 +226,7 @@ func (s *Service) Change(ctx context.Context, projectID, expectedRevision string
 	if err := s.factory.repository.Approve(context.WithoutCancel(ctx), projectID, written.Revision); err != nil {
 		return State{}, err
 	}
-	return s.factory.look(ctx, in)
+	return s.factory.noted(ctx, in)
 }
 
 // Approve notes that the user has seen this content of the file, and agrees that it
@@ -216,5 +250,5 @@ func (s *Service) Approve(ctx context.Context, projectID, revision string) (Stat
 		return State{}, err
 	}
 	state.Approved = true
-	return state, nil
+	return s.factory.withNotes(ctx, in, state)
 }

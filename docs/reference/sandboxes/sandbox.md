@@ -28,6 +28,7 @@ What it sees of this computer is under the same path as outside, so that paths i
 | `skills`, `agents`, `commands`, `rules`, and `output-styles` of the user's `~/.claude` | Read |
 | The file with [Claude's token](#signing-in), at `/minke/claude-token` | Read |
 | The folders of the [skills](../agents/skills.md) that the settings name, at `/minke/listed/<slug>/.claude/skills/<name>` | Read |
+| The files of the [agents](../agents/agents.md) that the settings name, at `/minke/listed/agents-<slug>/.claude/agents/<name>.md` | Read |
 
 The user's `CLAUDE.md` is copied. Their `settings.json` is not used: its hooks belong to this computer.
 

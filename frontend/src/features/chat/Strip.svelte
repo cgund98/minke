@@ -129,7 +129,7 @@
 {:else if session.info.isolated && session.skills.list.some(({ available }) => !available)}
   <!-- Never in the way of Claude's work: it waits until Claude rests. -->
   <StripFrame>
-    <p>Your skills have changed. A rebuild gives Claude the new list.</p>
+    <p>Your skills or agents have changed. A rebuild gives Claude the new list.</p>
     <Button size="small" kind="second" onclick={() => onwindow('environment')}>
       Open environment
     </Button>

@@ -73,6 +73,24 @@ func (d *fakeDisk) Children(folder string) ([]string, error) {
 	return names, nil
 }
 
+func (d *fakeDisk) Markdown(folder string) ([]string, error) {
+	var names []string
+	for file := range d.files {
+		if filepath.Dir(file) == folder && strings.HasSuffix(file, ".md") && filepath.Base(file) != FileName {
+			names = append(names, filepath.Base(file))
+		}
+	}
+	for from, to := range d.links {
+		if filepath.Dir(from) == folder && strings.HasSuffix(from, ".md") {
+			if _, ok := d.files[to]; ok {
+				names = append(names, filepath.Base(from))
+			}
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
 func (d *fakeDisk) Subfolders(folder string) ([]string, error) {
 	var names []string
 	for dir := range d.dirs {

@@ -994,6 +994,14 @@ export interface components {
             effort?: string;
             model?: string;
         };
+        AgentNote: {
+            /** @description The line, as written */
+            entry: string;
+            /** @description The line is in the project's file, and not in the user's */
+            fromProject: boolean;
+            /** @description A sentence for people */
+            message: string;
+        };
         AppIssue: {
             id: string;
             problem: components["schemas"]["ChatProblem"];
@@ -2108,6 +2116,8 @@ export interface components {
             stopCause?: string;
         };
         SandboxConfig: {
+            /** @description What a person should know about a line of agents that works only in part: a folder that is not there, or a file that was skipped. Only for settings that are approved and can be used */
+            agentNotes?: components["schemas"]["AgentNote"][] | null;
             /** @description False: the file is new or somebody edited it, and no sandbox starts until its content is approved */
             approved: boolean;
             /** @description What counts for a setting that is missing */
@@ -2140,6 +2150,8 @@ export interface components {
             settings: components["schemas"]["SandboxSettings"];
         };
         SandboxDefaultSettings: {
+            /** @description Folders of agent files, for every project, as in a project's file. A full path, or one that starts with ~/ or $HOME/. They add up with those of each project */
+            agents?: string[] | null;
             /** Format: int64 */
             cpus?: number;
             /** @description Where Claude's CLI is, for sessions that run directly on this computer. A full path, or one that starts with ~/. Counts from its next start on */
@@ -2170,6 +2182,8 @@ export interface components {
             settings: components["schemas"]["SandboxDefaultSettings"];
         };
         SandboxDefaultsFile: {
+            /** @description As in a project's settings, for the lines of this file */
+            agentNotes?: components["schemas"]["AgentNote"][] | null;
             /** @description Minke's own, for a setting that is missing */
             defaults: components["schemas"]["SandboxDefaults"];
             exists: boolean;
@@ -2271,6 +2285,8 @@ export interface components {
             runtimes: components["schemas"]["SandboxRuntime"][];
         };
         SandboxSettings: {
+            /** @description Folders of agent files, which Claude can use as subagents in the sandbox. The .md files directly in each folder are mounted read-only, one by one. A path inside the project, or one that starts with ~/ or $HOME/. They add up with the user's own */
+            agents?: string[] | null;
             /** @description Folders such as ~/.cache/app that outlive a sandbox. The containers of a project share them, and each VM has its own */
             caches?: string[] | null;
             /** @description Files that Git ignores, copied from the project into each new worktree */

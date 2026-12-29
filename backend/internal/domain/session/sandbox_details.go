@@ -78,13 +78,20 @@ func (s *Service) skillsChanged(ctx context.Context, in project.Project, config 
 	if err != nil {
 		return false
 	}
-	now := make([]sandbox.ListedSkill, len(found.Listed))
-	for i, l := range found.Listed {
-		now[i] = sandbox.ListedSkill{Name: l.Name, Slug: l.Slug, Source: l.Folder}
+	agents, err := s.skills.ResolveAgents(ctx, in.Folder, config.Agents)
+	if err != nil {
+		return false
+	}
+	now := make([]sandbox.ListedSkill, 0, len(found.Listed)+len(agents.Listed))
+	for _, l := range found.Listed {
+		now = append(now, sandbox.ListedSkill{Name: l.Name, Slug: l.Slug, Source: l.Folder})
+	}
+	for _, l := range agents.Listed {
+		now = append(now, sandbox.ListedSkill{Name: l.Name, Agent: true, Slug: l.Slug, Source: l.File})
 	}
 	has := make([]sandbox.ListedSkill, len(spec.Skills))
 	for i, l := range spec.Skills {
-		has[i] = sandbox.ListedSkill{Name: l.Name, Slug: l.Slug, Source: l.Source} // Not where it is in the sandbox.
+		has[i] = sandbox.ListedSkill{Name: l.Name, Agent: l.Agent, Slug: l.Slug, Source: l.Source} // Not where it is in the sandbox.
 	}
 	return !slices.Equal(now, has)
 }

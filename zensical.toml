@@ -52,6 +52,7 @@ nav = [
       "reference/agents/agent-runner.md",
       "reference/agents/attachments.md",
       "reference/agents/skills.md",
+      "reference/agents/agents.md",
     ] },
     { "Sandboxes" = [
       "reference/sandboxes/sandbox.md",

@@ -11,6 +11,7 @@ import (
 	apiv1 "github.com/cgund98/minke/backend/api/v1/projects"
 	"github.com/cgund98/minke/backend/internal/domain/sandbox"
 	sandboxconfig "github.com/cgund98/minke/backend/internal/domain/sandbox/config"
+	"github.com/cgund98/minke/backend/internal/domain/skill"
 	"github.com/cgund98/minke/backend/internal/presentation/httpapi/problems"
 )
 
@@ -60,7 +61,7 @@ func (c *Controller) ChangeSandboxConfig(ctx context.Context, in *apiv1.ChangeSa
 	s := in.Body.Settings
 	return c.toSandboxConfig(ctx)(c.configs.Change(ctx, in.ProjectID, in.Body.ExpectedRevision, sandboxconfig.Settings{
 		Image: s.Image, ImageArchive: s.ImageArchive, Runtime: (*sandbox.RuntimeName)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
-		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, Skills: s.Skills,
+		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, Skills: s.Skills, Agents: s.Agents,
 	}))
 }
 
@@ -79,10 +80,11 @@ func (c *Controller) toSandboxConfig(ctx context.Context) func(sandboxconfig.Sta
 			Path: state.Path, Exists: state.Exists, Revision: state.Revision, Approved: state.Approved,
 			Settings: apiv1.SandboxSettings{
 				Image: s.Image, ImageArchive: s.ImageArchive, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
-				Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, Skills: s.Skills,
+				Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, Skills: s.Skills, Agents: s.Agents,
 			},
 			Defaults:            toDefaults(state.Defaults),
 			ImageArchiveCommand: c.configs.BuildCommand(state),
+			AgentNotes:          toAgentNotes(state.AgentNotes),
 		}
 		if problem := state.NewSessionProblem(); problem != nil {
 			body.Problem = problem.Error()
@@ -114,7 +116,7 @@ func (c *Controller) ChangeSandboxDefaults(ctx context.Context, in *apiv1.Change
 	s := in.Body.Settings
 	return toDefaultsFile(ctx)(c.configs.ChangeDefaults(ctx, in.Body.ExpectedRevision, sandboxconfig.Settings{
 		Image: s.Image, Runtime: (*sandbox.RuntimeName)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs,
-		Skills: s.Skills, HostClaudePath: s.HostClaudePath,
+		Skills: s.Skills, Agents: s.Agents, HostClaudePath: s.HostClaudePath,
 	}))
 }
 
@@ -126,8 +128,8 @@ func toDefaultsFile(ctx context.Context) func(sandboxconfig.DefaultsState, error
 		s := state.Settings
 		body := apiv1.SandboxDefaultsFile{
 			Path: state.Path, Exists: state.Exists, Revision: state.Revision,
-			Settings: apiv1.SandboxDefaultSettings{Image: s.Image, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs, Skills: s.Skills, HostClaudePath: s.HostClaudePath},
-			Defaults: toDefaults(state.BuiltIn), FoundClaudePath: state.FoundClaude,
+			Settings: apiv1.SandboxDefaultSettings{Image: s.Image, Runtime: (*string)(s.Runtime), MemoryMB: s.MemoryMB, CPUs: s.CPUs, Skills: s.Skills, Agents: s.Agents, HostClaudePath: s.HostClaudePath},
+			Defaults: toDefaults(state.BuiltIn), FoundClaudePath: state.FoundClaude, AgentNotes: toAgentNotes(state.AgentNotes),
 		}
 		if state.Invalid != nil {
 			body.Problem = state.Invalid.Error()
@@ -155,4 +157,12 @@ func orEmpty(list []string) []string {
 		return []string{}
 	}
 	return list
+}
+
+func toAgentNotes(notes []skill.Note) []apiv1.AgentNote {
+	var out []apiv1.AgentNote
+	for _, n := range notes {
+		out = append(out, apiv1.AgentNote{Entry: n.Entry, FromProject: n.FromProject, Message: n.Message})
+	}
+	return out
 }

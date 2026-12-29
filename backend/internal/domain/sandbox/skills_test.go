@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"encoding/json"
 	"testing"
 	"testing/synctest"
 
@@ -16,7 +17,7 @@ var (
 func withSkills(spec Spec, skills ...ListedSkill) Spec {
 	spec.Skills = skills
 	for _, s := range skills {
-		spec.Mounts = append(spec.Mounts, Mount{Purpose: "Skill " + s.Name, Source: s.Source, Target: s.Target, ReadOnly: true, Skill: true})
+		spec.Mounts = append(spec.Mounts, Mount{Purpose: "Skill " + s.Name, Source: s.Source, Target: s.Target, ReadOnly: true, Listed: true})
 	}
 	return spec
 }
@@ -28,7 +29,7 @@ func TestKeepingTheSkillsOfASandboxThatExists(t *testing.T) {
 
 	kept := fresh.keepingSkillsOf(made)
 	assert.Equal(t, []ListedSkill{oneSkill}, kept.Skills)
-	assert.Equal(t, []Mount{{Target: "/w"}, {Target: "/g", File: "f2"}, {Purpose: "Skill write-ticket", Source: oneSkill.Source, Target: oneSkill.Target, ReadOnly: true, Skill: true}}, kept.Mounts)
+	assert.Equal(t, []Mount{{Target: "/w"}, {Target: "/g", File: "f2"}, {Purpose: "Skill write-ticket", Source: oneSkill.Source, Target: oneSkill.Target, ReadOnly: true, Listed: true}}, kept.Mounts)
 	assert.Equal(t, fresh.withoutSkills(), kept.withoutSkills(), "nothing else is taken from the old one")
 	assert.True(t, SkillsDiffer(fresh, made))
 	assert.False(t, SkillsDiffer(kept, made))
@@ -62,4 +63,30 @@ func TestAStartDoesNotMakeASandboxAgainForSkills(t *testing.T) {
 		assert.Equal(t, []ListedSkill{oneSkill, twoSkill}, w.runtime.specs[third].Skills, "a rebuild takes them")
 		service.Close(t.Context())
 	})
+}
+
+func TestAChangedAgentListWaitsForARebuildToo(t *testing.T) {
+	agent := ListedSkill{Name: "reviewer", Agent: true, Slug: "agents-han", Source: "/home/me/han/reviewer.md", Target: "/minke/listed/agents-han/.claude/agents/reviewer.md"}
+	base := Spec{Dir: "/w", Mounts: []Mount{{Target: "/w"}}}
+	made := withSkills(base, oneSkill)
+	fresh := withSkills(base, oneSkill, agent)
+
+	assert.True(t, SkillsDiffer(fresh, made), "an added agent is a change")
+	kept := fresh.keepingSkillsOf(made)
+	assert.Equal(t, []ListedSkill{oneSkill}, kept.Skills)
+	assert.Equal(t, made.Mounts, kept.Mounts, "the new agent's mount is not taken in")
+	assert.Equal(t, base, withSkills(base, agent).withoutSkills(), "a start ignores agents when it compares")
+}
+
+func TestAMountStoredBeforeAgentsIsStillListed(t *testing.T) {
+	// A row from before Mount.Skill became Mount.Listed. If it were read as not listed, the
+	// next start would find the sandbox different and replace it.
+	var spec Spec
+	require.NoError(t, json.Unmarshal([]byte(`{"Mounts":[{"Target":"/w"},{"Purpose":"Skill x","Target":"/minke/listed/s/.claude/skills/x","ReadOnly":true,"Skill":true}]}`), &spec))
+
+	assert.True(t, spec.Mounts[1].Listed)
+	assert.Equal(t, []Mount{{Target: "/w"}}, spec.withoutSkills().Mounts)
+	again, err := json.Marshal(spec)
+	require.NoError(t, err)
+	assert.Contains(t, string(again), `"Skill":true`, "written under the old name too")
 }

@@ -7,5 +7,5 @@ image = "cgundlach13/minke-dev-agent:0.1.0"
 memory_mb = 6144
 cpus = 2
 
-setup = ["cd frontend && pnpm install --frozen-lockfile"]
+setup = ["cd frontend && CI=true pnpm install --frozen-lockfile"]
 caches = ["~/.cache", "~/.cargo", "~/.local/share/pnpm", "~/go"]

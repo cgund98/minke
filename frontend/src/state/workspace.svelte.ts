@@ -40,6 +40,8 @@ export interface SettingProblems {
   hostClaudePath?: string
   /** Why a path of skills cannot be used, by its place in the list. */
   skills?: Record<number, string>
+  /** The same for a path of agent files. */
+  agents?: Record<number, string>
 }
 
 export interface Found<S extends Session = Session> {

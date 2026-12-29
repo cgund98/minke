@@ -21,6 +21,8 @@ type SandboxConfigs interface {
 type SkillResolver interface {
 	// Resolve returns a *skill.RefusedError for an entry that may not be used.
 	Resolve(ctx context.Context, projectFolder string, entries []skill.Entry) (skill.Result, error)
+	// ResolveAgents is the same for the agents setting.
+	ResolveAgents(ctx context.Context, projectFolder string, entries []skill.Entry) (skill.AgentResult, error)
 	// Discover lists the skills that the CLI reads by itself.
 	Discover(projectFolder string) []skill.Found
 	// Text reads a SKILL.md.
@@ -31,7 +33,7 @@ type SkillResolver interface {
 type AgentFiles interface {
 	// Prepare is told whether sandboxes of a project may share files, and which skills the
 	// settings name.
-	Prepare(ctx context.Context, sessionID, projectID string, mayShare bool, skills []skill.Listed) (sandboxconfig.AgentNeeds, error)
+	Prepare(ctx context.Context, sessionID, projectID string, mayShare bool, skills []skill.Listed, agents []skill.ListedAgent) (sandboxconfig.AgentNeeds, error)
 	// CopyConversation takes the session's conversation out of a sandbox that isolates, to
 	// where agents on this computer look for it, or into one. The original stays.
 	CopyConversation(ctx context.Context, sessionID string, intoSandbox bool) error
@@ -154,8 +156,12 @@ func (w *Workspace) Plan(ctx context.Context, id string, runtime sandbox.Runtime
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
+	agents, err := w.listedAgents(ctx, in, config)
+	if err != nil {
+		return sandbox.Spec{}, nil, err
+	}
 	// Locks on files do not work between VMs.
-	needs, err := w.AgentFiles.Prepare(ctx, id, in.ID, runtime != sandbox.RuntimeMicroVM, listed)
+	needs, err := w.AgentFiles.Prepare(ctx, id, in.ID, runtime != sandbox.RuntimeMicroVM, listed, agents)
 	if err != nil {
 		return sandbox.Spec{}, nil, err
 	}
@@ -172,6 +178,19 @@ func (w *Workspace) listedSkills(ctx context.Context, in project.Project, config
 		return nil, nil
 	}
 	found, err := w.Skills.Resolve(ctx, in.Folder, config.Skills)
+	var refused *skill.RefusedError
+	if errors.As(err, &refused) {
+		return nil, &sandboxconfig.InvalidError{Message: refused.Message}
+	}
+	return found.Listed, err
+}
+
+// listedAgents finds the agent files that the settings name, as listedSkills does for skills.
+func (w *Workspace) listedAgents(ctx context.Context, in project.Project, config sandboxconfig.Config) ([]skill.ListedAgent, error) {
+	if w.Skills == nil || len(config.Agents) == 0 {
+		return nil, nil
+	}
+	found, err := w.Skills.ResolveAgents(ctx, in.Folder, config.Agents)
 	var refused *skill.RefusedError
 	if errors.As(err, &refused) {
 		return nil, &sandboxconfig.InvalidError{Message: refused.Message}

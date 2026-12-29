@@ -30,13 +30,14 @@ SHOP_MODE = "dev"
 | `copy` | None | Files that Git ignores, copied from the project into the worktree when they are missing there. Each by its name: patterns do not work |
 | `caches` | None | Folders in the sandbox's home, as `~/path`. They outlive the sandbox. The project's containers share them, and each session in a VM has its own |
 | `skills` | None | Folders of skills that every session gets, [see below](#skills). At most 50 |
+| `agents` | None | Folders of agent files that every session gets, [see below](#agents). At most 50 |
 | `env` | None | Variables. **Not for secrets:** the file is often committed |
 
 The defaults are `GlobalDefaults` in `backend/internal/domain/sandbox/config/settings.go`, unless the user has [others](#the-users-defaults). A setting that is unknown or out of range is an error, never ignored. `env` cannot set what Minke relies on, or anything that starts with `CLAUDE_`, `ANTHROPIC_`, or `MINKE_`: a repository could send the token elsewhere with it.
 
 ## The user's defaults
 
-`sandbox.toml` in the [app path](../api/storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, `cpus`, [`skills`](#skills), and [`host_claude_path`](#the-path-of-claude-code). The other settings belong to one project, and are an error here. `skills` do not replace those of the project: both lists count.
+`sandbox.toml` in the [app path](../api/storage.md#files) holds what the user wants for all projects. Settings shows its full path. It can have `image`, `runtime`, `memory_mb`, `cpus`, [`skills`](#skills), [`agents`](#agents), and [`host_claude_path`](#the-path-of-claude-code). The other settings belong to one project, and are an error here. `skills` and `agents` do not replace those of the project: both lists count.
 
 Each setting is looked up on its own: first in the project's file, then in the user's, and then in Minke's own defaults. So a project that only names an `image` still gets the user's `memory_mb`.
 
@@ -69,7 +70,11 @@ Each setting is looked up on its own: first in the project's file, then in the u
 
 Each file has at most 50 lines. The lists of both files are used, the project's first. A line whose folder is not there is skipped, and does not fail the start.
 
-A change to `skills` is **not** applied to sandboxes that exist: the [Environment window](../sandboxes/sandbox.md#the-environment-window) says "Your skills have changed", with a rebuild that asks first. A new sandbox has the list as it is then. The [approval](#approval) screen lists the `skills` lines, since the agent reads the whole folder around each.
+A change to `skills` is **not** applied to sandboxes that exist: the [Environment window](../sandboxes/sandbox.md#the-environment-window) says "Your skills have changed", with a rebuild that asks first. A new sandbox has the list as it is then. The [approval](#approval) screen lists the `skills` and `agents` lines: the agent reads the whole folder around each skill, and follows the text of each agent file.
+
+### Agents
+
+`agents = ["~/code/team/agents"]` lists folders of [agent files](../agents/agents.md), which give Claude named subagents. Each line is a folder, and only the `*.md` files directly in it count: nothing below is searched. Each file is mounted read-only, **alone**, so nothing else of the folder is visible. The path rules, the limit of 50 lines, the lists of both files, the missing folders, the rebuild, and the approval are those of `skills`. The refused paths below are also those of `agents`, with `agents:` in the message and "agent" where it says "skill". `not-a-skill` reads `agents: {entry} has to be a folder of agents.`, and `too-many` reads `agents: there are {n} agents, and a file may name 50 at most.` The location of a problem is `body.settings.agents[<index>]`.
 
 ### Refused paths
 

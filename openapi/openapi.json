@@ -15,6 +15,29 @@
         },
         "type": "object"
       },
+      "AgentNote": {
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "description": "The line, as written",
+            "type": "string"
+          },
+          "fromProject": {
+            "description": "The line is in the project's file, and not in the user's",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "A sentence for people",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "fromProject",
+          "message"
+        ],
+        "type": "object"
+      },
       "AppIssue": {
         "additionalProperties": false,
         "properties": {
@@ -2929,6 +2952,16 @@
       "SandboxConfig": {
         "additionalProperties": false,
         "properties": {
+          "agentNotes": {
+            "description": "What a person should know about a line of agents that works only in part: a folder that is not there, or a file that was skipped. Only for settings that are approved and can be used",
+            "items": {
+              "$ref": "#/components/schemas/AgentNote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "approved": {
             "description": "False: the file is new or somebody edited it, and no sandbox starts until its content is approved",
             "type": "boolean"
@@ -3016,6 +3049,16 @@
       "SandboxDefaultSettings": {
         "additionalProperties": false,
         "properties": {
+          "agents": {
+            "description": "Folders of agent files, for every project, as in a project's file. A full path, or one that starts with ~/ or $HOME/. They add up with those of each project",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "cpus": {
             "format": "int64",
             "type": "integer"
@@ -3105,6 +3148,16 @@
       "SandboxDefaultsFile": {
         "additionalProperties": false,
         "properties": {
+          "agentNotes": {
+            "description": "As in a project's settings, for the lines of this file",
+            "items": {
+              "$ref": "#/components/schemas/AgentNote"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "defaults": {
             "$ref": "#/components/schemas/SandboxDefaults",
             "description": "Minke's own, for a setting that is missing"
@@ -3361,6 +3414,16 @@
       "SandboxSettings": {
         "additionalProperties": false,
         "properties": {
+          "agents": {
+            "description": "Folders of agent files, which Claude can use as subagents in the sandbox. The .md files directly in each folder are mounted read-only, one by one. A path inside the project, or one that starts with ~/ or $HOME/. They add up with the user's own",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "caches": {
             "description": "Folders such as ~/.cache/app that outlive a sandbox. The containers of a project share them, and each VM has its own",
             "items": {

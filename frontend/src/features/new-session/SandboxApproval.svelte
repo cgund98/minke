@@ -34,6 +34,8 @@
       { label: 'Kept folders', lines: settings.caches ?? [] },
       // The agent can read the whole folder around each one.
       { label: 'Skills', lines: onHost ? [] : (settings.skills ?? []) },
+      // Claude follows the text of each file as instructions.
+      { label: 'Agents', lines: onHost ? [] : (settings.agents ?? []) },
       {
         label: 'Variables',
         lines: Object.entries(settings.env ?? {}).map(([name, value]) => `${name}=${value}`)

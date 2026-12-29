@@ -325,8 +325,8 @@ test('in the project folder there is no branch, and no other sandbox to choose',
 test('a changed list of skills asks for a rebuild, and does not stop anything', async () => {
   details = { ...details, skillsChanged: true }
   await open()
-  await screen.findByText(/Your skills have changed/)
-  const notice = screen.getByText(/Your skills have changed/).closest('p')!
+  await screen.findByText(/Your skills or agents have changed/)
+  const notice = screen.getByText(/Your skills or agents have changed/).closest('p')!
   await fireEvent.click(within(notice).getByRole('button', { name: 'Rebuild…' }))
   expect(await screen.findByText(/This makes a new/)).toBeTruthy()
   expect(api.count('POST /api/v1/sessions/s1/sandbox/rebuild')).toBe(0)

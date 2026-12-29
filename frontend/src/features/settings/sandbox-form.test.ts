@@ -184,3 +184,50 @@ test('a refused path is shown beside its row, and nothing counts as saved', asyn
   await form.save()
   expect(form.skillProblems).toEqual({})
 })
+
+test('agent folders are kept in order, and an empty row is no folder', () => {
+  const fields = fieldsFrom({ agents: ['~/a'] })
+  fields.agents.push('  ', ' ~/b ')
+  expect(settingsFrom(fields).agents).toEqual(['~/a', '~/b'])
+  expect(settingsFrom(fieldsFrom({})).agents).toBeUndefined()
+})
+
+test('a refused agent folder is shown beside its row, apart from the skills', async () => {
+  const workspace = new Files()
+  const form = new SandboxForm(workspace, 'work')
+  await form.load()
+  workspace.changeSandboxConfig = () => ({ agents: { 0: '/ is a folder of Minke.' } }) as never
+  await form.save()
+  expect(form.agentProblems).toEqual({ 0: '/ is a folder of Minke.' })
+  expect(form.skillProblems).toEqual({})
+  expect(form.isSaved).toBe(false)
+  workspace.changeSandboxConfig = () => workspace.file as never
+  await form.save()
+  expect(form.agentProblems).toEqual({})
+})
+
+test('notes on agent folders are shown beside the line that they are about', async () => {
+  files.file = {
+    ...files.file,
+    agentNotes: [
+      {
+        entry: '~/team/agents',
+        fromProject: true,
+        message: 'Bad.md needs a name and a description in its frontmatter.'
+      },
+      { entry: '~/team/agents', fromProject: false, message: 'This folder was not found.' },
+      { entry: '~/other', fromProject: true, message: 'Not for this line.' }
+    ]
+  }
+  await form.load()
+  expect(form.agentNotesOn('~/team/agents')).toEqual([
+    'Bad.md needs a name and a description in its frontmatter.'
+  ])
+  expect(form.agentNotesOn('')).toEqual([])
+  expect(form.agentNotesOn('~/nothing')).toEqual([])
+
+  const mine = new SandboxForm(files, undefined)
+  files.sandboxDefaults = () => Promise.resolve(files.file) as never
+  await mine.load()
+  expect(mine.agentNotesOn('~/team/agents')).toEqual(['This folder was not found.'])
+})

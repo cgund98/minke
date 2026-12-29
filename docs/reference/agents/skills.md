@@ -1,6 +1,6 @@
 # Skills
 
-How a person gives Claude a skill, and how the skills of the user and the project reach a [sandbox](../sandboxes/sandbox.md). A skill is a `SKILL.md` file, with the files that sit beside it. Minke does not write skills or turn them off: it lists them, mounts them, and starts one when a message asks.
+How a person gives Claude a skill, and how the skills of the user and the project reach a [sandbox](../sandboxes/sandbox.md). A skill is a `SKILL.md` file, with the files that sit beside it. For agent files, which work the same way, see [Agents](agents.md). Minke does not write skills or turn them off: it lists them, mounts them, and starts one when a message asks.
 
 ## Where they come from
 

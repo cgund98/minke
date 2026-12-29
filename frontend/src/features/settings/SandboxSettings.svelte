@@ -73,6 +73,20 @@
   />
 {/snippet}
 
+{#snippet agents()}
+  <Lines
+    title="Agent folders"
+    hint={isProject
+      ? 'Folders of agent files for every session of this project, as paths inside the project or starting with ~/. The .md files directly in each folder, with a name and a description in their frontmatter, are mounted read-only, one by one, as subagents that Claude can use. They add to your own list. Sessions that run need a rebuild to get a new list.'
+      : 'Folders of agent files for every project, such as ~/code/team/agents. The .md files directly in each folder, with a name and a description in their frontmatter, are mounted read-only, one by one, as subagents that Claude can use. They add to the project’s own list. Sessions that run need a rebuild to get a new list.'}
+    one="folder"
+    placeholder={isProject ? '.agents/agents' : '~/.agents/agents'}
+    bind:lines={fields.agents}
+    problems={form.agentProblems}
+    notes={(entry) => form.agentNotesOn(entry)}
+  />
+{/snippet}
+
 {#snippet bar()}
   {#if form.newer}
     <div class="bar" role="alert">
@@ -91,7 +105,9 @@
 {/snippet}
 
 <section aria-labelledby="{id}-title">
-  <h3 id="{id}-title" class={{ sr: !isProject }}>{only === 'skills' ? 'Skills' : 'Sandbox'}</h3>
+  <h3 id="{id}-title" class={{ sr: !isProject }}>
+    {only === 'skills' ? 'Skills and agents' : 'Sandbox'}
+  </h3>
   {#if !config}
     {#if form.problem}
       <p class="bad" role="alert">{form.problem}</p>
@@ -108,7 +124,10 @@
         void form.save()
       }}
     >
-      <fieldset disabled={form.busy}>{@render skills()}</fieldset>
+      <fieldset disabled={form.busy}>
+        {@render skills()}
+        {@render agents()}
+      </fieldset>
       {@render bar()}
     </form>
   {:else}
@@ -260,6 +279,7 @@
               bind:lines={fields.copy}
             />
             {@render skills()}
+            {@render agents()}
             <Lines
               title="Kept folders"
               hint={inVM

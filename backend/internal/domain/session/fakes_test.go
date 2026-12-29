@@ -24,8 +24,10 @@ type world struct {
 	sessions  map[string]Session
 	sandboxes map[string]sandbox.Status
 	calls     []string
-	failing   map[string]error
-	turns     *worktree.Turns
+	// preparedWithAgents is what the last Prepare was given.
+	preparedWithAgents []skill.ListedAgent
+	failing            map[string]error
+	turns              *worktree.Turns
 
 	bus     *events.Bus
 	changes chan string // Sandboxes that have changed.
@@ -332,7 +334,8 @@ func (w *world) CopyMissing(from, to string, names []string) error {
 
 func (w *world) CheckNoSecrets(context.Context, string) error { return w.failing["secrets"] }
 
-func (w *world) Prepare(_ context.Context, sessionID, projectID string, mayShare bool, _ []skill.Listed) (sandboxconfig.AgentNeeds, error) {
+func (w *world) Prepare(_ context.Context, sessionID, projectID string, mayShare bool, _ []skill.Listed, agents []skill.ListedAgent) (sandboxconfig.AgentNeeds, error) {
+	w.preparedWithAgents = agents
 	return sandboxconfig.AgentNeeds{Env: []string{"FOR=" + sessionID + "/" + projectID, fmt.Sprint("SHARED=", mayShare)}}, w.failing["prepare agent"]
 }
 

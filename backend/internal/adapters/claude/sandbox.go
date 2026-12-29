@@ -46,10 +46,39 @@ func SkillMounts(listed []skill.Listed) ([]sandbox.Mount, []sandbox.ListedSkill)
 	skills := make([]sandbox.ListedSkill, 0, len(listed))
 	for _, l := range listed {
 		target := path.Join(listedInSandbox, l.Slug, ".claude", "skills", l.MountName)
-		mounts = append(mounts, sandbox.Mount{Purpose: "Skill " + l.Name, Source: l.Folder, Target: target, ReadOnly: true, Skill: true})
+		mounts = append(mounts, sandbox.Mount{Purpose: "Skill " + l.Name, Source: l.Folder, Target: target, ReadOnly: true, Listed: true})
 		skills = append(skills, sandbox.ListedSkill{Name: l.Name, Slug: l.Slug, Source: l.Folder, Target: target})
 	}
 	return mounts, skills
+}
+
+// AgentMounts returns where each listed agent file is in the sandbox, and the mount for it.
+// Only the file is mounted, read-only, and nothing else of its folder. The CLI finds it in
+// .claude/agents of the folder that it is given as an extra folder.
+func AgentMounts(listed []skill.ListedAgent) ([]sandbox.Mount, []sandbox.ListedSkill) {
+	mounts := make([]sandbox.Mount, 0, len(listed))
+	agents := make([]sandbox.ListedSkill, 0, len(listed))
+	for _, l := range listed {
+		target := path.Join(listedInSandbox, l.Slug, ".claude", "agents", l.MountName+".md")
+		mounts = append(mounts, sandbox.Mount{
+			Purpose: "Agent " + l.Name, Source: l.File, Target: target, ReadOnly: true, Listed: true, File: fileIdentity(l.File),
+		})
+		agents = append(agents, sandbox.ListedSkill{Name: l.Name, Agent: true, Slug: l.Slug, Source: l.File, Target: target})
+	}
+	return mounts, agents
+}
+
+// fileIdentity says which file is at a path: an editor replaces a file instead of writing into
+// it, and then a running sandbox has the old one. It is empty where that cannot be told.
+func fileIdentity(file string) string {
+	info, err := os.Stat(file)
+	if err != nil {
+		return ""
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		return strconv.FormatUint(uint64(stat.Ino), 10)
+	}
+	return ""
 }
 
 // SkillDirs are the folders that the CLI is told about, one for each place that skills come
@@ -138,7 +167,7 @@ func (f *SandboxFiles) DeleteSettings(sessionID string) (err error) {
 // Prepare makes the folders, and returns what a sandbox needs so that Claude works. The
 // sandboxes of a project share Claude's settings if they may, and otherwise each session has
 // its own.
-func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string, mayShare bool, listed []skill.Listed) (sandboxconfig.AgentNeeds, error) {
+func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string, mayShare bool, listed []skill.Listed, agents []skill.ListedAgent) (sandboxconfig.AgentNeeds, error) {
 	settings := filepath.Join(f.folder, "projects", projectID, "claude")
 	if !mayShare {
 		settings = f.ownSettings(sessionID)
@@ -174,7 +203,9 @@ func (f *SandboxFiles) Prepare(ctx context.Context, sessionID, projectID string,
 		})
 	}
 	skillMounts, skills := SkillMounts(listed)
+	agentMounts, agentList := AgentMounts(agents)
 	needs.Mounts, needs.Skills = append(needs.Mounts, skillMounts...), skills
+	needs.Mounts, needs.Skills = append(needs.Mounts, agentMounts...), append(needs.Skills, agentList...)
 	if !f.tokenFile.absent() {
 		token, which, err := f.checkTokenFile(ctx)
 		if err != nil {

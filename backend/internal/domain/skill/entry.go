@@ -15,12 +15,41 @@ const FileName = "SKILL.md"
 // MaxEntries is how many skills each file may name.
 const MaxEntries = 50
 
-// Entry is one line of the skills setting.
+// Entry is one line of the skills setting, or of the agents setting.
 type Entry struct {
 	// Path is as written in the file.
 	Path string
 	// FromProject says that it comes from a project's file, and not from the user's own.
 	FromProject bool
+	// Agents says that the line is of the agents setting: a folder of agent files. Without it,
+	// the line is of the skills setting.
+	Agents bool
+}
+
+// Setting is the key of the setting that an entry is a line of.
+func (e Entry) Setting() string {
+	if e.Agents {
+		return "agents"
+	}
+	return "skills"
+}
+
+// one and many are what the setting holds, for messages.
+func (e Entry) one() string {
+	if e.Agents {
+		return "agent"
+	}
+	return "skill"
+}
+
+func (e Entry) many() string { return e.Setting() }
+
+// capMany is many, as the start of a sentence.
+func (e Entry) capMany() string { return strings.ToUpper(e.many()[:1]) + e.many()[1:] }
+
+// refuse makes the error for this entry's path.
+func (e Entry) refuse(code, format string, args ...any) *RefusedError {
+	return refuse(e.Setting(), code, e.Path, format, args...)
 }
 
 // Refusal codes. Each has one fixed message.
@@ -49,13 +78,16 @@ type RefusedError struct {
 
 func (e *RefusedError) Error() string { return e.Message }
 
-func refuse(code, entry, format string, args ...any) *RefusedError {
-	return &RefusedError{Code: code, Entry: entry, Message: "skills: " + fmt.Sprintf(format, args...)}
+func refuse(setting, code, entry, format string, args ...any) *RefusedError {
+	return &RefusedError{Code: code, Entry: entry, Message: setting + ": " + fmt.Sprintf(format, args...)}
 }
 
-// TooMany is the error for a file with more entries than MaxEntries.
-func TooMany(n int) error {
-	return refuse(CodeTooMany, "", "there are %d skills, and a file may name %d at most.", n, MaxEntries)
+// TooMany is the error for a file with more skills than MaxEntries.
+func TooMany(n int) error { return TooManyOf(Entry{}, n) }
+
+// TooManyOf is the error for a file with more lines than MaxEntries in the setting of e.
+func TooManyOf(e Entry, n int) error {
+	return refuse(e.Setting(), CodeTooMany, "", "there are %d %s, and a file may name %d at most.", n, e.many(), MaxEntries)
 }
 
 // Expand makes the full path of an entry, without looking at the disk. projectFolder is
@@ -67,35 +99,35 @@ func Expand(e Entry, home, projectFolder string) (string, error) {
 	p := e.Path
 	switch {
 	case p == "" || strings.ContainsRune(p, 0):
-		return "", refuse(CodeNotASkill, p, "%q has to be a folder of skills.", p)
+		return "", e.refuse(CodeNotASkill, "%q has to be a folder of %s.", p, e.many())
 	case strings.HasPrefix(p, "~/"):
 		return cleanUnder(home, p[2:], e)
 	case strings.HasPrefix(p, "$HOME/"):
 		return cleanUnder(home, p[len("$HOME/"):], e)
 	case p == "~" || p == "$HOME" || strings.HasPrefix(p, "~") || strings.Contains(p, "$"):
-		return "", refuse(CodeVariable, p, "%s uses a variable or a user name that does not work. Only ~/ and $HOME/ at the start are understood.", p)
+		return "", e.refuse(CodeVariable, "%s uses a variable or a user name that does not work. Only ~/ and $HOME/ at the start are understood.", p)
 	case filepath.IsAbs(p):
 		if e.FromProject {
-			return "", refuse(CodeAbsolute, p, "%s is a full path. In a project's file, use a path inside the project, or one that starts with ~/ or $HOME/.", p)
+			return "", e.refuse(CodeAbsolute, "%s is a full path. In a project's file, use a path inside the project, or one that starts with ~/ or $HOME/.", p)
 		}
 		return filepath.Clean(p), nil
 	case !e.FromProject:
-		return "", refuse(CodeRelative, p, "%s needs a full path or one that starts with ~/ or $HOME/. The user's defaults belong to no project.", p)
+		return "", e.refuse(CodeRelative, "%s needs a full path or one that starts with ~/ or $HOME/. The user's defaults belong to no project.", p)
 	case !filepath.IsLocal(p):
-		return "", refuse(CodeOutside, p, "%s leaves the project. Use a path inside the project, or one that starts with ~/.", p)
+		return "", e.refuse(CodeOutside, "%s leaves the project. Use a path inside the project, or one that starts with ~/.", p)
 	}
 	return filepath.Join(projectFolder, p), nil
 }
 
 func cleanUnder(home, rest string, e Entry) (string, error) {
 	if home == "" {
-		return "", refuse(CodeVariable, e.Path, "%s needs a home folder, and this computer has none.", e.Path)
+		return "", e.refuse(CodeVariable, "%s needs a home folder, and this computer has none.", e.Path)
 	}
 	switch {
 	case rest == "":
-		return "", refuse(CodeNotASkill, e.Path, "%s has to be a folder of skills.", e.Path)
+		return "", e.refuse(CodeNotASkill, "%s has to be a folder of %s.", e.Path, e.many())
 	case !filepath.IsLocal(rest):
-		return "", refuse(CodeOutside, e.Path, "%s uses .. to leave your home folder. Write the full path instead.", e.Path)
+		return "", e.refuse(CodeOutside, "%s uses .. to leave your home folder. Write the full path instead.", e.Path)
 	}
 	return filepath.Join(home, rest), nil
 }

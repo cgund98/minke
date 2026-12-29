@@ -265,3 +265,31 @@ func TestTheUsersDefaultsHaveSkillsToo(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"~/.agents/skills", "$HOME/x"}, made.Settings.Skills)
 }
+
+func TestAgentsAreReadAndWrittenWithTheComments(t *testing.T) {
+	folder := t.TempDir()
+	write(t, folder, sandboxconfig.FilePath, "# Mine\nimage = \"a:1\" # Pinned\nagents = [\".agents/agents\"]\n")
+	found, err := files.Read(folder)
+	require.NoError(t, err)
+	assert.Equal(t, []string{".agents/agents"}, found.Settings.Agents)
+
+	_, err = files.Write(folder, found.Revision, sandboxconfig.Settings{
+		Image: new("a:1"), Agents: []string{".agents/agents", "~/team/b"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "# Mine\nimage = \"a:1\" # Pinned\nagents = ['.agents/agents', '~/team/b']\n", read(t, folder, sandboxconfig.FilePath))
+
+	again, err := files.Read(folder)
+	require.NoError(t, err)
+	_, err = files.Write(folder, again.Revision, sandboxconfig.Settings{Image: new("a:1")})
+	require.NoError(t, err)
+	assert.Equal(t, "# Mine\nimage = \"a:1\" # Pinned\n", read(t, folder, sandboxconfig.FilePath), "a missing list is taken out")
+}
+
+func TestTheUsersDefaultsHaveAgentsToo(t *testing.T) {
+	folder := t.TempDir()
+	defaults := NewDefaults(filepath.Join(folder, "sandbox.toml"))
+	made, err := defaults.Write("", sandboxconfig.Settings{Agents: []string{"~/code/han/agents"}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"~/code/han/agents"}, made.Settings.Agents)
+}

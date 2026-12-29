@@ -51,3 +51,49 @@ test('in a file, only links are links', () => {
   render(Prose, { text: '[a](b.md) `src/a.ts`', path: 'docs/a.md', onfile: vi.fn() })
   expect(screen.getByRole('link').title).toBe('docs/b.md')
 })
+
+/** Everything is in sight. */
+function stubObserver() {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private readonly seen: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        queueMicrotask(() => this.seen([{ isIntersecting: true }]))
+      }
+      disconnect() {}
+    }
+  )
+}
+
+test('a mermaid block is a diagram, and other blocks stay code', async () => {
+  stubObserver()
+  const diagram = await import('./diagram')
+  const draw = vi.spyOn(diagram, 'draw').mockResolvedValue({
+    svg: new Blob(['<svg/>'], { type: 'image/svg+xml' }),
+    width: 10,
+    height: 5
+  })
+  render(Prose, { text: '```mermaid\ngraph TD\n  A-->B\n```\n\n```js\nconst a = 1\n```' })
+  expect(await screen.findByRole('img', { name: 'Diagram' })).toBeTruthy()
+  expect(draw).toHaveBeenCalledTimes(1)
+  expect(draw.mock.calls[0]![0]).toBe('graph TD\n  A-->B')
+  expect(screen.getAllByRole('region', { name: 'Code' })).toHaveLength(1)
+  draw.mockRestore()
+  vi.unstubAllGlobals()
+})
+
+test('a diagram that cannot be read is code, with the error only when Claude has stopped', async () => {
+  stubObserver()
+  const diagram = await import('./diagram')
+  vi.spyOn(diagram, 'draw').mockResolvedValue({ error: 'Parse error on line 1' })
+  const text = '```mermaid\ngraph TD\n  A--\n```'
+  const working = render(Prose, { text, waits: true })
+  expect(await screen.findByRole('region', { name: 'Diagram source' })).toBeTruthy()
+  expect(screen.queryByText('Parse error on line 1')).toBeNull()
+  working.unmount()
+  render(Prose, { text })
+  expect(await screen.findByText('Parse error on line 1')).toBeTruthy()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})

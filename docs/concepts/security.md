@@ -64,7 +64,7 @@ The shell checks too, before it [opens a file in an editor](../reference/project
 
 A picture in what Claude writes is drawn only if it is in the worktree. One on the web stays a link: loading it would send its address, in which an agent could put anything, without a click.
 
-Text of a file never becomes markup. The Markdown parser returns data, and the page that shows it also holds the API's token.
+Text of a file never becomes markup. The Markdown parser returns data, and the page that shows it also holds the API's token. A Mermaid diagram is made from such text, so it is drawn at Mermaid's strict level and shown as an image from memory: no script in it runs, and nothing in it loads or links. Mermaid itself does run in the page.
 
 ## What a skill can show
 

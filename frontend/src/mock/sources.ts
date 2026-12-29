@@ -199,6 +199,14 @@ export const SOURCES: Record<string, string> = {
  
  ## When a delivery fails
  
+ ${'```'}mermaid
+ flowchart LR
+   event[Event] --> sign[Sign the body]
+   sign --> post[Post to the endpoint]
+   post -->|2xx| done[Delivered]
+   post -->|other, or 30 s| drop[Logged and dropped]
+ ${'```'}
+ 
  A delivery fails when the endpoint answers with anything other than a 2xx status, or does not answer in 30 seconds.
  
  > Failed deliveries are logged and dropped. They are not sent again.

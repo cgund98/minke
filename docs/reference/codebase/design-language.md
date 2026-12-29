@@ -39,7 +39,7 @@ Use the names, never a value, and look at a change in Fog and Countershade too: 
 | Problems | `--error` for text, `--danger` and `--danger-text` for a button that destroys something |
 | Focus, and code | `--accent`, `--code` |
 | Parts of code: comments and where links lead, strings, keywords, values | `--muted`, `--code`, `--syntax-word`, `--syntax-value`. Headings in Markdown are bold. Names, types, and operators that are not words have the color of the text |
-| What programs color in a terminal | The 16 `--ansi-*` tokens: one set for the dark palettes, one for Fog and Countershade |
+| What programs color in a terminal, and the nodes of a Mermaid diagram | The 16 `--ansi-*` tokens: one set for the dark palettes, one for Fog and Countershade. A diagram uses six hues, as an edge and as a tint behind its text |
 
 Amber is only for a session that waits for the person. Never use it for a warning or decoration.
 

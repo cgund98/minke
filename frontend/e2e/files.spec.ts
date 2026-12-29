@@ -137,3 +137,55 @@ test('colors code in a file and in the chat', async ({ page, shell, repository }
   await write('src/a.go', 'package main\n\nfunc main() { return }\n')
   await expectColored(sidebar(page).getByText('return', { exact: true }))
 })
+
+test('draws a Mermaid diagram as an image, and nothing in it is live', async ({
+  page,
+  shell,
+  repository
+}) => {
+  const requests: string[] = []
+  page.on('request', (request) => requests.push(request.url()))
+  // The label of the diagram below is an image that fails to load. If it were in the page, this
+  // would run.
+  const dialogs: string[] = []
+  page.on('dialog', (dialog) => {
+    dialogs.push(dialog.message())
+    void dialog.dismiss()
+  })
+  const { chat, write } = await start(page, shell, repository, 'See [plain](docs/plain.md).')
+  await write('docs/plain.md', '# Plain\n\nNo diagram here.\n')
+  await chat.getByRole('link', { name: 'plain' }).click()
+  await expect(sidebar(page).getByRole('heading', { name: 'Plain' })).toBeVisible()
+  const scripts = () => requests.filter((url) => url.endsWith('.js')).length
+  const before = scripts()
+
+  const diagram = [
+    '```mermaid',
+    'flowchart TD',
+    '  A[Start] --> B["<img src=x onerror=alert(1)>End"]',
+    '  click A "javascript:alert(1)" "x"',
+    '```'
+  ].join('\n')
+  await write('docs/flow.md', `# Flow\n\n${diagram}\n\n\`\`\`mermaid\ngraph TD\n  A--\n\`\`\`\n`)
+  await write('docs/plain.md', 'Go to [the flow](flow.md).\n')
+  await sidebar(page).getByRole('link', { name: 'the flow' }).click()
+
+  const image = sidebar(page).getByRole('img', { name: 'Diagram' })
+  await expect(image).toBeVisible()
+  await expect(image).toHaveAttribute('src', /^blob:/)
+  // The picture is all there is: no part of the drawing is in the page, so none can run or link.
+  await expect(sidebar(page).locator('.figure .image :is(svg, a, [onerror])')).toHaveCount(0)
+  await expect(sidebar(page).locator('.figure img')).toHaveCount(1)
+  expect(await image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+
+  // The second one cannot be read: its source shows, and the error with it.
+  await expect(sidebar(page).getByRole('region', { name: 'Diagram source' })).toBeVisible()
+  await expect(sidebar(page).getByRole('status')).toBeVisible()
+
+  await sidebar(page).getByRole('button', { name: 'Show source' }).first().click()
+  await expect(sidebar(page).getByText('flowchart TD')).toBeVisible()
+  expect(dialogs).toEqual([])
+  expect(requests.filter((url) => /\/x($|\?)/.test(url))).toEqual([])
+  // Mermaid comes in its own files, when the first diagram needs it.
+  expect(scripts()).toBeGreaterThan(before)
+})

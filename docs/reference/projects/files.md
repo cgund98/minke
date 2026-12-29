@@ -72,6 +72,8 @@ The menu of a file's window copies its path. In the desktop app it also shows th
 
 Files that end in `.md` or `.markdown` are rendered, with a switch to their source. Files and chats use the same parser, for Markdown as GitHub writes it. HTML shows as text, comments are left out, and a picture is a link to its file, except for those that a chat [draws](#pictures). In a link, everything belongs to that link.
 
+A fenced block marked `mermaid` is drawn as a diagram, in files and in chats. Hover shows two buttons: the source of the diagram, and a copy of it. The diagram is an image that Mermaid made from the text, with plain SVG text, on the background of a code block, and with the colors of the [palette](../codebase/design-language.md#color): the `--ansi-*` hues for the nodes, and the text and lines of the window. In a flowchart, a node's color follows its shape: yellow for a decision, green for a start or end, cyan for rounded corners, magenta for other shapes, and blue for a plain box. A node that the diagram colors itself keeps its color. A diagram is drawn again when the palette changes. Text that Mermaid cannot read stays a code block, with the error below it once Claude has stopped writing. Mermaid is loaded when the first diagram comes into view. Limits: 20,000 characters, 300 edges, and 5 seconds. A diagram is not a [picture](#pictures): it has no window, and a wide one is scaled down to the page.
+
 Markdown that would freeze or crash the window shows as plain text: more than about 30 lists in each other, or thousands of `*`, `_`, and `[` in one paragraph.
 
 ## Colors in code
@@ -92,7 +94,7 @@ Text shows at once, and its colors follow. [Shiki](https://shiki.style) finds th
 - `backend/internal/domain/worktreefiles/` has tests for versions, folders, and worktrees that are gone.
 - `backend/internal/adapters/folders/worktree_files_test.go` covers every kind on a real disk, and paths and links that lead outside. `backend/internal/adapters/git/ignored_test.go` covers ignore rules with a real Git.
 - `backend/tests/api/files_test.go` covers the real API and its log.
-- `frontend/src/state/file-links.test.ts` covers which text leads where, `frontend/src/state/live-file.test.ts` the polling, and `markdown.test.ts` and `pictures.test.ts` in `frontend/src/features/sidebar/` the parser and which pictures are drawn. `frontend/src/components/ui/LazyPicture.test.ts` covers when one is fetched.
+- `frontend/src/state/file-links.test.ts` covers which text leads where, `frontend/src/state/live-file.test.ts` the polling, and `markdown.test.ts` and `pictures.test.ts` in `frontend/src/features/sidebar/` the parser and which pictures are drawn, and `diagram-draw.test.ts` and `Diagram.svelte.test.ts` there the diagrams. `frontend/src/components/ui/LazyPicture.test.ts` covers when one is fetched.
 - In the same folder, `tokenize.test.ts` covers what gets which look and that every grammar loads, `colorer.test.ts` the worker's queue and its failures, and `coloring.svelte.test.ts` lines that change.
 - `frontend/e2e/files.spec.ts` covers the screens with files that change, and `frontend/e2e/attachments.spec.ts` pictures and their windows.
 - Not covered: colors in the packaged app. Look at a TypeScript file there after a change to the worker.

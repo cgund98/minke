@@ -3,6 +3,7 @@
   import LazyPicture from '../../components/ui/LazyPicture.svelte'
   import type { PictureAnswer } from '../../components/ui/picture-loading'
   import CodeLines from './CodeLines.svelte'
+  import Diagram from './Diagram.svelte'
   import { parse, type Block, type Span } from './markdown'
   import { withPictures } from './pictures'
   import { languageNamed } from './syntax'
@@ -76,6 +77,8 @@
       <svelte:element this={`h${Math.min(block.level + 1, 6)}`} data-line={block.line}>
         {@render marked(block.spans)}
       </svelte:element>
+    {:else if block.kind === 'code' && block.language === 'mermaid'}
+      <div class="figure" data-line={block.line}><Diagram lines={block.lines} {waits} /></div>
     {:else if block.kind === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <pre data-line={block.line} tabindex="0" role="region" aria-label="Code"><CodeLines
@@ -165,7 +168,7 @@
     line-height: 1.65;
   }
 
-  :is(.page, .prose) :global(:is(p, ul, ol, pre, blockquote, hr, .table, .pictures)) {
+  :is(.page, .prose) :global(:is(p, ul, ol, pre, blockquote, hr, .table, .pictures, .figure)) {
     margin: 0 0 12px;
   }
 

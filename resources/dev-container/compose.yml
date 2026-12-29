@@ -8,7 +8,7 @@ services:
   agent:
     # .minke/sandbox.toml has the same tag. Raise both after a change: Minke compares names, and
     # does not notice another image under the same one.
-    image: cgundlach13/minke-dev-agent:0.1.0
+    image: cgundlach13/minke-dev-agent:0.2.0
     build:
       context: .
       dockerfile: agent.Dockerfile

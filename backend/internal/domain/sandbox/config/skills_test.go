@@ -14,7 +14,16 @@ import (
 
 // refusing refuses a line that has "bad" in it, as the real checker does for a folder that
 // never holds a skill.
-type refusing struct{ seen []skill.Entry }
+type refusing struct {
+	seen  []skill.Entry
+	notes []skill.Note
+	asked [][]skill.Entry
+}
+
+func (r *refusing) AgentNotes(_ context.Context, _ string, entries []skill.Entry) ([]skill.Note, error) {
+	r.asked = append(r.asked, entries)
+	return r.notes, nil
+}
 
 func (r *refusing) Check(_ context.Context, _ string, e skill.Entry) error {
 	r.seen = append(r.seen, e)

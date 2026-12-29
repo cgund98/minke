@@ -131,3 +131,21 @@ func TestASkillNameWithSpacesIsTheFoldersName(t *testing.T) {
 		assert.Equal(t, name, ParseMeta([]byte("---\nname: "+name+"\ndescription: d\n---\n")).Name, "Claude Code keeps it")
 	}
 }
+
+func TestMarkdownListsOnlyAgentFiles(t *testing.T) {
+	folder := t.TempDir()
+	for name, content := range map[string]string{"b.md": "x", "a.md": "x", "SKILL.md": "x", "notes.txt": "x"} {
+		require.NoError(t, os.WriteFile(filepath.Join(folder, name), []byte(content), 0o600))
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(folder, "dir.md"), 0o700))
+	require.NoError(t, os.Symlink(filepath.Join(folder, "a.md"), filepath.Join(folder, "link.md")))
+	require.NoError(t, os.Symlink(filepath.Join(folder, "gone.md"), filepath.Join(folder, "dangling.md")))
+
+	got, err := Disk{}.Markdown(folder)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a.md", "b.md", "link.md"}, got, "sorted; no folder, no SKILL.md, no broken link")
+	none, err := Disk{}.Markdown(filepath.Join(folder, "missing"))
+	require.NoError(t, err)
+	assert.Empty(t, none)
+}

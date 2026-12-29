@@ -246,8 +246,8 @@
       {/if}
       {#if details?.skillsChanged}
         <p class="notice">
-          Your skills have changed. A rebuild gives Claude the new list. Until then it keeps the old
-          one, and nothing it does is interrupted.
+          Your skills or agents have changed. A rebuild gives Claude the new list. Until then it
+          keeps the old one, and nothing it does is interrupted.
           <Button size="compact" kind="second" onclick={rebuild}>Rebuild…</Button>
         </p>
       {/if}

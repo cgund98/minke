@@ -15,6 +15,11 @@ import (
 type fakeSkills struct {
 	found  []skill.Found
 	listed []skill.Listed
+	agents []skill.ListedAgent
+}
+
+func (f fakeSkills) ResolveAgents(context.Context, string, []skill.Entry) (skill.AgentResult, error) {
+	return skill.AgentResult{Listed: f.agents}, nil
 }
 
 func (f fakeSkills) Resolve(context.Context, string, []skill.Entry) (skill.Result, error) {
@@ -103,4 +108,87 @@ func TestNothingWaitsForARebuildBeforeASandboxIsMade(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, items, 1)
 	assert.True(t, items[0].Available, "the sandbox will be made with it")
+}
+
+func TestAnAgentThatTheSandboxLacksIsAChangeOfSkills(t *testing.T) {
+	has := sandbox.ListedSkill{Name: "reviewer", Agent: true, Slug: "agents-han", Source: "/han/reviewer.md", Target: "/minke/listed/agents-han/.claude/agents/reviewer.md"}
+	listed := skill.ListedAgent{Name: "reviewer", Slug: "agents-han", File: "/han/reviewer.md"}
+	for name, test := range map[string]struct {
+		agents []skill.ListedAgent
+		spec   []sandbox.ListedSkill
+		want   bool
+	}{
+		"the same":              {[]skill.ListedAgent{listed}, []sandbox.ListedSkill{has}, false},
+		"added":                 {[]skill.ListedAgent{listed}, nil, true},
+		"taken out":             {nil, []sandbox.ListedSkill{has}, true},
+		"a skill of that name":  {nil, []sandbox.ListedSkill{{Name: "reviewer", Slug: "agents-han", Source: "/han/reviewer.md"}}, true},
+		"another file, renamed": {[]skill.ListedAgent{{Name: "reviewer", Slug: "agents-han", File: "/other/reviewer.md"}}, []sandbox.ListedSkill{has}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			w.sessions["s"] = Session{ID: "s", ProjectID: "work"}
+			w.config = sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeDocker, Agents: []skill.Entry{{Path: "~/han", Agents: true}}}
+			w.details.Runtime = sandbox.RuntimeDocker
+			w.details.Spec = sandbox.Spec{Dir: "/w", Skills: test.spec}
+			svc := w.service(t)
+			svc.skills = fakeSkills{agents: test.agents}
+
+			details, err := svc.SandboxDetails(t.Context(), "s")
+
+			require.NoError(t, err)
+			assert.Equal(t, test.want, details.SkillsChanged)
+		})
+	}
+}
+
+// resolvingAgents answers for ResolveAgents like the real resolver, and counts the calls.
+type resolvingAgents struct {
+	fakeSkills
+	calls   *int
+	refused error
+}
+
+func (r resolvingAgents) ResolveAgents(ctx context.Context, folder string, entries []skill.Entry) (skill.AgentResult, error) {
+	*r.calls++
+	if r.refused != nil {
+		return skill.AgentResult{}, r.refused
+	}
+	return r.fakeSkills.ResolveAgents(ctx, folder, entries)
+}
+
+func TestTheHostSandboxGetsNoAgents(t *testing.T) {
+	w := newWorld()
+	workspace := newWorkspace(w)
+	calls := 0
+	workspace.Skills = resolvingAgents{fakeSkills: fakeSkills{agents: []skill.ListedAgent{{Name: "reviewer", Slug: "agents-han", File: "/han/reviewer.md"}}}, calls: &calls}
+	w.config = sandboxconfig.Config{Runtime: sandbox.RuntimeDocker, Agents: []skill.Entry{{Path: "~/han", Agents: true}}}
+
+	spec, _, err := workspace.Plan(t.Context(), "s1", sandbox.RuntimeHost)
+
+	require.NoError(t, err)
+	assert.Empty(t, spec.Mounts)
+	assert.Empty(t, spec.Skills)
+	assert.Zero(t, calls, "the agent on this computer reads what it finds by itself, so nothing is resolved")
+	assert.Nil(t, w.preparedWithAgents)
+}
+
+func TestAContainerIsMadeWithTheAgentsThatTheSettingsName(t *testing.T) {
+	w := newWorld()
+	workspace := newWorkspace(w)
+	calls := 0
+	listed := skill.ListedAgent{Name: "reviewer", Slug: "agents-han", File: "/han/reviewer.md"}
+	workspace.Skills = resolvingAgents{fakeSkills: fakeSkills{agents: []skill.ListedAgent{listed}}, calls: &calls}
+	w.config = sandboxconfig.Config{Image: "app:1", Runtime: sandbox.RuntimeDocker, Agents: []skill.Entry{{Path: "~/han", Agents: true}}}
+
+	_, _, err := workspace.Plan(t.Context(), "s1", sandbox.RuntimeDocker)
+
+	require.NoError(t, err)
+	assert.Equal(t, []skill.ListedAgent{listed}, w.preparedWithAgents)
+
+	// A folder that is refused now is a problem of the settings, and no sandbox is made.
+	workspace.Skills = resolvingAgents{calls: &calls, refused: &skill.RefusedError{Code: skill.CodeCredentials, Message: "agents: ~/.ssh is in ~/.ssh."}}
+	_, _, err = workspace.Plan(t.Context(), "s1", sandbox.RuntimeDocker)
+	var invalid *sandboxconfig.InvalidError
+	require.ErrorAs(t, err, &invalid)
+	assert.Equal(t, "agents: ~/.ssh is in ~/.ssh.", invalid.Message)
 }

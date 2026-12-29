@@ -20,6 +20,8 @@ export interface Fields {
   caches: string[]
   /** The folders of skills that every session can use. */
   skills: string[]
+  /** The folders of agent files that every session can use. */
+  agents: string[]
   env: { name: string; value: string }[]
   /** Only of the person: where Claude's CLI is, for sessions on this computer. */
   hostClaudePath: string
@@ -35,6 +37,7 @@ export const fieldsFrom = (settings: SandboxSettings): Fields => ({
   copy: [...(settings.copy ?? [])],
   caches: [...(settings.caches ?? [])],
   skills: [...(settings.skills ?? [])],
+  agents: [...(settings.agents ?? [])],
   env: Object.entries(settings.env ?? {}).map(([name, value]) => ({ name, value })),
   hostClaudePath: settings.hostClaudePath ?? ''
 })
@@ -58,6 +61,7 @@ export function settingsFrom(fields: Fields): SandboxSettings {
     copy: list(fields.copy.map((name) => name.trim())),
     caches: list(fields.caches.map((name) => name.trim())),
     skills: list(fields.skills.map((name) => name.trim())),
+    agents: list(fields.agents.map((name) => name.trim())),
     env: env.length ? Object.fromEntries(env) : undefined,
     hostClaudePath: fields.hostClaudePath.trim() || undefined
   }
@@ -77,6 +81,8 @@ export class SandboxForm {
   pathProblem = $state('')
   /** Why a path of skills was refused, by its place in the list. */
   skillProblems = $state<Record<number, string>>({})
+  /** Why a path of agent files was refused, by its place in the list. */
+  agentProblems = $state<Record<number, string>>({})
   /** The file as somebody else has changed it since. */
   newer = $state.raw<SandboxConfig>()
   isSaved = $state(false)
@@ -96,6 +102,16 @@ export class SandboxForm {
     return (this.#skills?.list ?? [])
       .filter(({ source }) => source === entry)
       .flatMap(({ warnings }) => warnings)
+  }
+
+  /** What a person should know about an agent folder that works only in part, such as a file that was skipped. */
+  agentNotesOn(entry: string): string[] {
+    if (!entry) return []
+    // A project's page shows its own lines, and the user's page the user's.
+    const own = this.project !== undefined
+    return (this.config?.agentNotes ?? [])
+      .filter((note) => note.entry === entry && note.fromProject === own)
+      .map(({ message }) => message)
   }
 
   readonly isChanged = $derived.by(() => {
@@ -149,13 +165,18 @@ export class SandboxForm {
     this.busy = true
     this.problem = this.pathProblem = ''
     this.skillProblems = {}
+    this.agentProblems = {}
     await this.#take(
       this.project === undefined
         ? await this.#workspace.changeSandboxDefaults(this.config, settings)
         : await this.#workspace.changeSandboxConfig(this.project, this.config, settings)
     )
     this.isSaved =
-      !this.problem && !this.pathProblem && !Object.keys(this.skillProblems).length && !this.newer
+      !this.problem &&
+      !this.pathProblem &&
+      !Object.keys(this.skillProblems).length &&
+      !Object.keys(this.agentProblems).length &&
+      !this.newer
     this.busy = false
   }
 
@@ -165,6 +186,7 @@ export class SandboxForm {
       else {
         this.pathProblem = answer.hostClaudePath ?? ''
         this.skillProblems = answer.skills ?? {}
+        this.agentProblems = answer.agents ?? {}
       }
       return
     }
@@ -184,6 +206,7 @@ export class SandboxForm {
     this.fields = fieldsFrom(config.settings)
     this.problem = this.pathProblem = ''
     this.skillProblems = {}
+    this.agentProblems = {}
     this.newer = undefined
     this.isSaved = false
   }

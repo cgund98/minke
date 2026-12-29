@@ -36,6 +36,9 @@ type Disk interface {
 	// Children lists the folders in a folder, by name, with links followed, that hold a
 	// SKILL.md.
 	Children(folder string) ([]string, error)
+	// Markdown lists the files in a folder whose names end in .md, by name, with links
+	// followed. Folders are left out.
+	Markdown(folder string) ([]string, error)
 	// Subfolders lists the folders in a folder, by name, with links followed.
 	Subfolders(folder string) ([]string, error)
 	// CountFiles counts the files in a folder and its subfolders, and stops after limit. It
@@ -145,11 +148,11 @@ func (r *Resolver) locate(ctx context.Context, projectFolder string, e Entry) (f
 	case err != nil:
 		return "", "", err
 	case !isDir:
-		return "", "", refuse(CodeNotASkill, e.Path, "%s has to be a folder of skills.", e.Path)
+		return "", "", e.refuse(CodeNotASkill, "%s has to be a folder of %s.", e.Path, e.many())
 	}
 	if e.FromProject && !strings.HasPrefix(e.Path, "~") && !strings.HasPrefix(e.Path, "$HOME") {
 		if root, _, err := r.disk.RealPath(projectFolder); err == nil && !inside(actual, root) {
-			return "", "", refuse(CodeOutside, e.Path, "%s leaves the project. Use a path inside the project, or one that starts with ~/.", e.Path)
+			return "", "", e.refuse(CodeOutside, "%s leaves the project. Use a path inside the project, or one that starts with ~/.", e.Path)
 		}
 	}
 	if err := guards.refused(e, actual, actual != full); err != nil {
@@ -343,28 +346,28 @@ func (g guards) refused(e Entry, folder string, viaLink bool) error {
 func (g guards) reason(e Entry, folder string) error {
 	switch {
 	case folder == string(filepath.Separator):
-		return refuse(CodeRoot, e.Path, "%s is in the top folder of this computer. Put the skill in a folder of its own.", e.Path)
+		return e.refuse(CodeRoot, "%s is in the top folder of this computer. Put the %s in a folder of its own.", e.Path, e.one())
 	case g.home != "" && folder == g.home:
-		return refuse(CodeHome, e.Path, "%s is directly in your home folder, so every file in it would be visible to the agent. Put the skill in a folder of its own.", e.Path)
+		return e.refuse(CodeHome, "%s is directly in your home folder, so every file in it would be visible to the agent. Put the %s in a folder of its own.", e.Path, e.one())
 	case g.app != "" && (inside(folder, g.app) || inside(g.app, folder)):
-		return refuse(CodeMinke, e.Path, "%s is in Minke's own files, which hold your Claude token. Skills cannot come from there.", e.Path)
+		return e.refuse(CodeMinke, "%s is in Minke's own files, which hold your Claude token. %s cannot come from there.", e.Path, e.capMany())
 	}
 	for _, dir := range g.worktreeDirs {
 		if inside(folder, dir) {
-			return refuse(CodeWorktree, e.Path, "%s is in a session's worktree, which an agent can change. Use the project's own folder.", e.Path)
+			return e.refuse(CodeWorktree, "%s is in a session's worktree, which an agent can change. Use the project's own folder.", e.Path)
 		}
 	}
 	// A folder inside a project is fine, and so is the project's own .agents. What holds a project
 	// or its worktrees is not: everything of them would be visible.
 	for _, held := range append(slices.Clone(g.projects), g.worktreeDirs...) {
 		if folder != held && inside(held, folder) {
-			return refuse(CodeParent, e.Path, "%s is in a folder that holds your projects, so all of them would be visible to the agent. Put the skill in a folder of its own.", e.Path)
+			return e.refuse(CodeParent, "%s is in a folder that holds your projects, so all of them would be visible to the agent. Put the %s in a folder of its own.", e.Path, e.one())
 		}
 	}
 	if g.home != "" {
 		for _, name := range credentials {
 			if dir := filepath.Join(g.home, name); inside(folder, dir) {
-				return refuse(CodeCredentials, e.Path, "%s is in ~/%s, where credentials are kept. Skills cannot come from there.", e.Path, name)
+				return e.refuse(CodeCredentials, "%s is in ~/%s, where credentials are kept. %s cannot come from there.", e.Path, name, e.capMany())
 			}
 		}
 	}

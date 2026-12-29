@@ -156,6 +156,28 @@ func (Disk) Children(folder string) ([]string, error) {
 	return names, nil
 }
 
+// Markdown implements skill.Disk.
+func (Disk) Markdown(folder string) ([]string, error) {
+	entries, err := os.ReadDir(folder)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if !strings.HasSuffix(entry.Name(), ".md") || entry.Name() == skill.FileName {
+			continue
+		}
+		if info, err := os.Stat(filepath.Join(folder, entry.Name())); err == nil && info.Mode().IsRegular() {
+			names = append(names, entry.Name())
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
 // Subfolders implements skill.Disk.
 func (Disk) Subfolders(folder string) ([]string, error) {
 	entries, err := os.ReadDir(folder)

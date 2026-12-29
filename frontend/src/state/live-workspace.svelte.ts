@@ -30,16 +30,21 @@ const SEARCH_MS = 150
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** The projects and sessions of the API, kept up to date by its events. */
-/** The paths of skills that a request refused, each with its reason. */
-function refusedSkills(
+/** The paths of skills and agents that a request refused, each with its reason. */
+function refusedFolders(
   errors: Schemas['ErrorDetail'][] | null | undefined
 ): SettingProblems | undefined {
   const skills: Record<number, string> = {}
+  const agents: Record<number, string> = {}
   for (const { location, message } of errors ?? []) {
-    const found = /^body\.settings\.skills\[(\d+)\]$/.exec(location ?? '')
-    if (found && message) skills[Number(found[1])] = sentence(message)
+    const found = /^body\.settings\.(skills|agents)\[(\d+)\]$/.exec(location ?? '')
+    if (found && message)
+      (found[1] === 'skills' ? skills : agents)[Number(found[2])] = sentence(message)
   }
-  return Object.keys(skills).length ? { skills } : undefined
+  const problems: SettingProblems = {}
+  if (Object.keys(skills).length) problems.skills = skills
+  if (Object.keys(agents).length) problems.agents = agents
+  return Object.keys(problems).length ? problems : undefined
 }
 
 export class LiveWorkspace extends Workspace<LiveSession> {
@@ -341,7 +346,7 @@ export class LiveWorkspace extends Workspace<LiveSession> {
       })
     )
     if (data) this.sandboxChanges++
-    return data ?? refusedSkills(errors) ?? problem ?? ''
+    return data ?? refusedFolders(errors) ?? problem ?? ''
   }
 
   async sandboxDefaults(): Promise<SandboxConfig | undefined> {
@@ -351,20 +356,20 @@ export class LiveWorkspace extends Workspace<LiveSession> {
 
   async changeSandboxDefaults(
     { revision }: SandboxConfig,
-    { image, runtime, memoryMb, cpus, hostClaudePath, skills }: SandboxSettings
+    { image, runtime, memoryMb, cpus, hostClaudePath, skills, agents }: SandboxSettings
   ): Promise<SandboxConfig | SettingProblems | string> {
     const { data, problem, errors } = await answerOf(
       this.client.PUT('/api/v1/sandbox-defaults', {
         body: {
           expectedRevision: revision,
-          settings: { image, runtime, memoryMb, cpus, hostClaudePath, skills }
+          settings: { image, runtime, memoryMb, cpus, hostClaudePath, skills, agents }
         }
       })
     )
     if (data) this.sandboxChanges++
     const path = errors?.find(({ location }) => location === 'body.settings.hostClaudePath')
     if (path?.message) return { hostClaudePath: sentence(path.message) }
-    const refused = refusedSkills(errors)
+    const refused = refusedFolders(errors)
     if (refused) return refused
     return data ? { ...data, approved: true } : (problem ?? '')
   }

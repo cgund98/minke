@@ -15,23 +15,45 @@ type SkillChecker interface {
 	// Check returns a *skill.RefusedError for an entry that is refused. A file that is not
 	// there is fine.
 	Check(ctx context.Context, projectFolder string, e skill.Entry) error
+	// AgentNotes says what is wrong with the agent files that lines of the agents setting name.
+	AgentNotes(ctx context.Context, projectFolder string, entries []skill.Entry) ([]skill.Note, error)
+}
+
+// agentNotes looks at the folders that the entries name. It is for settings that can be used,
+// and that were approved: nothing is read of a file that nobody has looked at.
+func (f *Factory) agentNotes(ctx context.Context, projectFolder string, entries []skill.Entry) ([]skill.Note, error) {
+	if f.skills == nil || len(entries) == 0 {
+		return nil, nil
+	}
+	return f.skills.AgentNotes(ctx, projectFolder, entries)
 }
 
 // checkSkills checks the lines of one file. The location of a problem is the line's place in
 // that file's list.
 func (f *Factory) checkSkills(ctx context.Context, projectFolder string, lines []string, fromProject bool) error {
+	return f.checkLines(ctx, projectFolder, lines, fromProject, false)
+}
+
+// checkAgents checks the lines of the agents setting of one file, as checkSkills does.
+func (f *Factory) checkAgents(ctx context.Context, projectFolder string, lines []string, fromProject bool) error {
+	return f.checkLines(ctx, projectFolder, lines, fromProject, true)
+}
+
+func (f *Factory) checkLines(ctx context.Context, projectFolder string, lines []string, fromProject, agents bool) error {
+	setting := skill.Entry{Agents: agents}
+	key := setting.Setting()
 	if len(lines) > skill.MaxEntries {
-		return &InvalidError{Message: skill.TooMany(len(lines)).Error(), Location: "skills"}
+		return &InvalidError{Message: skill.TooManyOf(setting, len(lines)).Error(), Location: key}
 	}
 	if f.skills == nil {
 		return nil
 	}
 	for i, line := range lines {
-		err := f.skills.Check(ctx, projectFolder, skill.Entry{Path: line, FromProject: fromProject})
+		err := f.skills.Check(ctx, projectFolder, skill.Entry{Path: line, FromProject: fromProject, Agents: agents})
 		var refused *skill.RefusedError
 		switch {
 		case errors.As(err, &refused):
-			return &InvalidError{Message: refused.Message, Location: fmt.Sprintf("skills[%d]", i)}
+			return &InvalidError{Message: refused.Message, Location: fmt.Sprintf("%s[%d]", key, i)}
 		case err != nil:
 			return err
 		}
@@ -68,6 +90,8 @@ type DefaultsState struct {
 	Effective Defaults // What counts. BuiltIn when Invalid is set.
 	// FoundClaude is the CLI for sessions on this computer, without HostClaudePath.
 	FoundClaude string
+	// AgentNotes are about the user's own agent folders.
+	AgentNotes []skill.Note
 }
 
 // lookAtDefaults reads the user's file. It needs no approval: it is not from a
@@ -114,9 +138,12 @@ func (f *Factory) checkDefaults(ctx context.Context, settings Settings) (Default
 	if err := f.checkSkills(ctx, "", settings.Skills, false); err != nil {
 		return f.builtIn, err
 	}
+	if err := f.checkAgents(ctx, "", settings.Agents, false); err != nil {
+		return f.builtIn, err
+	}
 	return Defaults{
 		Image: config.Image, VMImage: config.VMImage, Runtime: config.Runtime, MemoryMB: config.MemoryMB, CPUs: config.CPUs,
-		Skills: settings.Skills,
+		Skills: settings.Skills, Agents: settings.Agents,
 	}, nil
 }
 
@@ -135,7 +162,18 @@ func (f *Factory) inDefaultsFile(err error) error {
 
 // Defaults reads the user's defaults.
 func (s *Service) Defaults(ctx context.Context) (DefaultsState, error) {
-	return s.factory.lookAtDefaults(ctx)
+	return s.factory.notedDefaults(ctx)
+}
+
+// notedDefaults is lookAtDefaults, with the notes on the user's agent folders. Sessions do not
+// need them.
+func (f *Factory) notedDefaults(ctx context.Context) (DefaultsState, error) {
+	state, err := f.lookAtDefaults(ctx)
+	if err != nil || state.Invalid != nil {
+		return state, err
+	}
+	state.AgentNotes, err = f.agentNotes(ctx, "", entries(nil, state.Effective.Agents, true))
+	return state, err
 }
 
 // ChangeDefaults writes the user's defaults into their file, which it creates if need
@@ -160,5 +198,5 @@ func (s *Service) ChangeDefaults(ctx context.Context, expectedRevision string, s
 	if _, err := s.factory.defaultsFile.Write(expectedRevision, settings); err != nil {
 		return DefaultsState{}, s.factory.inDefaultsFile(err)
 	}
-	return s.factory.lookAtDefaults(ctx)
+	return s.factory.notedDefaults(ctx)
 }

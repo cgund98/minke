@@ -17,6 +17,15 @@ type SandboxConfig struct {
 
 	ImageArchive        *ImageArchive `json:"imageArchive,omitempty" doc:"The image in the settings' imageArchive. Missing without one, or when it cannot be used"`
 	ImageArchiveCommand string        `json:"imageArchiveCommand" doc:"A command that builds such a file, for this computer's processor"`
+
+	AgentNotes []AgentNote `json:"agentNotes,omitempty" doc:"What a person should know about a line of agents that works only in part: a folder that is not there, or a file that was skipped. Only for settings that are approved and can be used"`
+}
+
+// AgentNote is something to show beside a line of the agents setting.
+type AgentNote struct {
+	Entry       string `json:"entry" doc:"The line, as written"`
+	FromProject bool   `json:"fromProject" doc:"The line is in the project's file, and not in the user's"`
+	Message     string `json:"message" doc:"A sentence for people"`
 }
 
 // ImageArchive is an image that the user has built into a file.
@@ -48,6 +57,7 @@ type SandboxSettings struct {
 	Caches       []string          `json:"caches,omitempty" doc:"Folders such as ~/.cache/app that outlive a sandbox. The containers of a project share them, and each VM has its own"`
 	Env          map[string]string `json:"env,omitempty" doc:"Variables. Not for secrets: the file is often committed"`
 	Skills       []string          `json:"skills,omitempty" doc:"Folders of skills, which the agent can read in the sandbox. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted read-only. A path inside the project, or one that starts with ~/ or $HOME/. They add up with the user's own"`
+	Agents       []string          `json:"agents,omitempty" doc:"Folders of agent files, which Claude can use as subagents in the sandbox. The .md files directly in each folder are mounted read-only, one by one. A path inside the project, or one that starts with ~/ or $HOME/. They add up with the user's own"`
 }
 
 // EffectiveSandboxSettings are the settings with the defaults filled in.
@@ -72,6 +82,8 @@ type SandboxDefaultsFile struct {
 	Defaults SandboxDefaults        `json:"defaults" doc:"Minke's own, for a setting that is missing"`
 
 	FoundClaudePath string `json:"foundClaudePath,omitempty" doc:"The CLI for sessions on this computer when hostClaudePath is missing. Missing when there is none"`
+
+	AgentNotes []AgentNote `json:"agentNotes,omitempty" doc:"As in a project's settings, for the lines of this file"`
 }
 
 // SandboxDefaultSettings are the settings that make sense for every project.
@@ -81,6 +93,7 @@ type SandboxDefaultSettings struct {
 	MemoryMB *int     `json:"memoryMb,omitempty"`
 	CPUs     *int     `json:"cpus,omitempty"`
 	Skills   []string `json:"skills,omitempty" doc:"Folders of skills, for every project, searched as in a project's file. A full path, or one that starts with ~/ or $HOME/. They add up with those of each project"`
+	Agents   []string `json:"agents,omitempty" doc:"Folders of agent files, for every project, as in a project's file. A full path, or one that starts with ~/ or $HOME/. They add up with those of each project"`
 
 	HostClaudePath *string `json:"hostClaudePath,omitempty" doc:"Where Claude's CLI is, for sessions that run directly on this computer. A full path, or one that starts with ~/. Counts from its next start on"`
 }

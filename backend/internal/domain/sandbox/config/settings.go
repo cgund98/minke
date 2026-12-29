@@ -35,6 +35,8 @@ type Settings struct {
 	// Skills name folders of skills. Each is searched two levels down for SKILL.md files, and the folder of each skill found is mounted. A project's file and the
 	// user's both have them, and they add up.
 	Skills []string
+	// Agents name folders of agent files: the .md files directly in each are mounted, one by one. A project's file and the user's both have them, and they add up.
+	Agents []string
 	// HostClaudePath is where Claude's CLI is, for sessions that run directly on this computer.
 	// Only the user's own file can have it: a repository must not choose a program that runs
 	// here. No sandbox is made of it.
@@ -50,6 +52,8 @@ type Defaults struct {
 	CPUs     int
 	// Skills are the user's own, from their file.
 	Skills []string
+	// Agents are the user's own, from their file.
+	Agents []string
 }
 
 // GlobalDefaults count for what the user's own file does not say either.
@@ -81,6 +85,8 @@ type Config struct {
 	Env      map[string]string // Not for secrets.
 	// Skills are the project's, then the user's, each in the order of its file.
 	Skills []skill.Entry
+	// Agents are the project's, then the user's. Their entries have Agents set.
+	Agents []skill.Entry
 }
 
 // Errors of the Service.
@@ -127,18 +133,18 @@ func (s Settings) withDefaults(d Defaults) Config {
 		Image: valueOr(s.Image, d.Image), VMImage: valueOr(s.Image, d.VMImage), Runtime: valueOr(s.Runtime, d.Runtime),
 		MemoryMB: valueOr(s.MemoryMB, d.MemoryMB), CPUs: valueOr(s.CPUs, d.CPUs),
 		Setup: s.Setup, Copy: s.Copy, Caches: s.Caches, Env: s.Env, ImageArchive: valueOr(s.ImageArchive, ""),
-		Skills: entries(s.Skills, d.Skills),
+		Skills: entries(s.Skills, d.Skills, false), Agents: entries(s.Agents, d.Agents, true),
 	}
 }
 
 // entries puts the project's skills before the user's.
-func entries(project, user []string) []skill.Entry {
+func entries(project, user []string, agents bool) []skill.Entry {
 	var all []skill.Entry
 	for _, path := range project {
-		all = append(all, skill.Entry{Path: path, FromProject: true})
+		all = append(all, skill.Entry{Path: path, FromProject: true, Agents: agents})
 	}
 	for _, path := range user {
-		all = append(all, skill.Entry{Path: path})
+		all = append(all, skill.Entry{Path: path, Agents: agents})
 	}
 	return all
 }

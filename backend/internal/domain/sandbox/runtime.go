@@ -109,26 +109,28 @@ type Spec struct {
 	MemoryMB     int
 	CPUs         int
 	Mounts       []Mount
-	// Skills are the skills that settings name, which Mounts also hold. A start does not make
+	// Skills are the skills and agents that settings name, which Mounts also hold. A start does not make
 	// a sandbox again for a change of them: the user is asked to rebuild instead.
 	Skills []ListedSkill
 	Checks []Check // Run once in new files, before setup.
 }
 
-// ListedSkill is a skill that a setting names, as it is mounted.
+// ListedSkill is a skill, or an agent, that a setting names, as it is mounted.
 type ListedSkill struct {
 	Name string // What the CLI calls it.
+	// Agent says that it is an agent file, and not a skill's folder.
+	Agent bool
 	// Slug names the folder that holds the skill's own folder, for people. It is the add-dir's
 	// name, and the CLI shows it when two skills have one name.
 	Slug   string
-	Source string // The skill's real folder on this computer.
+	Source string // The skill's real folder on this computer, or the agent's real file.
 	Target string // Where it is in the sandbox.
 }
 
 // withoutSkills is the Spec without what is only about skills.
 func (s Spec) withoutSkills() Spec {
 	s.Skills = nil
-	s.Mounts = slices.DeleteFunc(slices.Clone(s.Mounts), func(m Mount) bool { return m.Skill })
+	s.Mounts = slices.DeleteFunc(slices.Clone(s.Mounts), func(m Mount) bool { return m.Listed })
 	if len(s.Mounts) == 0 {
 		s.Mounts = nil // So that no mounts is one thing, to reflect.DeepEqual.
 	}
@@ -144,14 +146,14 @@ func (s Spec) keepingSkillsOf(made Spec) Spec {
 		if !put {
 			put = true
 			for _, m := range made.Mounts {
-				if m.Skill {
+				if m.Listed {
 					mounts = append(mounts, m)
 				}
 			}
 		}
 	}
 	for _, m := range s.Mounts {
-		if m.Skill {
+		if m.Listed {
 			place() // Where the new ones were.
 			continue
 		}
@@ -181,8 +183,12 @@ type Mount struct {
 	// Volume means that the runtime keeps the files, and that they outlive the
 	// sandbox. It belongs to the user, or to the sandbox where a runtime cannot share it.
 	Volume bool
-	// Skill says that the mount is for a skill that a setting names.
-	Skill bool
+	// Listed says that the mount is for a skill or an agent that a setting names. A start does
+	// not change them in a sandbox that exists.
+	//
+	// The name in a stored record stays "Skill": rows made before agents have it, and reading
+	// them as unlisted would make the next start replace the sandbox.
+	Listed bool `json:"Skill"`
 	// DiskGB makes a volume a disk of this size, which only one sandbox at a time can use.
 	DiskGB int
 }
